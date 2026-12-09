@@ -1,0 +1,471 @@
+"""Domain models for receiver blocks, connections, and cascode topologies."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+import math
+from typing import Optional
+import uuid
+
+from .constants import (
+    T0_KELVIN,
+    antenna_temp_with_internal_loss,
+    attenuator_input_noise_temp,
+    attenuator_noise_factor,
+    attenuator_output_noise_temp,
+    db_to_linear,
+    dbw_to_dbm,
+    dbw_to_watts,
+    factor_to_nf_db,
+    nf_db_to_factor,
+    nf_db_to_temp,
+    temp_to_factor,
+    temp_to_nf_db,
+)
+
+
+class BlockType(str, Enum):
+    """Supported building blocks on the receiver design canvas."""
+
+    RX_ANTENNA = "rx_antenna"
+    CABLE = "cable"
+    LNA = "lna"
+    MIXER = "mixer"
+    LOCAL_OSCILLATOR = "local_oscillator"
+    IF_AMPLIFIER = "if_amplifier"
+
+
+class NoiseInputMode(str, Enum):
+    """Preferred noise specification parameter for active two-port blocks."""
+
+    NF_DB = "nf_db"
+    TEMP_K = "temp_k"
+
+
+class MixerSideband(str, Enum):
+    """Frequency conversion rule applied by a mixer stage."""
+
+    LOW_SIDE = "low_side"  # f_IF = |f_RF - f_LO| (typical f_LO < f_RF)
+    HIGH_SIDE = "high_side"  # f_IF = |f_LO - f_RF| (typical f_LO > f_RF)
+    SUM = "sum"  # f_out = f_RF + f_LO (upconversion)
+
+
+class ConnectionKind(str, Enum):
+    """Connection type between receiver blocks."""
+
+    SIGNAL = "signal"
+    LO = "lo"
+
+
+def _is_valid_non_negative(value: Optional[float]) -> bool:
+    return value is not None and math.isfinite(value) and value >= 0.0
+
+
+@dataclass
+class ReceiverBlock:
+    """Base dataclass for any receiver block placed on the canvas.
+
+    Validation of non-physical parameter values is intentionally deferred
+    to the calculator and topology validator so users can enter or edit
+    parameters in the GUI without uncaught construction errors.
+    """
+
+    id: str
+    name: str
+    position: tuple[float, float] = (0.0, 0.0)
+    enabled: bool = True
+
+    @property
+    def block_type(self) -> BlockType:
+        raise NotImplementedError("Subclasses must define block_type.")
+
+
+@dataclass
+class ActiveStageBlock(ReceiverBlock):
+    """Base class for active two-port RF/IF stages parameterized by G and NF/Te."""
+
+    gain_db: float = 0.0
+    noise_figure_db: Optional[float] = None
+    noise_temp_k: Optional[float] = None
+    noise_input_mode: NoiseInputMode = NoiseInputMode.NF_DB
+
+    def __post_init__(self) -> None:
+        # Synchronize NF (dB) and Te (K) according to the active input mode,
+        # without raising if a user temporarily entered a non-physical negative value.
+        if self.noise_input_mode == NoiseInputMode.TEMP_K:
+            if self.noise_temp_k is not None:
+                if _is_valid_non_negative(self.noise_temp_k):
+                    self.noise_figure_db = temp_to_nf_db(self.noise_temp_k)
+            elif self.noise_figure_db is not None:
+                self.noise_input_mode = NoiseInputMode.NF_DB
+                if _is_valid_non_negative(self.noise_figure_db):
+                    self.noise_temp_k = nf_db_to_temp(self.noise_figure_db)
+            else:
+                self.noise_temp_k = 0.0
+                self.noise_figure_db = 0.0
+        else:
+            if self.noise_figure_db is not None:
+                if _is_valid_non_negative(self.noise_figure_db):
+                    self.noise_temp_k = nf_db_to_temp(self.noise_figure_db)
+            elif self.noise_temp_k is not None:
+                self.noise_input_mode = NoiseInputMode.TEMP_K
+                if _is_valid_non_negative(self.noise_temp_k):
+                    self.noise_figure_db = temp_to_nf_db(self.noise_temp_k)
+            else:
+                self.noise_figure_db = 0.0
+                self.noise_temp_k = 0.0
+
+    def set_noise_figure_db(self, nf_db: float) -> None:
+        """Update stage noise using Noise Figure (dB) and sync Te."""
+        self.noise_input_mode = NoiseInputMode.NF_DB
+        self.noise_figure_db = float(nf_db)
+        if _is_valid_non_negative(self.noise_figure_db):
+            self.noise_temp_k = nf_db_to_temp(self.noise_figure_db)
+        else:
+            self.noise_temp_k = None
+
+    def set_noise_temp_k(self, temp_k: float) -> None:
+        """Update stage noise using equivalent noise temperature (K) and sync NF."""
+        self.noise_input_mode = NoiseInputMode.TEMP_K
+        self.noise_temp_k = float(temp_k)
+        if _is_valid_non_negative(self.noise_temp_k):
+            self.noise_figure_db = temp_to_nf_db(self.noise_temp_k)
+        else:
+            self.noise_figure_db = None
+
+    def get_gain_linear(self) -> float:
+        """Return linear power gain G = 10^(gain_db / 10)."""
+        return db_to_linear(self.gain_db)
+
+    def get_noise_temp_k(self) -> float:
+        """Return equivalent input noise temperature Te (K)."""
+        if self.noise_input_mode == NoiseInputMode.TEMP_K and self.noise_temp_k is not None:
+            if not math.isfinite(self.noise_temp_k) or self.noise_temp_k < 0.0:
+                raise ValueError(
+                    f"Stage '{self.name}' noise temperature must be >= 0 K, got {self.noise_temp_k}."
+                )
+            return float(self.noise_temp_k)
+        if self.noise_figure_db is not None:
+            return nf_db_to_temp(self.noise_figure_db)
+        if self.noise_temp_k is not None:
+            if not math.isfinite(self.noise_temp_k) or self.noise_temp_k < 0.0:
+                raise ValueError(
+                    f"Stage '{self.name}' noise temperature must be >= 0 K, got {self.noise_temp_k}."
+                )
+            return float(self.noise_temp_k)
+        raise ValueError(f"Stage '{self.name}' has no noise parameter configured.")
+
+    def get_noise_factor(self) -> float:
+        """Return linear Noise Factor F = 1 + Te / T0 >= 1."""
+        if self.noise_input_mode == NoiseInputMode.TEMP_K and self.noise_temp_k is not None:
+            return temp_to_factor(self.noise_temp_k)
+        if self.noise_figure_db is not None:
+            return nf_db_to_factor(self.noise_figure_db)
+        return temp_to_factor(self.get_noise_temp_k())
+
+    def get_noise_figure_db(self) -> float:
+        """Return Noise Figure in dB."""
+        return factor_to_nf_db(self.get_noise_factor())
+
+
+@dataclass
+class RxAntennaBlock(ReceiverBlock):
+    """Receiving antenna source block defining TA, Grx, Si, RF frequency, and bandwidth."""
+
+    noise_temp_k: float = 50.0  # TA (K)
+    gain_dbi: float = 40.0  # Receive antenna gain (dBi)
+    signal_power_dbw: float = -120.0  # Si at antenna output (dBW)
+    rf_freq_hz: float = 12.0e9  # Carrier RF frequency (Hz)
+    bandwidth_hz: float = 36.0e6  # Receiver noise bandwidth B (Hz)
+    antenna_loss_db: float = 0.0  # Optional internal ohmic/feed loss L_A (dB)
+    antenna_phys_temp_k: float = T0_KELVIN  # Physical temperature for L_A (K)
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.RX_ANTENNA
+
+    @property
+    def signal_power_w(self) -> float:
+        """Signal power at the antenna output in Watts."""
+        return dbw_to_watts(self.signal_power_dbw)
+
+    @property
+    def signal_power_dbm(self) -> float:
+        """Signal power at the antenna output in dBm."""
+        return dbw_to_dbm(self.signal_power_dbw)
+
+    @property
+    def effective_noise_temp_k(self) -> float:
+        """Effective antenna noise temperature, adjusted for internal loss L_A if > 0."""
+        if not math.isfinite(self.noise_temp_k) or self.noise_temp_k < 0.0:
+            raise ValueError(
+                f"Antenna '{self.name}' noise temperature must be >= 0 K, got {self.noise_temp_k}."
+            )
+        if not math.isfinite(self.antenna_loss_db) or self.antenna_loss_db < 0.0:
+            raise ValueError(
+                f"Antenna '{self.name}' internal loss must be >= 0 dB, got {self.antenna_loss_db}."
+            )
+        if self.antenna_loss_db > 0.0:
+            return antenna_temp_with_internal_loss(
+                self.noise_temp_k, self.antenna_loss_db, self.antenna_phys_temp_k
+            )
+        return float(self.noise_temp_k)
+
+    @property
+    def effective_gain_dbi(self) -> float:
+        """Net antenna gain after optional internal antenna loss L_A (dBi)."""
+        return float(self.gain_dbi) - float(self.antenna_loss_db)
+
+
+@dataclass
+class CableBlock(ReceiverBlock):
+    """Passive transmission line / feeder / waveguide with attenuation loss_db."""
+
+    loss_db: float = 1.0  # Positive attenuation in dB (L >= 1 linear)
+    physical_temp_k: float = T0_KELVIN  # Thermodynamic temperature T_att (K)
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.CABLE
+
+    @property
+    def gain_db(self) -> float:
+        """Equivalent gain in dB (-loss_db)."""
+        return -float(self.loss_db)
+
+    def get_loss_linear(self) -> float:
+        """Return linear loss factor L >= 1."""
+        if not math.isfinite(self.loss_db) or self.loss_db < 0.0:
+            raise ValueError(f"Cable '{self.name}' loss_db must be >= 0 dB, got {self.loss_db}.")
+        return db_to_linear(self.loss_db)
+
+    def get_gain_linear(self) -> float:
+        """Return linear gain G = 1 / L <= 1."""
+        return 1.0 / self.get_loss_linear()
+
+    def get_noise_temp_k(self) -> float:
+        """Return input-referred noise temperature Te = (L - 1) * T_phys."""
+        return attenuator_input_noise_temp(self.loss_db, self.physical_temp_k)
+
+    def get_output_noise_temp_k(self) -> float:
+        """Return output-referred self-noise temperature T_out = T_phys * (1 - 1/L)."""
+        return attenuator_output_noise_temp(self.loss_db, self.physical_temp_k)
+
+    def get_noise_factor(self) -> float:
+        """Return Noise Factor F = 1 + (L - 1) * (T_phys / T0)."""
+        return attenuator_noise_factor(self.loss_db, self.physical_temp_k, t0=T0_KELVIN)
+
+    def get_noise_figure_db(self) -> float:
+        """Return Noise Figure in dB."""
+        return factor_to_nf_db(self.get_noise_factor())
+
+
+@dataclass
+class LNABlock(ActiveStageBlock):
+    """Low Noise Amplifier placed at the RF front-end."""
+
+    gain_db: float = 25.0
+    noise_figure_db: Optional[float] = 0.8
+    max_input_power_dbm: float = -20.0  # Compression / overdrive threshold
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.LNA
+
+
+@dataclass
+class MixerBlock(ActiveStageBlock):
+    """Frequency downconverter / mixer stage driven by a Local Oscillator."""
+
+    gain_db: float = -7.0  # Negative denotes conversion loss
+    noise_figure_db: Optional[float] = 7.0
+    sideband: MixerSideband = MixerSideband.LOW_SIDE
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.MIXER
+
+    def convert_frequency(
+        self, input_freq_hz: float, lo_freq_hz: float
+    ) -> tuple[float, Optional[float]]:
+        """Compute (output_freq_hz, image_freq_hz) for the configured mixing rule."""
+        if not math.isfinite(input_freq_hz) or input_freq_hz < 0.0:
+            raise ValueError(f"Input frequency must be >= 0 Hz, got {input_freq_hz}.")
+        if not math.isfinite(lo_freq_hz) or lo_freq_hz <= 0.0:
+            raise ValueError(f"LO frequency must be > 0 Hz, got {lo_freq_hz}.")
+
+        if self.sideband == MixerSideband.SUM:
+            return (input_freq_hz + lo_freq_hz, None)
+
+        if self.sideband == MixerSideband.HIGH_SIDE:
+            f_out = abs(lo_freq_hz - input_freq_hz)
+        else:
+            # LOW_SIDE: |f_in - f_LO|
+            f_out = abs(input_freq_hz - lo_freq_hz)
+
+        # For difference mixing, image response sits at |2 * f_LO - f_in|
+        image_freq = abs(2.0 * lo_freq_hz - input_freq_hz)
+        return (f_out, image_freq)
+
+
+@dataclass
+class LocalOscillatorBlock(ReceiverBlock):
+    """Local Oscillator (LO) providing the mixing frequency to a MixerBlock."""
+
+    lo_freq_hz: float = 10.6e9
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.LOCAL_OSCILLATOR
+
+
+@dataclass
+class IFAmplifierBlock(ActiveStageBlock):
+    """Intermediate Frequency (IF) amplification stage."""
+
+    gain_db: float = 30.0
+    noise_figure_db: Optional[float] = 6.0
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.IF_AMPLIFIER
+
+
+@dataclass
+class Connection:
+    """Directed edge representing either a main RF/IF signal path or an LO feed."""
+
+    id: str
+    source_id: str
+    target_id: str
+    kind: ConnectionKind = ConnectionKind.SIGNAL
+
+
+@dataclass
+class ReceiverTopology:
+    """Graph container representing a complete cascode receiver architecture."""
+
+    name: str = "Untitled Receiver"
+    description: str = ""
+    blocks: dict[str, ReceiverBlock] = field(default_factory=dict)
+    connections: list[Connection] = field(default_factory=list)
+
+    def add_block(self, block: ReceiverBlock) -> ReceiverBlock:
+        """Register a block in the topology."""
+        if block.id in self.blocks:
+            raise ValueError(f"Block with id '{block.id}' already exists in topology.")
+        self.blocks[block.id] = block
+        return block
+
+    def remove_block(self, block_id: str) -> Optional[ReceiverBlock]:
+        """Remove a block and all connections attached to it."""
+        removed = self.blocks.pop(block_id, None)
+        if removed is not None:
+            self.connections = [
+                c
+                for c in self.connections
+                if c.source_id != block_id and c.target_id != block_id
+            ]
+        return removed
+
+    def connect(
+        self,
+        source_id: str,
+        target_id: str,
+        kind: ConnectionKind = ConnectionKind.SIGNAL,
+        connection_id: Optional[str] = None,
+    ) -> Connection:
+        """Create a directed connection between two existing blocks."""
+        if source_id not in self.blocks:
+            raise ValueError(f"Unknown source block id '{source_id}'.")
+        if target_id not in self.blocks:
+            raise ValueError(f"Unknown target block id '{target_id}'.")
+        if source_id == target_id:
+            raise ValueError("Self-loop connections are not permitted.")
+
+        # Return existing connection if exact same link already exists
+        for existing in self.connections:
+            if (
+                existing.source_id == source_id
+                and existing.target_id == target_id
+                and existing.kind == kind
+            ):
+                return existing
+
+        cid = connection_id or f"conn_{uuid.uuid4().hex[:8]}"
+        conn = Connection(id=cid, source_id=source_id, target_id=target_id, kind=kind)
+        self.connections.append(conn)
+        return conn
+
+    def disconnect(self, connection_id: str) -> bool:
+        """Remove a connection by its id. Returns True if found and removed."""
+        before = len(self.connections)
+        self.connections = [c for c in self.connections if c.id != connection_id]
+        return len(self.connections) < before
+
+    def get_block(self, block_id: str) -> Optional[ReceiverBlock]:
+        """Retrieve a block by id, or None if not found."""
+        return self.blocks.get(block_id)
+
+    def get_antennas(self) -> list[RxAntennaBlock]:
+        """Return all RxAntennaBlock instances in insertion order."""
+        return [b for b in self.blocks.values() if isinstance(b, RxAntennaBlock)]
+
+    def get_connected_lo(
+        self, mixer_id: str, include_disabled: bool = False
+    ) -> Optional[LocalOscillatorBlock]:
+        """Return the LocalOscillatorBlock feeding a mixer via a ConnectionKind.LO edge."""
+        for conn in self.connections:
+            if conn.target_id == mixer_id and conn.kind == ConnectionKind.LO:
+                source = self.blocks.get(conn.source_id)
+                if isinstance(source, LocalOscillatorBlock):
+                    if include_disabled or source.enabled:
+                        return source
+        return None
+
+    def ordered_signal_chain(self, include_disabled: bool = False) -> list[ReceiverBlock]:
+        """Traverse outgoing SIGNAL connections starting at the primary RxAntennaBlock.
+
+        When include_disabled is False, disabled intermediate stages are traversed
+        so downstream connected blocks remain in the chain while disabled blocks
+        themselves are bypassed.
+        """
+        antennas = self.get_antennas()
+        if not antennas:
+            return []
+
+        start_antenna: Optional[RxAntennaBlock] = None
+        if include_disabled:
+            start_antenna = antennas[0]
+        else:
+            for ant in antennas:
+                if ant.enabled:
+                    start_antenna = ant
+                    break
+            if start_antenna is None:
+                return []
+
+        # Build adjacency map for SIGNAL edges
+        outgoing_signal: dict[str, list[str]] = {}
+        for conn in self.connections:
+            if conn.kind == ConnectionKind.SIGNAL:
+                outgoing_signal.setdefault(conn.source_id, []).append(conn.target_id)
+
+        chain: list[ReceiverBlock] = []
+        visited: set[str] = set()
+        current: Optional[ReceiverBlock] = start_antenna
+
+        while current is not None and current.id not in visited:
+            visited.add(current.id)
+            if include_disabled or current.enabled:
+                chain.append(current)
+
+            next_block: Optional[ReceiverBlock] = None
+            for target_id in outgoing_signal.get(current.id, []):
+                if target_id not in visited and target_id in self.blocks:
+                    next_block = self.blocks[target_id]
+                    break
+            current = next_block
+
+        return chain
