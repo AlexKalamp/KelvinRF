@@ -3,7 +3,7 @@
 ## Implementation Progress
 
 - [x] **Stage 1:** Project setup, core data models (`RxAntenna`, `Cable`, `LNA`, `Mixer`, `LocalOscillator`, `IFAmplifier`), unit/noise conversions, and real-time Friis / SNR / G/T / stage-by-stage calculator (`src/engine/`)
-- [ ] **Stage 2:** Topology & sanity validator, worked theory & inverse-problem solvers, built-in presets, and JSON serialization
+- [x] **Stage 2:** Topology & sanity validator, worked theory & inverse-problem solvers, built-in presets, and JSON serialization
 - [ ] **Stage 3:** Cross-platform PySide6 GUI shell, modern RF theme, block palette, and interactive drag-and-drop cascode canvas
 - [ ] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
 - [ ] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
@@ -16,6 +16,14 @@
 - `src/engine/models.py` — Dataclasses for receiver blocks, connections, and cascode topology traversal
 - `src/engine/calculator.py` — Pure RF calculation engine (Friis chain, $T_{\text{comp}}$, $F_{\text{comp}}$, $T_{\text{sys}}$, $N_0$, $N$, $\text{SNR}_{\text{in/out}}$, $\Delta\text{SNR}$ with/without LNA, $G/T$, $G/L$, stage-by-stage KPIs, frequency tracking)
 - `tests/test_engine_core.py` — Unit tests verified against textbook & lecture benchmarks
+
+## Stage 2 Deliverables
+
+- `src/engine/validator.py` — Topology, connectivity, parametric, RF placement (`LNA_AFTER_IF`, `LNA_AFTER_MIXER`, `LNA_AFTER_LOSSY_LINE`, `IF_AMP_BEFORE_MIXER`), LNA overdrive, and frequency sanity validator
+- `src/engine/scenarios.py` — Solvers & topology builders for cascaded stages (inverse $G_1$), preamp vs lossy line comparison, $\text{SNR}_{\text{out}}$ & inverse LNA gain sizing (with physical feasibility ceiling), and gain-sweep helper
+- `src/engine/presets.py` — 11 built-in receiver presets (Single/Dual conversion with/without LNA, Textbook Problem 8.1, Lecture Slides 75–76, Worked Problems 1–3, Faulty LNA diagnostics demo)
+- `src/engine/serialization.py` — Schema-versioned JSON serialization/deserialization (`save_topology_json`, `load_topology_json`)
+- `tests/test_validator.py` & `tests/test_scenarios_and_presets.py` — Comprehensive tests for validation rules, worked problems, presets, and JSON round-tripping
 
 ## Running Tests
 

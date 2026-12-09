@@ -1,0 +1,559 @@
+"""Built-in receiver architecture presets and course benchmark topologies."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from .constants import T0_KELVIN, db_to_linear, watts_to_dbw
+from .models import (
+    CableBlock,
+    ConnectionKind,
+    IFAmplifierBlock,
+    LNABlock,
+    LocalOscillatorBlock,
+    MixerBlock,
+    MixerSideband,
+    NoiseInputMode,
+    ReceiverBlock,
+    ReceiverTopology,
+    RxAntennaBlock,
+)
+from .scenarios import (
+    CascadedStageSpec,
+    build_cascaded_stages_topology,
+    build_lna_sizing_topology,
+    build_preamp_lossy_line_topology,
+)
+
+
+@dataclass(frozen=True)
+class PresetInfo:
+    """Metadata and factory callback for a built-in receiver topology preset."""
+
+    id: str
+    name: str
+    category: str
+    description: str
+    builder: Callable[[], ReceiverTopology]
+
+
+def _wire_chain(topology: ReceiverTopology, blocks: list[ReceiverBlock]) -> None:
+    for block in blocks:
+        topology.add_block(block)
+    for src, dst in zip(blocks[:-1], blocks[1:]):
+        topology.connect(src.id, dst.id, ConnectionKind.SIGNAL)
+
+
+def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
+    suffix = "With LNA" if with_lna else "Without LNA"
+    topo = ReceiverTopology(
+        name=f"Single Downconversion (Ku-Band, {suffix})",
+        description=(
+            "12 GHz Ku-band receiver converting directly to 1.4 GHz IF "
+            f"{'with a front-end LNA' if with_lna else 'without a front-end LNA'}."
+        ),
+    )
+
+    x = 80.0
+    y = 200.0
+    step = 220.0
+    chain: list[ReceiverBlock] = []
+
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(x, y),
+        noise_temp_k=50.0,
+        gain_dbi=40.0,
+        signal_power_dbw=-120.0,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=36.0e6,
+    )
+    chain.append(ant)
+    x += step
+
+    if with_lna:
+        chain.append(
+            LNABlock(
+                id="lna",
+                name="LNA",
+                position=(x, y),
+                gain_db=25.0,
+                noise_figure_db=0.8,
+                noise_input_mode=NoiseInputMode.NF_DB,
+            )
+        )
+        x += step
+
+    chain.append(
+        CableBlock(
+            id="cable",
+            name="Feeder Cable",
+            position=(x, y),
+            loss_db=1.5,
+            physical_temp_k=T0_KELVIN,
+        )
+    )
+    x += step
+
+    mix = MixerBlock(
+        id="mix1",
+        name="Downconverter",
+        position=(x, y),
+        gain_db=-7.0,
+        noise_figure_db=7.0,
+        sideband=MixerSideband.LOW_SIDE,
+    )
+    lo = LocalOscillatorBlock(
+        id="lo1",
+        name="LO (10.6 GHz)",
+        position=(x, y + 160.0),
+        lo_freq_hz=10.6e9,
+    )
+    chain.append(mix)
+    x += step
+
+    chain.append(
+        IFAmplifierBlock(
+            id="if_amp",
+            name="IF Amplifier",
+            position=(x, y),
+            gain_db=30.0,
+            noise_figure_db=6.0,
+            noise_input_mode=NoiseInputMode.NF_DB,
+        )
+    )
+
+    _wire_chain(topo, chain)
+    topo.add_block(lo)
+    topo.connect(lo.id, mix.id, ConnectionKind.LO)
+    return topo
+
+
+def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
+    suffix = "With LNA" if with_lna else "Without LNA"
+    topo = ReceiverTopology(
+        name=f"Dual Downconversion (Ku-Band, {suffix})",
+        description=(
+            "12 GHz Ku-band superheterodyne receiver: RF -> 1.4 GHz IF1 -> 70 MHz IF2 "
+            f"({suffix.lower()})."
+        ),
+    )
+
+    x = 80.0
+    y = 200.0
+    step = 220.0
+    chain: list[ReceiverBlock] = []
+
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(x, y),
+        noise_temp_k=50.0,
+        gain_dbi=40.0,
+        signal_power_dbw=-120.0,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=36.0e6,
+    )
+    chain.append(ant)
+    x += step
+
+    if with_lna:
+        chain.append(
+            LNABlock(
+                id="lna",
+                name="LNA",
+                position=(x, y),
+                gain_db=25.0,
+                noise_figure_db=0.8,
+                noise_input_mode=NoiseInputMode.NF_DB,
+            )
+        )
+        x += step
+
+    chain.append(
+        CableBlock(
+            id="cable",
+            name="Feeder Cable",
+            position=(x, y),
+            loss_db=1.5,
+            physical_temp_k=T0_KELVIN,
+        )
+    )
+    x += step
+
+    mix1 = MixerBlock(
+        id="mix1",
+        name="Mixer 1 (RF->IF1)",
+        position=(x, y),
+        gain_db=-6.0,
+        noise_figure_db=7.0,
+        sideband=MixerSideband.LOW_SIDE,
+    )
+    lo1 = LocalOscillatorBlock(
+        id="lo1",
+        name="LO1 (10.6 GHz)",
+        position=(x, y + 160.0),
+        lo_freq_hz=10.6e9,
+    )
+    chain.append(mix1)
+    x += step
+
+    chain.append(
+        IFAmplifierBlock(
+            id="if1_amp",
+            name="IF1 Amplifier",
+            position=(x, y),
+            gain_db=20.0,
+            noise_figure_db=4.0,
+            noise_input_mode=NoiseInputMode.NF_DB,
+        )
+    )
+    x += step
+
+    mix2 = MixerBlock(
+        id="mix2",
+        name="Mixer 2 (IF1->IF2)",
+        position=(x, y),
+        gain_db=-6.0,
+        noise_figure_db=8.0,
+        sideband=MixerSideband.HIGH_SIDE,
+    )
+    lo2 = LocalOscillatorBlock(
+        id="lo2",
+        name="LO2 (1.47 GHz)",
+        position=(x, y + 160.0),
+        lo_freq_hz=1.47e9,
+    )
+    chain.append(mix2)
+    x += step
+
+    chain.append(
+        IFAmplifierBlock(
+            id="if2_amp",
+            name="IF2 Amplifier",
+            position=(x, y),
+            gain_db=25.0,
+            noise_figure_db=6.0,
+            noise_input_mode=NoiseInputMode.NF_DB,
+        )
+    )
+
+    _wire_chain(topo, chain)
+    topo.add_block(lo1)
+    topo.add_block(lo2)
+    topo.connect(lo1.id, mix1.id, ConnectionKind.LO)
+    topo.connect(lo2.id, mix2.id, ConnectionKind.LO)
+    return topo
+
+
+def _build_textbook_problem_8_1() -> ReceiverTopology:
+    topo = ReceiverTopology(
+        name="Textbook Problem 8.1 (Superhet Chain)",
+        description=(
+            "Satellite Communications textbook Problem 8.1 (pp. 300-302): "
+            "TA=40 K, LNA(26 dB, 5 K), Cable(1 dB, Te=45 K), Downconverter(-13 dB, 500 K), "
+            "IF Amp(30 dB, NF=6.5 dB)."
+        ),
+    )
+    cable_phys_temp = 45.0 / (db_to_linear(1.0) - 1.0)
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(80.0, 200.0),
+        noise_temp_k=40.0,
+        gain_dbi=40.0,
+        signal_power_dbw=watts_to_dbw(1.0e-12),
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=1.0e6,
+    )
+    lna = LNABlock(
+        id="lna",
+        name="LNA",
+        position=(300.0, 200.0),
+        gain_db=26.0,
+        noise_temp_k=5.0,
+        noise_input_mode=NoiseInputMode.TEMP_K,
+    )
+    cable = CableBlock(
+        id="cable",
+        name="Transmission Line",
+        position=(520.0, 200.0),
+        loss_db=1.0,
+        physical_temp_k=cable_phys_temp,
+    )
+    mix = MixerBlock(
+        id="mix1",
+        name="Downconverter",
+        position=(740.0, 200.0),
+        gain_db=-13.0,
+        noise_temp_k=500.0,
+        noise_input_mode=NoiseInputMode.TEMP_K,
+        sideband=MixerSideband.LOW_SIDE,
+    )
+    lo = LocalOscillatorBlock(
+        id="lo1",
+        name="LO (10.6 GHz)",
+        position=(740.0, 360.0),
+        lo_freq_hz=10.6e9,
+    )
+    if_amp = IFAmplifierBlock(
+        id="if_amp",
+        name="IF Amplifier",
+        position=(960.0, 200.0),
+        gain_db=30.0,
+        noise_figure_db=6.5,
+        noise_input_mode=NoiseInputMode.NF_DB,
+    )
+
+    _wire_chain(topo, [ant, lna, cable, mix, if_amp])
+    topo.add_block(lo)
+    topo.connect(lo.id, mix.id, ConnectionKind.LO)
+    return topo
+
+
+def _build_slides_75_76(lna_before_cable: bool) -> ReceiverTopology:
+    label = "LNA Before Cable (Tsys=30.79 K)" if lna_before_cable else "LNA After Cable (Tsys=54.35 K)"
+    slide_num = "76" if lna_before_cable else "75"
+    topo = ReceiverTopology(
+        name=f"Lecture Slide {slide_num}: {label}",
+        description=(
+            "Course lecture comparison (TA=25 K, 0.5 dB cable at 190 K, LNA 20 dB / 5 K, Rx 50 K)."
+        ),
+    )
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(80.0, 200.0),
+        noise_temp_k=25.0,
+        gain_dbi=40.0,
+        signal_power_dbw=-120.0,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=36.0e6,
+    )
+    lna = LNABlock(
+        id="lna",
+        name="LNA",
+        position=(300.0 if lna_before_cable else 520.0, 200.0),
+        gain_db=20.0,
+        noise_temp_k=5.0,
+        noise_input_mode=NoiseInputMode.TEMP_K,
+    )
+    cable = CableBlock(
+        id="cable",
+        name="Feeder (0.5 dB)",
+        position=(520.0 if lna_before_cable else 300.0, 200.0),
+        loss_db=0.5,
+        physical_temp_k=190.0,
+    )
+    rx = IFAmplifierBlock(
+        id="rx",
+        name="Receiver",
+        position=(740.0, 200.0),
+        gain_db=40.0,
+        noise_temp_k=50.0,
+        noise_input_mode=NoiseInputMode.TEMP_K,
+    )
+    chain = [ant, lna, cable, rx] if lna_before_cable else [ant, cable, lna, rx]
+    _wire_chain(topo, chain)
+    return topo
+
+
+def _build_worked_problem_1() -> ReceiverTopology:
+    return build_cascaded_stages_topology(
+        stages=[
+            CascadedStageSpec(name="Stage 1", gain_db=10.0, noise_temp_k=1800.0),
+            CascadedStageSpec(name="Stage 2", gain_db=16.0, noise_temp_k=2700.0),
+            CascadedStageSpec(name="Stage 3", gain_db=20.0, noise_temp_k=4800.0),
+        ],
+        antenna_temp_k=T0_KELVIN,
+        name="Worked Problem 1: 3 Cascaded Stages",
+    )
+
+
+def _build_worked_problem_2() -> ReceiverTopology:
+    return build_preamp_lossy_line_topology(
+        lna_gain_db=20.0,
+        lna_nf_db=6.0,
+        line_loss_db=3.0,
+        line_phys_temp_k=T0_KELVIN,
+        rx_gain_db=60.0,
+        rx_nf_db=16.0,
+        antenna_temp_k=T0_KELVIN,
+        lna_placement="before_line",
+        name="Worked Problem 2: Preamp + 3 dB Line + Amp",
+    )
+
+
+def _build_worked_problem_3() -> ReceiverTopology:
+    # Exact G_LNA for +5 dB SNR improvement is ~5.1322 dB
+    solved_gain_db = 5.1322
+    return build_lna_sizing_topology(
+        antenna_temp_k=150.0,
+        signal_power_w=1.0e-11,
+        bandwidth_hz=10.0e6,
+        line_loss_db=4.0,
+        line_phys_temp_k=T0_KELVIN,
+        rx_gain_db=10.0,
+        rx_nf_db=16.0,
+        lna_gain_db=solved_gain_db,
+        lna_nf_db=2.0,
+        name="Worked Problem 3: LNA Sizing (+5 dB SNR)",
+    )
+
+
+def _build_demo_faulty_lna_after_if() -> ReceiverTopology:
+    topo = ReceiverTopology(
+        name="Diagnostics Demo: Misplaced LNA After IF",
+        description=(
+            "Intentional misconfiguration placing the LNA after Mixer and IF Amplifier "
+            "to demonstrate Friis NF degradation and overdrive/saturation diagnostics."
+        ),
+    )
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(80.0, 200.0),
+        noise_temp_k=50.0,
+        gain_dbi=40.0,
+        signal_power_dbw=-90.0,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=36.0e6,
+    )
+    cable = CableBlock(
+        id="cable",
+        name="Feeder Cable",
+        position=(300.0, 200.0),
+        loss_db=2.0,
+        physical_temp_k=T0_KELVIN,
+    )
+    mix = MixerBlock(
+        id="mix1",
+        name="Downconverter",
+        position=(520.0, 200.0),
+        gain_db=-7.0,
+        noise_figure_db=7.0,
+        sideband=MixerSideband.LOW_SIDE,
+    )
+    lo = LocalOscillatorBlock(
+        id="lo1",
+        name="LO (10.6 GHz)",
+        position=(520.0, 360.0),
+        lo_freq_hz=10.6e9,
+    )
+    if_amp = IFAmplifierBlock(
+        id="if_amp",
+        name="IF Amplifier",
+        position=(740.0, 200.0),
+        gain_db=35.0,
+        noise_figure_db=6.0,
+    )
+    lna = LNABlock(
+        id="lna",
+        name="Misplaced LNA",
+        position=(960.0, 200.0),
+        gain_db=25.0,
+        noise_figure_db=0.8,
+        max_input_power_dbm=-40.0,
+    )
+
+    _wire_chain(topo, [ant, cable, mix, if_amp, lna])
+    topo.add_block(lo)
+    topo.connect(lo.id, mix.id, ConnectionKind.LO)
+    return topo
+
+
+_PRESET_REGISTRY: list[PresetInfo] = [
+    PresetInfo(
+        id="single_conv_with_lna",
+        name="Single Downconversion (With LNA)",
+        category="Architecture",
+        description="Ku-band 12 GHz -> 1.4 GHz single-conversion receiver with front-end LNA.",
+        builder=lambda: _build_single_conversion(with_lna=True),
+    ),
+    PresetInfo(
+        id="single_conv_no_lna",
+        name="Single Downconversion (Without LNA)",
+        category="Architecture",
+        description="Ku-band 12 GHz -> 1.4 GHz single-conversion receiver without LNA.",
+        builder=lambda: _build_single_conversion(with_lna=False),
+    ),
+    PresetInfo(
+        id="dual_conv_with_lna",
+        name="Dual Downconversion (With LNA)",
+        category="Architecture",
+        description="Ku-band 12 GHz -> 1.4 GHz -> 70 MHz dual-conversion receiver with LNA.",
+        builder=lambda: _build_dual_conversion(with_lna=True),
+    ),
+    PresetInfo(
+        id="dual_conv_no_lna",
+        name="Dual Downconversion (Without LNA)",
+        category="Architecture",
+        description="Ku-band 12 GHz -> 1.4 GHz -> 70 MHz dual-conversion receiver without LNA.",
+        builder=lambda: _build_dual_conversion(with_lna=False),
+    ),
+    PresetInfo(
+        id="textbook_problem_8_1",
+        name="Textbook Problem 8.1 (Superhet)",
+        category="Course Benchmark",
+        description="Textbook Problem 8.1 stage-by-stage receiver chain (T_sys ≈ 110.13 K, C/N0 ≈ 88.17 dB-Hz).",
+        builder=_build_textbook_problem_8_1,
+    ),
+    PresetInfo(
+        id="slides_75_lna_after_cable",
+        name="Lecture Slide 75 (LNA After Cable)",
+        category="Course Benchmark",
+        description="Demonstrates cable-first penalty: T_sys = 54.35 K.",
+        builder=lambda: _build_slides_75_76(lna_before_cable=False),
+    ),
+    PresetInfo(
+        id="slides_76_lna_before_cable",
+        name="Lecture Slide 76 (LNA Before Cable)",
+        category="Course Benchmark",
+        description="Demonstrates LNA-first improvement: T_sys = 30.79 K.",
+        builder=lambda: _build_slides_75_76(lna_before_cable=True),
+    ),
+    PresetInfo(
+        id="worked_problem_1",
+        name="Worked Problem 1 (3 Cascaded Stages)",
+        category="Worked Problem",
+        description="3 cascaded amplifier stages yielding T_comp ≈ 2082.06 K.",
+        builder=_build_worked_problem_1,
+    ),
+    PresetInfo(
+        id="worked_problem_2",
+        name="Worked Problem 2 (Preamp + 3 dB Line)",
+        category="Worked Problem",
+        description="Preamplifier (20 dB, 6 dB NF) + 3 dB line + Rx (60 dB, 16 dB NF).",
+        builder=_build_worked_problem_2,
+    ),
+    PresetInfo(
+        id="worked_problem_3",
+        name="Worked Problem 3 (LNA Sizing +5 dB SNR)",
+        category="Worked Problem",
+        description="Antenna (150 K) + sized LNA (5.13 dB, 2 dB NF) + 4 dB line + Rx -> SNR_out = 9.00 dB.",
+        builder=_build_worked_problem_3,
+    ),
+    PresetInfo(
+        id="demo_faulty_lna_after_if",
+        name="Diagnostics Demo (Misplaced LNA After IF)",
+        category="Diagnostics Demo",
+        description="Faulty topology with LNA placed after IF Amplifier to showcase validation alerts.",
+        builder=_build_demo_faulty_lna_after_if,
+    ),
+]
+
+
+def list_presets() -> list[PresetInfo]:
+    """Return metadata for all built-in receiver presets."""
+    return list(_PRESET_REGISTRY)
+
+
+def get_preset(preset_id: str) -> ReceiverTopology:
+    """Instantiate and return a fresh ReceiverTopology for the requested preset_id."""
+    for preset in _PRESET_REGISTRY:
+        if preset.id == preset_id:
+            return preset.builder()
+    available = ", ".join(p.id for p in _PRESET_REGISTRY)
+    raise KeyError(f"Unknown preset '{preset_id}'. Available presets: {available}")
