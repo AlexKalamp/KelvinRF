@@ -1,0 +1,525 @@
+"""Interactive vector RF block and port graphics items for the canvas."""
+
+from __future__ import annotations
+
+from enum import Enum
+import math
+from typing import TYPE_CHECKING, Any, Optional
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+)
+from PySide6.QtWidgets import (
+    QGraphicsEllipseItem,
+    QGraphicsItem,
+    QGraphicsObject,
+    QMenu,
+    QStyleOptionGraphicsItem,
+    QWidget,
+)
+
+from src.engine.constants import format_frequency
+from src.engine.models import (
+    ActiveStageBlock,
+    BlockType,
+    CableBlock,
+    ConnectionKind,
+    LNABlock,
+    LocalOscillatorBlock,
+    MixerBlock,
+    ReceiverBlock,
+    RxAntennaBlock,
+)
+from src.engine.validator import Severity
+from src.gui.theme import BLOCK_COLORS, COLORS, get_mono_font_family, get_ui_font_family
+
+if TYPE_CHECKING:
+    from .scene import ReceiverCanvasScene
+
+
+GRID_SIZE: float = 20.0
+
+
+class PortRole(str, Enum):
+    """Port role and signal direction on a BlockGraphicsItem."""
+
+    SIGNAL_IN = "signal_in"
+    SIGNAL_OUT = "signal_out"
+    LO_IN = "lo_in"
+    LO_OUT = "lo_out"
+
+
+class PortItem(QGraphicsEllipseItem):
+    """Interactive connection terminal mounted on the edge of a receiver block."""
+
+    DEFAULT_RADIUS: float = 7.0
+    HOVER_RADIUS: float = 9.0
+
+    def __init__(self, role: PortRole, parent_block_item: "BlockGraphicsItem") -> None:
+        r = self.DEFAULT_RADIUS
+        super().__init__(-r, -r, 2.0 * r, 2.0 * r, parent_block_item)
+        self.role = role
+        self.parent_block_item = parent_block_item
+        self._hovered = False
+
+        self.setAcceptHoverEvents(True)
+        self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setZValue(3.0)
+
+        tooltip_map = {
+            PortRole.SIGNAL_IN: "RF/IF Signal Input (drag from/to output port)",
+            PortRole.SIGNAL_OUT: "RF/IF Signal Output (drag to next stage input)",
+            PortRole.LO_IN: "Local Oscillator Input (connect from LO block)",
+            PortRole.LO_OUT: "Local Oscillator Output (drag to Mixer LO port)",
+        }
+        self.setToolTip(tooltip_map[role])
+        self._refresh_style()
+
+    @property
+    def connection_kind(self) -> ConnectionKind:
+        if self.role in (PortRole.LO_IN, PortRole.LO_OUT):
+            return ConnectionKind.LO
+        return ConnectionKind.SIGNAL
+
+    @property
+    def is_output(self) -> bool:
+        return self.role in (PortRole.SIGNAL_OUT, PortRole.LO_OUT)
+
+    def can_connect_to(self, other: "PortItem") -> bool:
+        """Return True if two ports can form a valid directed link."""
+        if other is self or other.parent_block_item is self.parent_block_item:
+            return False
+        pair = {self.role, other.role}
+        return pair == {PortRole.SIGNAL_OUT, PortRole.SIGNAL_IN} or pair == {
+            PortRole.LO_OUT,
+            PortRole.LO_IN,
+        }
+
+    def _refresh_style(self) -> None:
+        r = self.HOVER_RADIUS if self._hovered else self.DEFAULT_RADIUS
+        self.setRect(-r, -r, 2.0 * r, 2.0 * r)
+        fill = QColor(
+            COLORS["signal_wire"]
+            if self.connection_kind == ConnectionKind.SIGNAL
+            else COLORS["lo_wire"]
+        )
+        if self._hovered:
+            fill = fill.lighter(125)
+        border = QColor("#FFFFFF" if self._hovered else "#0F172A")
+        self.setBrush(QBrush(fill))
+        self.setPen(QPen(border, 1.8))
+
+    def hoverEnterEvent(self, event) -> None:  # type: ignore[override]
+        self._hovered = True
+        self._refresh_style()
+        super().hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event) -> None:  # type: ignore[override]
+        self._hovered = False
+        self._refresh_style()
+        super().hoverLeaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:  # type: ignore[override]
+        scene = self._canvas_scene()
+        if event.button() == Qt.MouseButton.LeftButton and scene is not None:
+            scene.begin_wire_drag(self, event.scenePos())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # type: ignore[override]
+        scene = self._canvas_scene()
+        if scene is not None:
+            scene.update_wire_drag(event.scenePos())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # type: ignore[override]
+        scene = self._canvas_scene()
+        if event.button() == Qt.MouseButton.LeftButton and scene is not None:
+            scene.finish_wire_drag(event.scenePos())
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def _canvas_scene(self) -> Optional["ReceiverCanvasScene"]:
+        sc = self.scene()
+        return sc if sc is not None else None  # type: ignore[return-value]
+
+
+class BlockGraphicsItem(QGraphicsObject):
+    """Draggable RF schematic card representing a ReceiverBlock on the canvas."""
+
+    def __init__(self, block: ReceiverBlock) -> None:
+        super().__init__()
+        self.block = block
+        self.width = 156.0 if isinstance(block, LocalOscillatorBlock) else 184.0
+        self.height = 78.0 if isinstance(block, LocalOscillatorBlock) else 98.0
+
+        self._hovered = False
+        self._telemetry_text = ""
+        self._diag_severity: Optional[Severity] = None
+        self._diag_tooltip = ""
+        self._suppress_pos_sync = False
+
+        self._title_font = QFont(get_ui_font_family(), 10, QFont.Weight.DemiBold)
+        self._sub_font = QFont(get_ui_font_family(), 8)
+        self._mono_font = QFont(get_mono_font_family(), 8)
+
+        self.setZValue(1.0)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
+        self.setAcceptHoverEvents(True)
+
+        self.ports: dict[PortRole, PortItem] = {}
+        self._create_ports()
+        self.setPos(float(block.position[0]), float(block.position[1]))
+        self._update_tooltip()
+
+    def _create_ports(self) -> None:
+        w, h = self.width, self.height
+        if isinstance(self.block, RxAntennaBlock):
+            self._add_port(PortRole.SIGNAL_OUT, w, h / 2.0)
+        elif isinstance(self.block, LocalOscillatorBlock):
+            self._add_port(PortRole.LO_OUT, w / 2.0, 0.0)
+        elif isinstance(self.block, MixerBlock):
+            self._add_port(PortRole.SIGNAL_IN, 0.0, h / 2.0)
+            self._add_port(PortRole.SIGNAL_OUT, w, h / 2.0)
+            self._add_port(PortRole.LO_IN, w / 2.0, h)
+        else:
+            # Cable, LNA, IF Amplifier
+            self._add_port(PortRole.SIGNAL_IN, 0.0, h / 2.0)
+            self._add_port(PortRole.SIGNAL_OUT, w, h / 2.0)
+
+    def _add_port(self, role: PortRole, x: float, y: float) -> None:
+        port = PortItem(role, self)
+        port.setPos(x, y)
+        self.ports[role] = port
+
+    def set_pos_silently(self, pos: QPointF) -> None:
+        """Move item programmatically without triggering snap/wire loops."""
+        self._suppress_pos_sync = True
+        try:
+            self.setPos(pos)
+            self.block.position = (float(pos.x()), float(pos.y()))
+        finally:
+            self._suppress_pos_sync = False
+
+    def set_telemetry(self, text: str) -> None:
+        """Update bottom telemetry summary displayed on the card."""
+        if self._telemetry_text != text:
+            self._telemetry_text = text
+            self.update()
+
+    def set_diagnostic_status(
+        self, severity: Optional[Severity], tooltip: str = ""
+    ) -> None:
+        """Set error/warning badge and halo overlay for this block."""
+        if self._diag_severity != severity or self._diag_tooltip != tooltip:
+            self._diag_severity = severity
+            self._diag_tooltip = tooltip
+            self._update_tooltip()
+            self.update()
+
+    def refresh_from_model(self) -> None:
+        """Refresh visual appearance after block parameter or enabled state changes."""
+        self._update_tooltip()
+        self.update()
+
+    def _update_tooltip(self) -> None:
+        lines = [f"{self.block.name} ({self._param_summary()})"]
+        if not self.block.enabled:
+            lines.append("Status: BYPASSED (click or right-click to enable)")
+        if self._diag_tooltip:
+            lines.append("")
+            lines.append(self._diag_tooltip)
+        self.setToolTip("\n".join(lines))
+
+    def _param_summary(self) -> str:
+        b = self.block
+        if isinstance(b, RxAntennaBlock):
+            return f"TA: {b.noise_temp_k:g} K · {format_frequency(b.rf_freq_hz)}"
+        if isinstance(b, CableBlock):
+            return f"Loss: {b.loss_db:g} dB · {b.physical_temp_k:g} K"
+        if isinstance(b, LocalOscillatorBlock):
+            return f"f_LO: {format_frequency(b.lo_freq_hz)}"
+        if isinstance(b, ActiveStageBlock):
+            try:
+                nf_val = b.get_noise_figure_db()
+                te_val = b.get_noise_temp_k()
+                if b.noise_input_mode.value == "temp_k":
+                    return f"G: {b.gain_db:+g} dB · Te: {te_val:.1f} K"
+                return f"G: {b.gain_db:+g} dB · NF: {nf_val:.2f} dB"
+            except ValueError:
+                return f"G: {b.gain_db:+g} dB · Invalid noise"
+        return ""
+
+    def boundingRect(self) -> QRectF:
+        # Leave generous padding for port circles, selection ring, and corner alert badge
+        return QRectF(-12.0, -12.0, self.width + 24.0, self.height + 24.0)
+
+    def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value: Any) -> Any:
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
+            if not self._suppress_pos_sync and self.scene() is not None:
+                pt: QPointF = value
+                snapped = QPointF(
+                    round(pt.x() / GRID_SIZE) * GRID_SIZE,
+                    round(pt.y() / GRID_SIZE) * GRID_SIZE,
+                )
+                return snapped
+        elif change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            pos: QPointF = value
+            self.block.position = (float(pos.x()), float(pos.y()))
+            sc = self.scene()
+            if sc is not None and hasattr(sc, "update_wires_for_block"):
+                sc.update_wires_for_block(self.block.id)  # type: ignore[attr-defined]
+        return super().itemChange(change, value)
+
+    def hoverEnterEvent(self, event) -> None:  # type: ignore[override]
+        self._hovered = True
+        self.update()
+        super().hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event) -> None:  # type: ignore[override]
+        self._hovered = False
+        self.update()
+        super().hoverLeaveEvent(event)
+
+    def contextMenuEvent(self, event) -> None:  # type: ignore[override]
+        sc = self.scene()
+        if sc is None:
+            return
+        menu = QMenu()
+        toggle_label = "Bypass Block" if self.block.enabled else "Enable Block"
+        act_toggle = menu.addAction(toggle_label)
+
+        can_reorder = not isinstance(
+            self.block, (RxAntennaBlock, LocalOscillatorBlock)
+        )
+        act_left = menu.addAction("Move Left in Chain")
+        act_right = menu.addAction("Move Right in Chain")
+        act_left.setEnabled(can_reorder)
+        act_right.setEnabled(can_reorder)
+
+        menu.addSeparator()
+        act_disconnect = menu.addAction("Disconnect Wires")
+        act_delete = menu.addAction("Delete Block")
+
+        chosen = menu.exec(event.screenPos())
+        if chosen is None:
+            return
+        if chosen == act_toggle and hasattr(sc, "toggle_block_enabled"):
+            sc.toggle_block_enabled(self.block.id)  # type: ignore[attr-defined]
+        elif chosen == act_left and hasattr(sc, "reorder_block"):
+            sc.reorder_block(self.block.id, -1)  # type: ignore[attr-defined]
+        elif chosen == act_right and hasattr(sc, "reorder_block"):
+            sc.reorder_block(self.block.id, 1)  # type: ignore[attr-defined]
+        elif chosen == act_disconnect and hasattr(sc, "disconnect_block_wires"):
+            sc.disconnect_block_wires(self.block.id)  # type: ignore[attr-defined]
+        elif chosen == act_delete and hasattr(sc, "delete_block"):
+            sc.delete_block(self.block.id)  # type: ignore[attr-defined]
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: Optional[QWidget] = None,
+    ) -> None:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if not self.block.enabled:
+            painter.setOpacity(0.52)
+
+        accent = QColor(BLOCK_COLORS[self.block.block_type])
+        card_rect = QRectF(0.0, 0.0, self.width, self.height)
+
+        # Diagnostic or selection outer halo
+        if self._diag_severity == Severity.ERROR:
+            halo = QColor(COLORS["error"])
+            halo.setAlpha(95)
+            painter.setPen(QPen(halo, 6.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(card_rect.adjusted(-1.0, -1.0, 1.0, 1.0), 11.0, 11.0)
+        elif self._diag_severity == Severity.WARNING:
+            halo = QColor(COLORS["warning"])
+            halo.setAlpha(85)
+            painter.setPen(QPen(halo, 5.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(card_rect.adjusted(-1.0, -1.0, 1.0, 1.0), 11.0, 11.0)
+        elif self.isSelected():
+            halo = QColor(COLORS["accent"])
+            halo.setAlpha(90)
+            painter.setPen(QPen(halo, 5.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(card_rect.adjusted(-1.0, -1.0, 1.0, 1.0), 11.0, 11.0)
+
+        # Card body
+        body_color = QColor("#1E2C42" if self._hovered else "#172336")
+        if self._diag_severity == Severity.ERROR:
+            border_color = QColor(COLORS["error"])
+            border_w = 2.0
+        elif self._diag_severity == Severity.WARNING:
+            border_color = QColor(COLORS["warning"])
+            border_w = 1.8
+        elif self.isSelected():
+            border_color = QColor(COLORS["accent"])
+            border_w = 2.0
+        else:
+            border_color = QColor(COLORS["border_strong"] if self._hovered else COLORS["border"])
+            border_w = 1.3
+
+        pen_style = Qt.PenStyle.DashLine if not self.block.enabled else Qt.PenStyle.SolidLine
+        painter.setPen(QPen(border_color, border_w, pen_style))
+        painter.setBrush(QBrush(body_color))
+        painter.drawRoundedRect(card_rect, 10.0, 10.0)
+
+        # Top colored accent bar clipped cleanly inside card corners
+        painter.save()
+        clip = QPainterPath()
+        clip.addRoundedRect(card_rect, 10.0, 10.0)
+        painter.setClipPath(clip)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(accent))
+        painter.drawRect(QRectF(0.0, 0.0, self.width, 4.5))
+        painter.restore()
+
+        # Vector RF icon badge at top-left
+        icon_rect = QRectF(11.0, 13.0, 28.0, 28.0)
+        icon_bg = QColor(accent)
+        icon_bg.setAlpha(35)
+        painter.setPen(QPen(accent, 1.1))
+        painter.setBrush(QBrush(icon_bg))
+        painter.drawRoundedRect(icon_rect, 7.0, 7.0)
+        self._draw_rf_symbol(painter, icon_rect, accent)
+
+        # Title & parameter subtitle
+        text_x = 46.0
+        text_w = self.width - text_x - 10.0
+        painter.setFont(self._title_font)
+        painter.setPen(QColor(COLORS["text_primary"]))
+        fm_title = QFontMetricsF(self._title_font)
+        elided_title = fm_title.elidedText(
+            self.block.name, Qt.TextElideMode.ElideRight, text_w
+        )
+        painter.drawText(
+            QRectF(text_x, 12.0, text_w, 18.0),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_title,
+        )
+
+        painter.setFont(self._sub_font)
+        painter.setPen(QColor(COLORS["text_secondary"]))
+        fm_sub = QFontMetricsF(self._sub_font)
+        elided_sub = fm_sub.elidedText(
+            self._param_summary(), Qt.TextElideMode.ElideRight, text_w
+        )
+        painter.drawText(
+            QRectF(text_x, 29.0, text_w, 16.0),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_sub,
+        )
+
+        # Bottom telemetry bar or BYPASSED badge
+        footer_h = 22.0
+        footer_rect = QRectF(10.0, self.height - footer_h - 8.0, self.width - 20.0, footer_h)
+        painter.setPen(QPen(QColor(COLORS["border"]), 0.9))
+        painter.setBrush(QBrush(QColor("#0D1526")))
+        painter.drawRoundedRect(footer_rect, 5.0, 5.0)
+
+        painter.setFont(self._mono_font)
+        if not self.block.enabled:
+            painter.setPen(QColor(COLORS["warning"]))
+            footer_str = "BYPASSED"
+        else:
+            painter.setPen(QColor(accent if self._telemetry_text else COLORS["text_muted"]))
+            footer_str = self._telemetry_text or "Awaiting link"
+        fm_mono = QFontMetricsF(self._mono_font)
+        elided_footer = fm_mono.elidedText(
+            footer_str, Qt.TextElideMode.ElideRight, footer_rect.width() - 10.0
+        )
+        painter.drawText(footer_rect, Qt.AlignmentFlag.AlignCenter, elided_footer)
+
+        # Corner diagnostic alert badge
+        if self._diag_severity in (Severity.ERROR, Severity.WARNING):
+            badge_color = QColor(
+                COLORS["error"] if self._diag_severity == Severity.ERROR else COLORS["warning"]
+            )
+            badge_rect = QRectF(self.width - 14.0, -8.0, 20.0, 20.0)
+            painter.setOpacity(1.0)
+            painter.setPen(QPen(QColor("#0F172A"), 1.8))
+            painter.setBrush(QBrush(badge_color))
+            painter.drawEllipse(badge_rect)
+            badge_font = QFont(get_ui_font_family(), 9, QFont.Weight.Bold)
+            painter.setFont(badge_font)
+            painter.setPen(QColor("#FFFFFF"))
+            symbol = "×" if self._diag_severity == Severity.ERROR else "!"
+            painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, symbol)
+
+    def _draw_rf_symbol(self, painter: QPainter, box: QRectF, color: QColor) -> None:
+        """Draw a crisp vector RF schematic symbol inside the icon box."""
+        cx = box.center().x()
+        cy = box.center().y()
+        pen = QPen(color, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+        btype = self.block.block_type
+        if btype == BlockType.RX_ANTENNA:
+            # Parabolic dish arc + feed horn
+            dish = QPainterPath()
+            dish.moveTo(cx - 5.0, cy - 7.0)
+            dish.quadTo(cx + 3.0, cy, cx - 5.0, cy + 7.0)
+            painter.drawPath(dish)
+            painter.drawLine(QPointF(cx - 1.0, cy), QPointF(cx + 6.0, cy))
+            painter.setBrush(QBrush(color))
+            painter.drawEllipse(QPointF(cx + 6.0, cy), 1.8, 1.8)
+        elif btype == BlockType.CABLE:
+            # Lossy transmission line / coax segment
+            painter.drawLine(QPointF(cx - 9.0, cy), QPointF(cx - 5.0, cy))
+            painter.drawRect(QRectF(cx - 5.0, cy - 3.5, 10.0, 7.0))
+            painter.drawLine(QPointF(cx + 5.0, cy), QPointF(cx + 9.0, cy))
+        elif btype in (BlockType.LNA, BlockType.IF_AMPLIFIER):
+            # Amplifier triangle + compact tag
+            tri = QPolygonF(
+                [
+                    QPointF(cx - 7.0, cy - 7.0),
+                    QPointF(cx + 8.0, cy),
+                    QPointF(cx - 7.0, cy + 7.0),
+                ]
+            )
+            painter.drawPolygon(tri)
+            tag_font = QFont(get_ui_font_family(), 5, QFont.Weight.Bold)
+            painter.setFont(tag_font)
+            label = "LN" if btype == BlockType.LNA else "IF"
+            painter.drawText(QRectF(cx - 6.5, cy - 5.0, 9.0, 10.0), Qt.AlignmentFlag.AlignCenter, label)
+        elif btype == BlockType.MIXER:
+            # Circle with diagonal cross
+            r = 7.5
+            painter.drawEllipse(QPointF(cx, cy), r, r)
+            d = r * 0.65
+            painter.drawLine(QPointF(cx - d, cy - d), QPointF(cx + d, cy + d))
+            painter.drawLine(QPointF(cx - d, cy + d), QPointF(cx + d, cy - d))
+        elif btype == BlockType.LOCAL_OSCILLATOR:
+            # Oscillator circle with sine wave
+            r = 7.5
+            painter.drawEllipse(QPointF(cx, cy), r, r)
+            wave = QPainterPath()
+            for i in range(13):
+                t = i / 12.0
+                px = cx - 5.0 + t * 10.0
+                py = cy - math.sin(t * 2.0 * math.pi) * 3.0
+                if i == 0:
+                    wave.moveTo(px, py)
+                else:
+                    wave.lineTo(px, py)
+            painter.drawPath(wave)

@@ -1,0 +1,210 @@
+"""Interactive zoom/pan QGraphicsView hosting ReceiverCanvasScene."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainter, QWheelEvent
+from PySide6.QtWidgets import (
+    QFrame,
+    QGraphicsView,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+)
+
+from src.gui.theme import COLORS
+
+from .scene import ReceiverCanvasScene
+
+
+class ReceiverCanvasView(QGraphicsView):
+    """Smooth zoomed/panned schematic viewport with floating zoom controls."""
+
+    MIN_ZOOM: float = 0.35
+    MAX_ZOOM: float = 2.20
+    ZOOM_STEP: float = 1.15
+
+    def __init__(self, scene: ReceiverCanvasScene, parent=None) -> None:
+        super().__init__(scene, parent)
+        self._zoom_factor = 1.0
+        self._panning = False
+        self._space_held = False
+        self._last_pan_pos = QPoint()
+
+        self.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setAcceptDrops(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+
+        self._build_overlay_controls()
+
+    def _build_overlay_controls(self) -> None:
+        self._overlay = QFrame(self)
+        self._overlay.setObjectName("elevatedCard")
+        self._overlay.setStyleSheet(
+            f"QFrame#elevatedCard {{ background-color: rgba(17, 28, 46, 225); "
+            f"border: 1px solid {COLORS['border_strong']}; border-radius: 8px; }}"
+        )
+        layout = QHBoxLayout(self._overlay)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(4)
+
+        btn_out = QPushButton("-")
+        btn_out.setFixedSize(26, 24)
+        btn_out.setToolTip("Zoom Out")
+        btn_out.clicked.connect(self.zoom_out)
+
+        self._zoom_label = QLabel("100%")
+        self._zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._zoom_label.setFixedWidth(44)
+        self._zoom_label.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
+
+        btn_in = QPushButton("+")
+        btn_in.setFixedSize(26, 24)
+        btn_in.setToolTip("Zoom In")
+        btn_in.clicked.connect(self.zoom_in)
+
+        btn_fit = QPushButton("Fit")
+        btn_fit.setFixedHeight(24)
+        btn_fit.setToolTip("Fit Topology to View")
+        btn_fit.clicked.connect(self.fit_to_contents)
+
+        layout.addWidget(btn_out)
+        layout.addWidget(self._zoom_label)
+        layout.addWidget(btn_in)
+        layout.addWidget(btn_fit)
+        self._overlay.adjustSize()
+        self._position_overlay()
+
+    def _position_overlay(self) -> None:
+        margin = 14
+        x = max(margin, self.viewport().width() - self._overlay.width() - margin)
+        y = max(margin, self.viewport().height() - self._overlay.height() - margin)
+        self._overlay.move(x, y)
+
+    def _update_zoom_label(self) -> None:
+        self._zoom_label.setText(f"{round(self._zoom_factor * 100)}%")
+
+    def zoom_in(self) -> None:
+        self._apply_zoom(self.ZOOM_STEP)
+
+    def zoom_out(self) -> None:
+        self._apply_zoom(1.0 / self.ZOOM_STEP)
+
+    def reset_zoom(self) -> None:
+        self.resetTransform()
+        self._zoom_factor = 1.0
+        self._update_zoom_label()
+
+    def _apply_zoom(self, factor: float) -> None:
+        target = self._zoom_factor * factor
+        if target < self.MIN_ZOOM:
+            factor = self.MIN_ZOOM / self._zoom_factor
+            target = self.MIN_ZOOM
+        elif target > self.MAX_ZOOM:
+            factor = self.MAX_ZOOM / self._zoom_factor
+            target = self.MAX_ZOOM
+
+        if abs(factor - 1.0) > 1e-4:
+            self.scale(factor, factor)
+            self._zoom_factor = target
+            self._update_zoom_label()
+
+    def fit_to_contents(self) -> None:
+        """Fit all blocks nicely inside the viewport without over-zooming."""
+        sc = self.scene()
+        if sc is None:
+            return
+        bounds = sc.itemsBoundingRect()
+        if bounds.isNull() or bounds.width() < 1.0:
+            self.reset_zoom()
+            return
+        padded = bounds.adjusted(-60.0, -50.0, 60.0, 50.0)
+        self.fitInView(padded, Qt.AspectRatioMode.KeepAspectRatio)
+        current_scale = self.transform().m11()
+        if current_scale > 1.2:
+            self.reset_zoom()
+            self.centerOn(padded.center())
+        else:
+            self._zoom_factor = max(self.MIN_ZOOM, min(self.MAX_ZOOM, current_scale))
+            self._update_zoom_label()
+
+    def resizeEvent(self, event) -> None:  # type: ignore[override]
+        super().resizeEvent(event)
+        self._position_overlay()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        delta = event.angleDelta().y()
+        if delta > 0:
+            self.zoom_in()
+        elif delta < 0:
+            self.zoom_out()
+        event.accept()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            sc: Optional[ReceiverCanvasScene] = self.scene()  # type: ignore[assignment]
+            if sc is not None:
+                sc.delete_selected()
+                event.accept()
+                return
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self._space_held = True
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self._space_held = False
+            if not self._panning:
+                self.viewport().unsetCursor()
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            self._space_held and event.button() == Qt.MouseButton.LeftButton
+        ):
+            self._panning = True
+            self._last_pan_pos = event.position().toPoint()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._panning:
+            pos = event.position().toPoint()
+            delta = pos - self._last_pan_pos
+            self._last_pan_pos = pos
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._panning:
+            self._panning = False
+            if self._space_held:
+                self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            else:
+                self.viewport().unsetCursor()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def event(self, event: QEvent) -> bool:
+        return super().event(event)

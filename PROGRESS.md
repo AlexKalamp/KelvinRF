@@ -4,7 +4,7 @@
 
 - [x] **Stage 1:** Project setup, core data models (`RxAntenna`, `Cable`, `LNA`, `Mixer`, `LocalOscillator`, `IFAmplifier`), unit/noise conversions, and real-time Friis / SNR / G/T / stage-by-stage calculator (`src/engine/`)
 - [x] **Stage 2:** Topology & sanity validator, worked theory & inverse-problem solvers, built-in presets, and JSON serialization
-- [ ] **Stage 3:** Cross-platform PySide6 GUI shell, modern RF theme, block palette, and interactive drag-and-drop cascode canvas
+- [x] **Stage 3:** Cross-platform PySide6 GUI shell, modern RF theme, block palette, and interactive drag-and-drop cascode canvas
 - [ ] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
 - [ ] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
 - [ ] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
@@ -25,8 +25,18 @@
 - `src/engine/serialization.py` — Schema-versioned JSON serialization/deserialization (`save_topology_json`, `load_topology_json`)
 - `tests/test_validator.py` & `tests/test_scenarios_and_presets.py` — Comprehensive tests for validation rules, worked problems, presets, and JSON round-tripping
 
+## Stage 3 Deliverables
+
+- `src/gui/theme.py` — Dark RF-workbench color tokens, cross-platform Windows/macOS fonts, and Qt Fusion stylesheet
+- `src/gui/canvas/wire_item.py` — Bezier signal/LO connection items with directional arrows and frequency badges
+- `src/gui/canvas/block_item.py` — Draggable vector RF block cards with schematic symbols, ports, bypass mode, context menus, and error/warning badges
+- `src/gui/canvas/scene.py` & `src/gui/canvas/view.py` — Snap-to-grid dot-grid canvas with drag-and-drop insertion, inline wire splitting, auto-LO connection, stage reordering, zoom/pan, and auto-layout
+- `src/gui/panels/palette_panel.py` — Left component palette with drag previews and grouped quick-preset buttons
+- `src/gui/main_window.py` & `main.py` — Main workbench window, toolbar, live recalculation pipeline, HiDPI app launcher, and clean extension slots for Stages 4–5
+- `tests/test_gui_canvas.py` — Offscreen PySide6 GUI & interactive canvas unit tests
+
 ## Running Tests
 
 ```bash
-pytest -v
+QT_QPA_PLATFORM=offscreen pytest -v
 ```

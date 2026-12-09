@@ -1,0 +1,635 @@
+"""QGraphicsScene managing receiver blocks, serial cascode wires, and drag-and-drop."""
+
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtWidgets import QGraphicsScene
+
+from src.engine.calculator import ChainAnalysisResult, StageMetrics
+from src.engine.constants import format_frequency
+from src.engine.models import (
+    BlockType,
+    CableBlock,
+    Connection,
+    ConnectionKind,
+    IFAmplifierBlock,
+    LNABlock,
+    LocalOscillatorBlock,
+    MixerBlock,
+    ReceiverBlock,
+    ReceiverTopology,
+    RxAntennaBlock,
+)
+from src.engine.validator import Severity, ValidationReport
+from src.gui.theme import BLOCK_LABELS, COLORS
+
+from .block_item import BlockGraphicsItem, GRID_SIZE, PortItem, PortRole
+from .wire_item import TempWireItem, WireGraphicsItem
+
+BLOCK_MIME_TYPE = "application/x-satellite-block-type"
+
+
+def _snap_point(pt: QPointF) -> QPointF:
+    return QPointF(
+        round(pt.x() / GRID_SIZE) * GRID_SIZE,
+        round(pt.y() / GRID_SIZE) * GRID_SIZE,
+    )
+
+
+class ReceiverCanvasScene(QGraphicsScene):
+    """Interactive schematic scene synchronized with a ReceiverTopology model."""
+
+    topologyChanged = Signal()
+    blockSelected = Signal(object)  # Emits Optional[str]
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setSceneRect(-800.0, -400.0, 3600.0, 1800.0)
+
+        self.topology = ReceiverTopology()
+        self.block_items: dict[str, BlockGraphicsItem] = {}
+        self.wire_items: dict[str, WireGraphicsItem] = {}
+
+        self._is_rebuilding = False
+        self._drag_source_port: Optional[PortItem] = None
+        self._temp_wire: Optional[TempWireItem] = None
+
+        self.selectionChanged.connect(self._on_selection_changed)
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        painter.fillRect(rect, QColor(COLORS["bg_canvas"]))
+
+        left = int(math.floor(rect.left() / GRID_SIZE) * GRID_SIZE)
+        top = int(math.floor(rect.top() / GRID_SIZE) * GRID_SIZE)
+        right = int(math.ceil(rect.right()))
+        bottom = int(math.ceil(rect.bottom()))
+
+        dot_pen = QPen(QColor(COLORS["grid_dot"]), 1.6)
+        painter.setPen(dot_pen)
+        points = []
+        for x in range(left, right + 1, int(GRID_SIZE)):
+            for y in range(top, bottom + 1, int(GRID_SIZE)):
+                points.append(QPointF(float(x), float(y)))
+        if points:
+            painter.drawPoints(points)
+
+    def _on_selection_changed(self) -> None:
+        if self._is_rebuilding:
+            return
+        selected_blocks = [
+            item.block.id
+            for item in self.selectedItems()
+            if isinstance(item, BlockGraphicsItem)
+        ]
+        self.blockSelected.emit(selected_blocks[0] if len(selected_blocks) == 1 else None)
+
+    def load_topology(self, topology: ReceiverTopology) -> None:
+        """Replace scene contents with blocks and wires from a ReceiverTopology."""
+        self._is_rebuilding = True
+        try:
+            self.cancel_wire_drag()
+            self.clear()
+            self.block_items.clear()
+            self.wire_items.clear()
+            self.topology = topology
+
+            for block in topology.blocks.values():
+                item = BlockGraphicsItem(block)
+                self.addItem(item)
+                self.block_items[block.id] = item
+
+            for conn in topology.connections:
+                self._create_wire_item(conn)
+        finally:
+            self._is_rebuilding = False
+
+        self.blockSelected.emit(None)
+        self.topologyChanged.emit()
+
+    def _create_wire_item(self, conn: Connection) -> Optional[WireGraphicsItem]:
+        src_item = self.block_items.get(conn.source_id)
+        dst_item = self.block_items.get(conn.target_id)
+        if src_item is None or dst_item is None:
+            return None
+
+        if conn.kind == ConnectionKind.SIGNAL:
+            src_port = src_item.ports.get(PortRole.SIGNAL_OUT)
+            dst_port = dst_item.ports.get(PortRole.SIGNAL_IN)
+        else:
+            src_port = src_item.ports.get(PortRole.LO_OUT)
+            dst_port = dst_item.ports.get(PortRole.LO_IN)
+
+        if src_port is None or dst_port is None:
+            return None
+
+        wire = WireGraphicsItem(conn.id, conn.kind, src_port, dst_port)
+        self.addItem(wire)
+        self.wire_items[conn.id] = wire
+        return wire
+
+    def _remove_wire_item(self, connection_id: str) -> None:
+        wire = self.wire_items.pop(connection_id, None)
+        if wire is not None and wire.scene() is self:
+            self.removeItem(wire)
+
+    def update_wires_for_block(self, block_id: str) -> None:
+        """Recalculate paths for all wires attached to block_id."""
+        for conn in self.topology.connections:
+            if conn.source_id == block_id or conn.target_id == block_id:
+                wire = self.wire_items.get(conn.id)
+                if wire is not None:
+                    wire.update_path()
+
+    def _next_block_id_and_name(self, block_type: BlockType) -> tuple[str, str]:
+        idx = 1
+        while f"{block_type.value}_{idx}" in self.topology.blocks:
+            idx += 1
+        block_id = f"{block_type.value}_{idx}"
+
+        base_name = BLOCK_LABELS[block_type]
+        existing_names = {b.name for b in self.topology.blocks.values()}
+        if base_name not in existing_names:
+            name = base_name
+        else:
+            n = 2
+            while f"{base_name} {n}" in existing_names:
+                n += 1
+            name = f"{base_name} {n}"
+        return block_id, name
+
+    @staticmethod
+    def _instantiate_block(
+        block_type: BlockType, block_id: str, name: str, pos: QPointF
+    ) -> ReceiverBlock:
+        xy = (float(pos.x()), float(pos.y()))
+        if block_type == BlockType.RX_ANTENNA:
+            return RxAntennaBlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.CABLE:
+            return CableBlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.LNA:
+            return LNABlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.MIXER:
+            return MixerBlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.LOCAL_OSCILLATOR:
+            return LocalOscillatorBlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.IF_AMPLIFIER:
+            return IFAmplifierBlock(id=block_id, name=name, position=xy)
+        raise ValueError(f"Unsupported block type: {block_type!r}")
+
+    def add_new_block(
+        self,
+        block_type: BlockType,
+        scene_pos: QPointF,
+        auto_insert_on_wire: bool = True,
+    ) -> ReceiverBlock:
+        """Create and insert a new block at scene_pos with optional smart auto-wiring."""
+        snapped = _snap_point(scene_pos)
+        block_id, name = self._next_block_id_and_name(block_type)
+        block = self._instantiate_block(block_type, block_id, name, snapped)
+
+        self.topology.add_block(block)
+        item = BlockGraphicsItem(block)
+        self.addItem(item)
+        self.block_items[block.id] = item
+
+        # Smart inline insertion when a two-port block is dropped onto an existing SIGNAL wire
+        if auto_insert_on_wire and block_type in (
+            BlockType.CABLE,
+            BlockType.LNA,
+            BlockType.MIXER,
+            BlockType.IF_AMPLIFIER,
+        ):
+            center_pt = QPointF(snapped.x() + item.width / 2.0, snapped.y() + item.height / 2.0)
+            best_wire: Optional[WireGraphicsItem] = None
+            best_dist = 28.0
+            for wire in self.wire_items.values():
+                if wire.kind != ConnectionKind.SIGNAL:
+                    continue
+                d = min(wire.distance_to_point(scene_pos), wire.distance_to_point(center_pt))
+                if d <= best_dist:
+                    best_dist = d
+                    best_wire = wire
+
+            if best_wire is not None:
+                src_port = best_wire.source_port
+                dst_port = best_wire.target_port
+                self._remove_wire_item(best_wire.connection_id)
+                self.topology.disconnect(best_wire.connection_id)
+                self._connect_ports_internal(src_port, item.ports[PortRole.SIGNAL_IN])
+                self._connect_ports_internal(item.ports[PortRole.SIGNAL_OUT], dst_port)
+
+        # Auto-connect LO when dropped close to a Mixer lacking an LO
+        if auto_insert_on_wire and block_type == BlockType.LOCAL_OSCILLATOR:
+            lo_center = QPointF(snapped.x() + item.width / 2.0, snapped.y() + item.height / 2.0)
+            best_mixer_item: Optional[BlockGraphicsItem] = None
+            best_dist = 140.0
+            for candidate in self.block_items.values():
+                if not isinstance(candidate.block, MixerBlock):
+                    continue
+                if self.topology.get_connected_lo(candidate.block.id, include_disabled=True) is not None:
+                    continue
+                lo_port_pos = candidate.ports[PortRole.LO_IN].scenePos()
+                dist = min(
+                    math.hypot(scene_pos.x() - lo_port_pos.x(), scene_pos.y() - lo_port_pos.y()),
+                    math.hypot(lo_center.x() - lo_port_pos.x(), lo_center.y() - lo_port_pos.y()),
+                )
+                if dist <= best_dist:
+                    best_dist = dist
+                    best_mixer_item = candidate
+
+            if best_mixer_item is not None:
+                self._connect_ports_internal(
+                    item.ports[PortRole.LO_OUT],
+                    best_mixer_item.ports[PortRole.LO_IN],
+                )
+
+        self.clearSelection()
+        item.setSelected(True)
+        self.topologyChanged.emit()
+        return block
+
+    def _connect_ports_internal(
+        self, port_a: PortItem, port_b: PortItem
+    ) -> Optional[Connection]:
+        """Connect two compatible ports without emitting topologyChanged."""
+        if not port_a.can_connect_to(port_b):
+            return None
+
+        src_port, dst_port = (port_a, port_b) if port_a.is_output else (port_b, port_a)
+        kind = src_port.connection_kind
+        src_id = src_port.parent_block_item.block.id
+        dst_id = dst_port.parent_block_item.block.id
+
+        # Enforce serial single-input / single-output wiring per port role
+        to_remove = [
+            c.id
+            for c in self.topology.connections
+            if c.kind == kind and (c.source_id == src_id or c.target_id == dst_id)
+        ]
+        for cid in to_remove:
+            self._remove_wire_item(cid)
+            self.topology.disconnect(cid)
+
+        conn = self.topology.connect(src_id, dst_id, kind=kind)
+        self._create_wire_item(conn)
+        return conn
+
+    def connect_ports(self, port_a: PortItem, port_b: PortItem) -> Optional[Connection]:
+        """Connect two compatible ports and emit topologyChanged."""
+        conn = self._connect_ports_internal(port_a, port_b)
+        if conn is not None:
+            self.topologyChanged.emit()
+        return conn
+
+    def begin_wire_drag(self, source_port: PortItem, scene_pos: QPointF) -> None:
+        """Start drawing a temporary connection wire from source_port."""
+        self.cancel_wire_drag()
+        self._drag_source_port = source_port
+        self._temp_wire = TempWireItem(source_port.connection_kind)
+        self.addItem(self._temp_wire)
+        self._temp_wire.update_endpoints(source_port.scenePos(), scene_pos)
+
+    def update_wire_drag(self, scene_pos: QPointF) -> None:
+        """Update the preview endpoint of an active wire drag."""
+        if self._drag_source_port is None or self._temp_wire is None:
+            return
+        if self._drag_source_port.is_output:
+            self._temp_wire.update_endpoints(self._drag_source_port.scenePos(), scene_pos)
+        else:
+            self._temp_wire.update_endpoints(scene_pos, self._drag_source_port.scenePos())
+
+    def finish_wire_drag(self, scene_pos: QPointF) -> Optional[Connection]:
+        """Complete a wire drag onto the nearest compatible port under scene_pos."""
+        source_port = self._drag_source_port
+        if source_port is None:
+            self.cancel_wire_drag()
+            return None
+
+        target_port = self._find_compatible_port_near(source_port, scene_pos, radius=16.0)
+        self.cancel_wire_drag()
+        if target_port is not None:
+            return self.connect_ports(source_port, target_port)
+        return None
+
+    def cancel_wire_drag(self) -> None:
+        """Abort any active temporary wire preview."""
+        if self._temp_wire is not None and self._temp_wire.scene() is self:
+            self.removeItem(self._temp_wire)
+        self._temp_wire = None
+        self._drag_source_port = None
+
+    def _find_compatible_port_near(
+        self, source_port: PortItem, scene_pos: QPointF, radius: float = 16.0
+    ) -> Optional[PortItem]:
+        best_port: Optional[PortItem] = None
+        best_dist = radius
+        for block_item in self.block_items.values():
+            for port in block_item.ports.values():
+                if not source_port.can_connect_to(port):
+                    continue
+                p_pos = port.scenePos()
+                dist = math.hypot(p_pos.x() - scene_pos.x(), p_pos.y() - scene_pos.y())
+                if dist <= best_dist:
+                    best_dist = dist
+                    best_port = port
+        return best_port
+
+    def delete_block(self, block_id: str) -> None:
+        """Remove a block and all incident wires safely."""
+        if block_id not in self.topology.blocks:
+            return
+
+        # Always remove incident WireGraphicsItems before removing BlockGraphicsItem
+        incident_ids = [
+            c.id
+            for c in self.topology.connections
+            if c.source_id == block_id or c.target_id == block_id
+        ]
+        for cid in incident_ids:
+            self._remove_wire_item(cid)
+
+        self.topology.remove_block(block_id)
+        item = self.block_items.pop(block_id, None)
+        if item is not None and item.scene() is self:
+            self.removeItem(item)
+
+        self.topologyChanged.emit()
+
+    def delete_connection(self, connection_id: str) -> None:
+        """Remove a connection wire by its id."""
+        self._remove_wire_item(connection_id)
+        if self.topology.disconnect(connection_id):
+            self.topologyChanged.emit()
+
+    def delete_selected(self) -> None:
+        """Delete all currently selected wires and blocks."""
+        selected = list(self.selectedItems())
+        wire_ids = [item.connection_id for item in selected if isinstance(item, WireGraphicsItem)]
+        block_ids = [item.block.id for item in selected if isinstance(item, BlockGraphicsItem)]
+
+        if not wire_ids and not block_ids:
+            return
+
+        for wid in wire_ids:
+            self._remove_wire_item(wid)
+            self.topology.disconnect(wid)
+
+        for bid in block_ids:
+            incident_ids = [
+                c.id
+                for c in self.topology.connections
+                if c.source_id == bid or c.target_id == bid
+            ]
+            for cid in incident_ids:
+                self._remove_wire_item(cid)
+            self.topology.remove_block(bid)
+            item = self.block_items.pop(bid, None)
+            if item is not None and item.scene() is self:
+                self.removeItem(item)
+
+        self.blockSelected.emit(None)
+        self.topologyChanged.emit()
+
+    def toggle_block_enabled(self, block_id: str) -> None:
+        """Toggle bypass/enable state on a block and trigger recomputation."""
+        block = self.topology.get_block(block_id)
+        if block is None:
+            return
+        block.enabled = not block.enabled
+        item = self.block_items.get(block_id)
+        if item is not None:
+            item.refresh_from_model()
+        self.topologyChanged.emit()
+
+    def disconnect_block_wires(self, block_id: str) -> None:
+        """Disconnect all incoming and outgoing wires attached to block_id."""
+        incident_ids = [
+            c.id
+            for c in self.topology.connections
+            if c.source_id == block_id or c.target_id == block_id
+        ]
+        if not incident_ids:
+            return
+        for cid in incident_ids:
+            self._remove_wire_item(cid)
+            self.topology.disconnect(cid)
+        self.topologyChanged.emit()
+
+    def reorder_block(self, block_id: str, direction: int) -> bool:
+        """Swap a downstream stage left (-1) or right (+1) in the ordered cascode chain."""
+        chain = self.topology.ordered_signal_chain(include_disabled=True)
+        chain_ids = [b.id for b in chain]
+        if block_id not in chain_ids:
+            return False
+
+        idx = chain_ids.index(block_id)
+        if idx == 0:
+            # Antenna remains anchored as the RF input source
+            return False
+
+        step = -1 if direction < 0 else 1
+        new_idx = idx + step
+        if new_idx < 1 or new_idx >= len(chain):
+            return False
+
+        block_a = chain[idx]
+        block_b = chain[new_idx]
+
+        # Remember attached LOs so they move horizontally with their Mixer
+        lo_a = (
+            self.topology.get_connected_lo(block_a.id, include_disabled=True)
+            if isinstance(block_a, MixerBlock)
+            else None
+        )
+        lo_b = (
+            self.topology.get_connected_lo(block_b.id, include_disabled=True)
+            if isinstance(block_b, MixerBlock)
+            else None
+        )
+
+        # Swap positions on the canvas
+        pos_a = QPointF(*block_a.position)
+        pos_b = QPointF(*block_b.position)
+        dx_a = pos_b.x() - pos_a.x()
+        dx_b = pos_a.x() - pos_b.x()
+
+        item_a = self.block_items.get(block_a.id)
+        item_b = self.block_items.get(block_b.id)
+        if item_a is not None:
+            item_a.set_pos_silently(pos_b)
+        if item_b is not None:
+            item_b.set_pos_silently(pos_a)
+
+        if lo_a is not None and lo_a.id in self.block_items:
+            lo_item_a = self.block_items[lo_a.id]
+            lo_item_a.set_pos_silently(QPointF(lo_a.position[0] + dx_a, lo_a.position[1]))
+        if lo_b is not None and lo_b.id in self.block_items:
+            lo_item_b = self.block_items[lo_b.id]
+            lo_item_b.set_pos_silently(QPointF(lo_b.position[0] + dx_b, lo_b.position[1]))
+
+        # Swap order in chain and rewire SIGNAL edges cleanly
+        chain[idx], chain[new_idx] = chain[new_idx], chain[idx]
+        chain_id_set = set(chain_ids)
+        old_signal_ids = [
+            c.id
+            for c in self.topology.connections
+            if c.kind == ConnectionKind.SIGNAL
+            and c.source_id in chain_id_set
+            and c.target_id in chain_id_set
+        ]
+        for cid in old_signal_ids:
+            self._remove_wire_item(cid)
+            self.topology.disconnect(cid)
+
+        for src_blk, dst_blk in zip(chain[:-1], chain[1:]):
+            conn = self.topology.connect(src_blk.id, dst_blk.id, ConnectionKind.SIGNAL)
+            self._create_wire_item(conn)
+
+        for wire in self.wire_items.values():
+            wire.update_path()
+
+        self.topologyChanged.emit()
+        return True
+
+    def auto_layout(self) -> None:
+        """Arrange connected chain blocks cleanly left-to-right with LOs below mixers."""
+        chain = self.topology.ordered_signal_chain(include_disabled=True)
+        placed_ids: set[str] = set()
+
+        for i, blk in enumerate(chain):
+            item = self.block_items.get(blk.id)
+            if item is None:
+                continue
+            x = 80.0 + i * 230.0
+            y = 200.0
+            item.set_pos_silently(QPointF(x, y))
+            placed_ids.add(blk.id)
+
+            if isinstance(blk, MixerBlock):
+                lo = self.topology.get_connected_lo(blk.id, include_disabled=True)
+                if lo is not None and lo.id in self.block_items:
+                    lo_item = self.block_items[lo.id]
+                    lo_x = round((x + (item.width - lo_item.width) / 2.0) / GRID_SIZE) * GRID_SIZE
+                    lo_item.set_pos_silently(QPointF(lo_x, 360.0))
+                    placed_ids.add(lo.id)
+
+        # Place remaining disconnected blocks in a clean row underneath
+        unplaced_idx = 0
+        for blk_id, item in self.block_items.items():
+            if blk_id in placed_ids:
+                continue
+            item.set_pos_silently(QPointF(80.0 + unplaced_idx * 230.0, 500.0))
+            unplaced_idx += 1
+
+        for wire in self.wire_items.values():
+            wire.update_path()
+
+    def focus_block(self, block_id: str) -> None:
+        """Select a block on the canvas and center active views on it."""
+        item = self.block_items.get(block_id)
+        if item is None:
+            return
+        self.clearSelection()
+        item.setSelected(True)
+        for view in self.views():
+            view.centerOn(item)
+
+    def refresh_visuals(
+        self,
+        analysis: Optional[ChainAnalysisResult],
+        report: Optional[ValidationReport],
+    ) -> None:
+        """Update block telemetry strips, diagnostic badges, and wire frequency labels."""
+        # Map stage metrics by block_id
+        stage_by_id: dict[str, StageMetrics] = {}
+        if analysis is not None:
+            for st in analysis.stages:
+                stage_by_id[st.block_id] = st
+
+        # Aggregate validation issues per block (keeping highest severity)
+        sev_rank = {Severity.INFO: 1, Severity.WARNING: 2, Severity.ERROR: 3}
+        diag_sev: dict[str, Severity] = {}
+        diag_msgs: dict[str, list[str]] = {}
+        if report is not None:
+            for issue in report.issues:
+                for bid in issue.block_ids:
+                    cur = diag_sev.get(bid)
+                    if cur is None or sev_rank[issue.severity] > sev_rank[cur]:
+                        diag_sev[bid] = issue.severity
+                    diag_msgs.setdefault(bid, []).append(
+                        f"[{issue.severity.value.upper()}] {issue.title}: {issue.message}"
+                    )
+
+        for bid, item in self.block_items.items():
+            item.refresh_from_model()
+            st = stage_by_id.get(bid)
+            if st is not None:
+                if isinstance(item.block, RxAntennaBlock):
+                    item.set_telemetry(
+                        f"In: {st.signal_power_dbm:.1f} dBm · {format_frequency(st.output_freq_hz)}"
+                    )
+                elif isinstance(item.block, MixerBlock):
+                    item.set_telemetry(
+                        f"IF: {format_frequency(st.output_freq_hz)} · ΔT: {st.input_referred_temp_contribution_k:.1f} K"
+                    )
+                else:
+                    item.set_telemetry(
+                        f"ΔT: {st.input_referred_temp_contribution_k:.1f} K · {st.noise_contribution_pct:.0f}%"
+                    )
+            elif isinstance(item.block, LocalOscillatorBlock) and item.block.enabled:
+                item.set_telemetry(f"LO: {format_frequency(item.block.lo_freq_hz)}")
+            else:
+                item.set_telemetry("")
+
+            if bid in diag_sev:
+                item.set_diagnostic_status(diag_sev[bid], "\n".join(diag_msgs[bid]))
+            else:
+                item.set_diagnostic_status(None, "")
+
+        # Update wire midpoint frequency pills
+        for conn in self.topology.connections:
+            wire = self.wire_items.get(conn.id)
+            if wire is None:
+                continue
+            if conn.kind == ConnectionKind.SIGNAL:
+                src_stage = stage_by_id.get(conn.source_id)
+                if src_stage is not None:
+                    wire.set_label(format_frequency(src_stage.output_freq_hz))
+                else:
+                    wire.set_label("")
+            else:
+                lo_blk = self.topology.get_block(conn.source_id)
+                if isinstance(lo_blk, LocalOscillatorBlock) and lo_blk.enabled:
+                    wire.set_label(f"LO {format_frequency(lo_blk.lo_freq_hz)}")
+                else:
+                    wire.set_label("")
+
+    # Drag-and-drop handlers from left PalettePanel
+    def dragEnterEvent(self, event) -> None:  # type: ignore[override]
+        if event.mimeData().hasFormat(BLOCK_MIME_TYPE):
+            event.acceptProposedAction()
+            return
+        super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event) -> None:  # type: ignore[override]
+        if event.mimeData().hasFormat(BLOCK_MIME_TYPE):
+            event.acceptProposedAction()
+            return
+        super().dragMoveEvent(event)
+
+    def dropEvent(self, event) -> None:  # type: ignore[override]
+        if event.mimeData().hasFormat(BLOCK_MIME_TYPE):
+            raw = bytes(event.mimeData().data(BLOCK_MIME_TYPE)).decode("utf-8")
+            try:
+                block_type = BlockType(raw)
+            except ValueError:
+                event.ignore()
+                return
+            self.add_new_block(block_type, event.scenePos(), auto_insert_on_wire=True)
+            event.acceptProposedAction()
+            return
+        super().dropEvent(event)

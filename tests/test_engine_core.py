@@ -9,6 +9,7 @@ Benchmarks are taken directly from:
 from __future__ import annotations
 
 import math
+import subprocess
 import sys
 
 import pytest
@@ -475,7 +476,10 @@ class TestDownconversionAndEdgeCases:
         assert amp.noise_temp_k == pytest.approx(0.0)
 
     def test_zero_gui_imports_in_engine(self) -> None:
-        assert not any(
-            mod.startswith(("PySide6", "PyQt", "tkinter", "matplotlib"))
-            for mod in sys.modules
+        code = (
+            "import sys, src.engine; "
+            "bad = [m for m in sys.modules if m.startswith(('PySide6','PyQt','tkinter','matplotlib'))]; "
+            "assert not bad, bad"
         )
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr

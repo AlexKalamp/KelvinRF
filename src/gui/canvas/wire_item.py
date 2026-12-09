@@ -1,0 +1,241 @@
+"""Graphics items for signal and local-oscillator connections on the canvas."""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, Optional
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPolygonF,
+)
+from PySide6.QtWidgets import (
+    QGraphicsItem,
+    QGraphicsPathItem,
+    QStyleOptionGraphicsItem,
+    QWidget,
+)
+
+from src.engine.models import ConnectionKind
+from src.gui.theme import COLORS, get_mono_font_family
+
+if TYPE_CHECKING:
+    from .block_item import PortItem
+
+
+def _build_cubic_path(p1: QPointF, p2: QPointF, kind: ConnectionKind) -> tuple[QPainterPath, QPointF, QPointF]:
+    """Return a smooth cubic Bezier path and its control points between p1 and p2."""
+    path = QPainterPath(p1)
+    if kind == ConnectionKind.SIGNAL:
+        dx = max(abs(p2.x() - p1.x()) * 0.45, 50.0)
+        c1 = QPointF(p1.x() + dx, p1.y())
+        c2 = QPointF(p2.x() - dx, p2.y())
+    else:
+        dy = max(abs(p2.y() - p1.y()) * 0.45, 45.0)
+        sign_y = -1.0 if p2.y() < p1.y() else 1.0
+        c1 = QPointF(p1.x(), p1.y() + sign_y * dy)
+        c2 = QPointF(p2.x(), p2.y() - sign_y * dy)
+    path.cubicTo(c1, c2, p2)
+    return path, c1, c2
+
+
+def _make_arrowhead(tip: QPointF, tangent_from: QPointF, size: float = 9.0) -> QPolygonF:
+    """Create a filled directional arrowhead polygon terminating at tip."""
+    vx = tip.x() - tangent_from.x()
+    vy = tip.y() - tangent_from.y()
+    length = math.hypot(vx, vy)
+    if length < 1e-4:
+        vx, vy = 1.0, 0.0
+    else:
+        vx /= length
+        vy /= length
+    # Perpendicular unit vector
+    px, py = -vy, vx
+    base = QPointF(tip.x() - vx * size, tip.y() - vy * size)
+    left = QPointF(base.x() + px * (size * 0.48), base.y() + py * (size * 0.48))
+    right = QPointF(base.x() - px * (size * 0.48), base.y() - py * (size * 0.48))
+    return QPolygonF([tip, left, right])
+
+
+class WireGraphicsItem(QGraphicsPathItem):
+    """Visual connection curve between two compatible PortItems."""
+
+    def __init__(
+        self,
+        connection_id: str,
+        kind: ConnectionKind,
+        source_port: "PortItem",
+        target_port: "PortItem",
+    ) -> None:
+        super().__init__()
+        self.connection_id = connection_id
+        self.kind = kind
+        self.source_port = source_port
+        self.target_port = target_port
+
+        self._label: str = ""
+        self._hovered: bool = False
+        self._arrow_poly = QPolygonF()
+        self._label_pos = QPointF()
+        self._label_font = QFont(get_mono_font_family(), 8)
+        self._label_font.setWeight(QFont.Weight.DemiBold)
+
+        self.setZValue(0.0)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        self.setAcceptHoverEvents(True)
+        self.update_path()
+
+    def set_label(self, text: str) -> None:
+        """Set or clear the midpoint frequency telemetry pill."""
+        if self._label != text:
+            self.prepareGeometryChange()
+            self._label = text
+            self.update()
+
+    def update_path(self) -> None:
+        """Recompute Bezier path, arrowhead, and midpoint label location."""
+        self.prepareGeometryChange()
+        p1 = self.source_port.scenePos()
+        p2 = self.target_port.scenePos()
+        path, _, c2 = _build_cubic_path(p1, p2, self.kind)
+        self.setPath(path)
+        self._label_pos = path.pointAtPercent(0.5)
+        tangent_pt = path.pointAtPercent(0.95)
+        if math.hypot(p2.x() - tangent_pt.x(), p2.y() - tangent_pt.y()) < 1e-3:
+            tangent_pt = c2
+        self._arrow_poly = _make_arrowhead(p2, tangent_pt, size=9.5)
+
+    def distance_to_point(self, scene_pos: QPointF) -> float:
+        """Return approximate minimum distance in pixels from scene_pos to the curve."""
+        path = self.path()
+        best = float("inf")
+        steps = 24
+        for i in range(steps + 1):
+            pt = path.pointAtPercent(i / steps)
+            dist = math.hypot(pt.x() - scene_pos.x(), pt.y() - scene_pos.y())
+            if dist < best:
+                best = dist
+        return best
+
+    def _label_rect(self) -> QRectF:
+        if not self._label:
+            return QRectF()
+        fm = QFontMetricsF(self._label_font)
+        text_w = fm.horizontalAdvance(self._label)
+        w = max(46.0, text_w + 14.0)
+        h = 20.0
+        return QRectF(
+            self._label_pos.x() - w / 2.0,
+            self._label_pos.y() - h / 2.0,
+            w,
+            h,
+        )
+
+    def boundingRect(self) -> QRectF:
+        rect = super().boundingRect().adjusted(-14.0, -14.0, 14.0, 14.0)
+        label_r = self._label_rect()
+        if not label_r.isNull():
+            rect = rect.united(label_r.adjusted(-4.0, -4.0, 4.0, 4.0))
+        return rect
+
+    def shape(self) -> QPainterPath:
+        stroker = QPainterPathStroker()
+        stroker.setWidth(14.0)
+        return stroker.createStroke(self.path())
+
+    def hoverEnterEvent(self, event) -> None:  # type: ignore[override]
+        self._hovered = True
+        self.update()
+        super().hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event) -> None:  # type: ignore[override]
+        self._hovered = False
+        self.update()
+        super().hoverLeaveEvent(event)
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: Optional[QWidget] = None,
+    ) -> None:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        base_color = QColor(
+            COLORS["signal_wire"]
+            if self.kind == ConnectionKind.SIGNAL
+            else COLORS["lo_wire"]
+        )
+        is_selected = self.isSelected()
+        active_color = base_color.lighter(128) if (is_selected or self._hovered) else base_color
+
+        # Selection halo
+        if is_selected:
+            halo_color = QColor(active_color)
+            halo_color.setAlpha(75)
+            halo_pen = QPen(halo_color, 7.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(halo_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self.path())
+
+        # Main wire stroke
+        pen_style = (
+            Qt.PenStyle.SolidLine
+            if self.kind == ConnectionKind.SIGNAL
+            else Qt.PenStyle.DashLine
+        )
+        width = 3.0 if (is_selected or self._hovered) else (2.4 if self.kind == ConnectionKind.SIGNAL else 2.0)
+        pen = QPen(active_color, width, pen_style, Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(self.path())
+
+        # Directional arrowhead
+        if not self._arrow_poly.isEmpty():
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(active_color))
+            painter.drawPolygon(self._arrow_poly)
+
+        # Midpoint frequency pill
+        if self._label:
+            pill = self._label_rect()
+            bg = QColor("#0B1324")
+            bg.setAlpha(235)
+            border_c = QColor(active_color)
+            border_c.setAlpha(190)
+            painter.setPen(QPen(border_c, 1.1))
+            painter.setBrush(QBrush(bg))
+            painter.drawRoundedRect(pill, 9.0, 9.0)
+
+            painter.setFont(self._label_font)
+            painter.setPen(QColor(COLORS["text_primary"]))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, self._label)
+
+
+class TempWireItem(QGraphicsPathItem):
+    """Temporary dashed preview curve drawn while connecting two ports."""
+
+    def __init__(self, kind: ConnectionKind) -> None:
+        super().__init__()
+        self.kind = kind
+        color = QColor(
+            COLORS["signal_wire"] if kind == ConnectionKind.SIGNAL else COLORS["lo_wire"]
+        )
+        color.setAlpha(210)
+        pen = QPen(color, 2.2, Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap)
+        self.setPen(pen)
+        self.setBrush(Qt.BrushStyle.NoBrush)
+        self.setZValue(2.0)
+
+    def update_endpoints(self, start: QPointF, end: QPointF) -> None:
+        self.prepareGeometryChange()
+        path, _, _ = _build_cubic_path(start, end, self.kind)
+        self.setPath(path)
