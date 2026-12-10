@@ -1,0 +1,717 @@
+"""Embedded Matplotlib analytics panel for receiver noise, SNR, and LNA sweep charts."""
+
+from __future__ import annotations
+
+import copy
+import math
+from typing import Optional
+
+import matplotlib
+
+matplotlib.use("QtAgg")
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+import numpy as np
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.engine.calculator import ChainAnalysisResult, analyze_topology
+from src.engine.models import (
+    ConnectionKind,
+    LNABlock,
+    NoiseInputMode,
+    ReceiverTopology,
+    RxAntennaBlock,
+)
+from src.gui.theme import BLOCK_COLORS, COLORS
+
+
+def _truncate_label(text: str, max_len: int = 16) -> str:
+    """Shorten block labels cleanly so x/y tick labels remain legible."""
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 1] + "…"
+
+
+class ChartsPanel(QWidget):
+    """Interactive Matplotlib visualization suite synced with live canvas edits."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._topology: Optional[ReceiverTopology] = None
+        self._analysis: Optional[ChainAnalysisResult] = None
+        self._build_ui()
+        self.update_charts(None, None)
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(6)
+
+        # Control bar
+        bar = QFrame()
+        bar.setObjectName("elevatedCard")
+        bar_layout = QHBoxLayout(bar)
+        bar_layout.setContentsMargins(10, 6, 10, 6)
+        bar_layout.setSpacing(10)
+
+        title = QLabel("ANALYTICS & CHARTS")
+        title.setObjectName("sectionHeader")
+        bar_layout.addWidget(title)
+
+        bar_layout.addSpacing(8)
+        view_lbl = QLabel("Chart View:")
+        view_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
+        bar_layout.addWidget(view_lbl)
+
+        self.chart_combo = QComboBox()
+        self.chart_combo.setMinimumWidth(290)
+        self.chart_combo.addItem("Noise Contribution & T_sys Cascade")
+        self.chart_combo.addItem("SNR & Signal/Noise Power Cascade")
+        self.chart_combo.addItem("LNA Gain Sweep (T_sys & ΔSNR vs. G_LNA)")
+        self.chart_combo.addItem("With LNA vs. Without LNA Comparison")
+        bar_layout.addWidget(self.chart_combo)
+
+        self.hyp_lna_nf_label = QLabel("Hypothetical LNA NF:")
+        self.hyp_lna_nf_label.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-size: 12px;"
+        )
+        self.hyp_lna_nf_spin = QDoubleSpinBox()
+        self.hyp_lna_nf_spin.setRange(0.0, 20.0)
+        self.hyp_lna_nf_spin.setDecimals(2)
+        self.hyp_lna_nf_spin.setSingleStep(0.1)
+        self.hyp_lna_nf_spin.setSuffix(" dB")
+        self.hyp_lna_nf_spin.setValue(1.5)
+        self.hyp_lna_nf_spin.setToolTip(
+            "Noise Figure of hypothetical front-end LNA for gain sweep"
+        )
+
+        bar_layout.addSpacing(10)
+        bar_layout.addWidget(self.hyp_lna_nf_label)
+        bar_layout.addWidget(self.hyp_lna_nf_spin)
+        bar_layout.addStretch(1)
+        root.addWidget(bar)
+
+        # Matplotlib OO FigureCanvas
+        self.figure = Figure(figsize=(10.0, 3.2), dpi=100, facecolor=COLORS["bg_canvas"])
+        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.setStyleSheet(f"background-color: {COLORS['bg_canvas']};")
+        root.addWidget(self.canvas, 1)
+
+        self.chart_combo.currentIndexChanged.connect(self._on_controls_changed)
+        self.hyp_lna_nf_spin.valueChanged.connect(self._on_controls_changed)
+
+    def _has_active_lna(self) -> bool:
+        if self._topology is None:
+            return False
+        chain = self._topology.ordered_signal_chain(include_disabled=False)
+        return any(isinstance(b, LNABlock) for b in chain)
+
+    def _sync_hypothetical_lna_visibility(self) -> None:
+        is_sweep = self.chart_combo.currentIndex() == 2
+        show_hyp = is_sweep and not self._has_active_lna()
+        self.hyp_lna_nf_label.setVisible(show_hyp)
+        self.hyp_lna_nf_spin.setVisible(show_hyp)
+
+    def _on_controls_changed(self) -> None:
+        self._sync_hypothetical_lna_visibility()
+        self.redraw()
+
+    def update_charts(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: Optional[ChainAnalysisResult],
+    ) -> None:
+        """Bind updated topology and analysis results and redraw active chart."""
+        self._topology = topology
+        self._analysis = analysis
+        self._sync_hypothetical_lna_visibility()
+        self.redraw()
+
+    def _style_axes(self, ax) -> None:
+        """Apply consistent dark workbench palette styling to a Matplotlib Axes."""
+        ax.set_facecolor(COLORS["bg_surface"])
+        for spine in ax.spines.values():
+            spine.set_color(COLORS["border_strong"])
+            spine.set_linewidth(0.8)
+        ax.tick_params(colors=COLORS["text_secondary"], labelsize=8.5)
+        ax.xaxis.label.set_color(COLORS["text_secondary"])
+        ax.yaxis.label.set_color(COLORS["text_secondary"])
+        ax.title.set_color(COLORS["text_primary"])
+        ax.title.set_fontsize(10)
+        ax.title.set_fontweight("bold")
+        ax.grid(True, linestyle="--", linewidth=0.6, color=COLORS["border"], alpha=0.65)
+        ax.set_axisbelow(True)
+
+    def _style_legend(self, ax, loc: str = "best") -> None:
+        leg = ax.legend(loc=loc, fontsize=8.0, frameon=True)
+        leg.get_frame().set_facecolor(COLORS["bg_card"])
+        leg.get_frame().set_edgecolor(COLORS["border_strong"])
+        for txt in leg.get_texts():
+            txt.set_color(COLORS["text_primary"])
+
+    def _draw_centered_message(self, message: str, ax=None) -> None:
+        """Render a clean placeholder message inside an empty figure or subplot."""
+        if ax is None:
+            ax = self.figure.add_subplot(111)
+        ax.set_facecolor(COLORS["bg_canvas"])
+        ax.axis("off")
+        ax.text(
+            0.5,
+            0.5,
+            message,
+            ha="center",
+            va="center",
+            color=COLORS["text_secondary"],
+            fontsize=10.5,
+            transform=ax.transAxes,
+        )
+
+    def redraw(self) -> None:
+        """Re-render the currently selected chart view using Matplotlib OO API."""
+        self.figure.clear()
+        self.figure.patch.set_facecolor(COLORS["bg_canvas"])
+
+        if self._analysis is None or not self._analysis.stages:
+            self._draw_centered_message(
+                "No active simulation results — fix blocking errors in Diagnostics."
+            )
+            self.canvas.draw_idle()
+            return
+
+        view_idx = self.chart_combo.currentIndex()
+        if view_idx == 0:
+            self._plot_noise_cascade(self._analysis)
+        elif view_idx == 1:
+            self._plot_snr_cascade(self._analysis)
+        elif view_idx == 2:
+            self._plot_lna_sweep(self._topology, self._analysis)
+        else:
+            self._plot_lna_comparison(self._analysis)
+
+        self.figure.tight_layout(pad=1.4)
+        self.canvas.draw_idle()
+
+    # ------------------------------------------------------------------
+    # View 0: Noise Contribution & T_sys Cascade
+    # ------------------------------------------------------------------
+
+    def _plot_noise_cascade(self, analysis: ChainAnalysisResult) -> None:
+        ax1 = self.figure.add_subplot(1, 2, 1)
+        ax2 = self.figure.add_subplot(1, 2, 2)
+        self._style_axes(ax1)
+        self._style_axes(ax2)
+
+        stages = analysis.stages
+        labels = [f"{st.stage_index}. {_truncate_label(st.block_name, 14)}" for st in stages]
+        contribs = [
+            st.input_referred_temp_contribution_k
+            if math.isfinite(st.input_referred_temp_contribution_k)
+            else 0.0
+            for st in stages
+        ]
+        bar_colors = [BLOCK_COLORS.get(st.block_type, COLORS["accent"]) for st in stages]
+        y_pos = np.arange(len(stages))
+
+        bars = ax1.barh(y_pos, contribs, color=bar_colors, height=0.62, edgecolor="none")
+        ax1.set_yticks(y_pos)
+        ax1.set_yticklabels(labels)
+        ax1.invert_yaxis()
+        ax1.set_xlabel("Input-Referred Noise Contribution ΔT_in (K)")
+        ax1.set_title("Per-Stage Friis Noise Contribution")
+
+        max_c = max(contribs) if contribs else 0.0
+        ax1.set_xlim(0.0, max(1.0, max_c * 1.42))
+
+        for bar, st, val in zip(bars, stages, contribs):
+            ax1.text(
+                val + max(0.02 * ax1.get_xlim()[1], 0.2),
+                bar.get_y() + bar.get_height() / 2.0,
+                f"{val:.1f} K ({st.noise_contribution_pct:.1f}%)",
+                va="center",
+                ha="left",
+                fontsize=8.0,
+                color=COLORS["text_primary"],
+            )
+
+        # Cumulative T_comp and T_sys trajectory
+        x_labels = ["TA"] + [_truncate_label(st.block_name, 10) for st in stages]
+        x_idx = np.arange(len(x_labels))
+        t_comp_vals = [0.0] + [
+            st.cumulative_t_comp_k if math.isfinite(st.cumulative_t_comp_k) else 0.0
+            for st in stages
+        ]
+        ta = analysis.antenna_temp_k if math.isfinite(analysis.antenna_temp_k) else 0.0
+        t_sys_vals = [ta + tc for tc in t_comp_vals]
+
+        ax2.plot(
+            x_idx,
+            t_sys_vals,
+            marker="o",
+            linewidth=2.0,
+            color=COLORS["ok"],
+            label=f"T_sys ({analysis.t_sys_k:.1f} K)",
+        )
+        ax2.plot(
+            x_idx,
+            t_comp_vals,
+            marker="s",
+            linestyle="--",
+            linewidth=1.8,
+            color=COLORS["accent"],
+            label=f"T_comp ({analysis.t_comp_k:.1f} K)",
+        )
+        ax2.fill_between(x_idx, t_comp_vals, t_sys_vals, alpha=0.12, color=COLORS["ok"])
+        ax2.set_xticks(x_idx)
+        ax2.set_xticklabels(x_labels, rotation=18, ha="right")
+        ax2.set_ylabel("Temperature (K)")
+        ax2.set_title("Cumulative T_comp & System Temp T_sys")
+        self._style_legend(ax2, loc="upper left")
+
+    # ------------------------------------------------------------------
+    # View 1: SNR & Signal/Noise Power Cascade
+    # ------------------------------------------------------------------
+
+    def _plot_snr_cascade(self, analysis: ChainAnalysisResult) -> None:
+        ax1 = self.figure.add_subplot(1, 2, 1)
+        ax2 = self.figure.add_subplot(1, 2, 2)
+        self._style_axes(ax1)
+        self._style_axes(ax2)
+
+        stages = analysis.stages
+        x_labels = [_truncate_label(st.block_name, 11) for st in stages]
+        x_idx = np.arange(len(stages))
+
+        snr_vals = [st.snr_db for st in stages]
+        if all(math.isfinite(v) for v in snr_vals):
+            ax1.plot(
+                x_idx,
+                snr_vals,
+                marker="o",
+                linewidth=2.1,
+                color=COLORS["accent"],
+                label="Stage Output SNR",
+            )
+            if math.isfinite(analysis.snr_in_db):
+                ax1.axhline(
+                    analysis.snr_in_db,
+                    linestyle=":",
+                    linewidth=1.3,
+                    color=COLORS["text_secondary"],
+                    label=f"SNR_in = {analysis.snr_in_db:.2f} dB",
+                )
+            for xi, yi in zip(x_idx, snr_vals):
+                ax1.annotate(
+                    f"{yi:.1f}",
+                    (xi, yi),
+                    textcoords="offset points",
+                    xytext=(0, 6),
+                    ha="center",
+                    fontsize=7.8,
+                    color=COLORS["text_primary"],
+                )
+            ax1.set_xticks(x_idx)
+            ax1.set_xticklabels(x_labels, rotation=18, ha="right")
+            ax1.set_ylabel("SNR (dB)")
+            delta_txt = (
+                f"{analysis.delta_snr_chain_db:+.2f} dB"
+                if math.isfinite(analysis.delta_snr_chain_db)
+                else "—"
+            )
+            ax1.set_title(f"SNR Cascade (ΔSNR = {delta_txt})")
+            self._style_legend(ax1, loc="best")
+        else:
+            ax1.set_title("SNR Cascade")
+            ax1.text(
+                0.5,
+                0.5,
+                "SNR = +∞ dB\n(Noiseless 0 K system)",
+                ha="center",
+                va="center",
+                fontsize=10.0,
+                color=COLORS["accent"],
+                transform=ax1.transAxes,
+            )
+
+        sig_vals = [st.signal_power_dbw for st in stages]
+        noise_vals = [st.noise_power_dbw for st in stages]
+        sig_finite = all(math.isfinite(v) for v in sig_vals)
+        noise_finite = all(math.isfinite(v) for v in noise_vals)
+
+        if sig_finite:
+            ax2.plot(
+                x_idx,
+                sig_vals,
+                marker="^",
+                linewidth=2.0,
+                color=COLORS["ok"],
+                label=f"Signal ({analysis.signal_out_dbw:.1f} dBW)",
+            )
+        if noise_finite:
+            ax2.plot(
+                x_idx,
+                noise_vals,
+                marker="v",
+                linewidth=2.0,
+                color=COLORS["warning"],
+                label=f"Noise ({analysis.noise_out_dbw:.1f} dBW)",
+            )
+        if sig_finite and noise_finite:
+            ax2.fill_between(x_idx, noise_vals, sig_vals, alpha=0.14, color=COLORS["accent"])
+        elif sig_finite and not noise_finite:
+            ax2.text(
+                0.5,
+                0.15,
+                "Noise Power N = -∞ dBW (T = 0 K)",
+                ha="center",
+                va="center",
+                fontsize=8.5,
+                color=COLORS["warning"],
+                transform=ax2.transAxes,
+            )
+
+        ax2.set_xticks(x_idx)
+        ax2.set_xticklabels(x_labels, rotation=18, ha="right")
+        ax2.set_ylabel("Power (dBW)")
+        ax2.set_title("Signal & Noise Power Progression")
+        if sig_finite or noise_finite:
+            self._style_legend(ax2, loc="best")
+
+    # ------------------------------------------------------------------
+    # View 2: LNA Gain Sweep (T_sys & ΔSNR vs. G_LNA)
+    # ------------------------------------------------------------------
+
+    def _compute_lna_sweep(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: ChainAnalysisResult,
+    ) -> Optional[dict[str, object]]:
+        if topology is None:
+            return None
+
+        clone = copy.deepcopy(topology)
+        chain = clone.ordered_signal_chain(include_disabled=False)
+        if not chain or not isinstance(chain[0], RxAntennaBlock):
+            return None
+
+        ant = chain[0]
+        active_lna: Optional[LNABlock] = next(
+            (blk for blk in chain if isinstance(blk, LNABlock)), None
+        )
+        has_existing_lna = active_lna is not None
+
+        if active_lna is not None:
+            orig_gain_db = active_lna.gain_db
+            lna_label = active_lna.name
+            try:
+                te_lna = active_lna.get_noise_temp_k()
+            except ValueError:
+                return None
+
+            if analysis.lna_comparison is not None:
+                baseline_tsys = analysis.lna_comparison.without_lna_t_sys_k
+                baseline_snr_out = analysis.lna_comparison.without_lna_snr_out_db
+            else:
+                no_lna_clone = copy.deepcopy(topology)
+                disabled_blk = no_lna_clone.get_block(active_lna.id)
+                if disabled_blk is not None:
+                    disabled_blk.enabled = False
+                try:
+                    base_res = analyze_topology(no_lna_clone, compute_lna_comparison=False)
+                    baseline_tsys = base_res.t_sys_k
+                    baseline_snr_out = base_res.snr_out_db
+                except ValueError:
+                    baseline_tsys = analysis.t_sys_k
+                    baseline_snr_out = analysis.snr_out_db
+            sweep_lna = active_lna
+        else:
+            orig_gain_db = None
+            hyp_nf = self.hyp_lna_nf_spin.value()
+            lna_label = f"Hypothetical LNA ({hyp_nf:.2f} dB NF)"
+            sweep_lna = LNABlock(
+                id="__sweep_lna__",
+                name="Hypothetical LNA",
+                gain_db=0.0,
+                noise_figure_db=hyp_nf,
+                noise_input_mode=NoiseInputMode.NF_DB,
+            )
+            te_lna = sweep_lna.get_noise_temp_k()
+
+            outgoing = [
+                c
+                for c in clone.connections
+                if c.kind == ConnectionKind.SIGNAL and c.source_id == ant.id
+            ]
+            clone.add_block(sweep_lna)
+            if outgoing:
+                orig_conn = outgoing[0]
+                downstream_id = orig_conn.target_id
+                clone.disconnect(orig_conn.id)
+                clone.connect(ant.id, sweep_lna.id, ConnectionKind.SIGNAL)
+                clone.connect(sweep_lna.id, downstream_id, ConnectionKind.SIGNAL)
+            else:
+                clone.connect(ant.id, sweep_lna.id, ConnectionKind.SIGNAL)
+
+            baseline_tsys = analysis.t_sys_k
+            baseline_snr_out = analysis.snr_out_db
+
+        gains_db = np.linspace(0.0, 40.0, 25)
+        tsys_list: list[float] = []
+        dsnr_list: list[float] = []
+        valid_gains: list[float] = []
+
+        for g_db in gains_db:
+            sweep_lna.gain_db = float(g_db)
+            try:
+                res = analyze_topology(clone, compute_lna_comparison=False)
+            except ValueError:
+                continue
+            valid_gains.append(float(g_db))
+            tsys_list.append(res.t_sys_k)
+            if math.isfinite(res.snr_out_db) and math.isfinite(baseline_snr_out):
+                dsnr_list.append(res.snr_out_db - baseline_snr_out)
+            else:
+                dsnr_list.append(math.nan)
+
+        try:
+            ant_eff_ta = ant.effective_noise_temp_k
+        except ValueError:
+            return None
+
+        t_sys_min = ant_eff_ta + te_lna
+        max_dsnr = (
+            10.0 * math.log10(baseline_tsys / t_sys_min)
+            if (t_sys_min > 0.0 and math.isfinite(baseline_tsys) and baseline_tsys > 0.0)
+            else math.nan
+        )
+
+        return {
+            "gains": valid_gains,
+            "tsys": tsys_list,
+            "dsnr": dsnr_list,
+            "t_sys_min": t_sys_min,
+            "max_dsnr": max_dsnr,
+            "has_existing_lna": has_existing_lna,
+            "orig_gain_db": orig_gain_db,
+            "orig_tsys_k": analysis.t_sys_k,
+            "orig_dsnr_db": (
+                analysis.snr_out_db - baseline_snr_out
+                if (math.isfinite(analysis.snr_out_db) and math.isfinite(baseline_snr_out))
+                else math.nan
+            ),
+            "label": lna_label,
+        }
+
+    def _plot_lna_sweep(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: ChainAnalysisResult,
+    ) -> None:
+        sweep = self._compute_lna_sweep(topology, analysis)
+        if sweep is None or not sweep["gains"]:
+            self._draw_centered_message(
+                "Unable to evaluate LNA gain sweep on the current topology."
+            )
+            return
+
+        ax1 = self.figure.add_subplot(1, 2, 1)
+        ax2 = self.figure.add_subplot(1, 2, 2)
+        self._style_axes(ax1)
+        self._style_axes(ax2)
+
+        gains = sweep["gains"]
+        tsys = sweep["tsys"]
+        dsnr = sweep["dsnr"]
+        t_sys_min = float(sweep["t_sys_min"])
+        max_dsnr = float(sweep["max_dsnr"])
+        label = str(sweep["label"])
+
+        ax1.plot(gains, tsys, linewidth=2.2, color=COLORS["accent"], label="T_sys (K)")
+        ax1.axhline(
+            t_sys_min,
+            linestyle="--",
+            linewidth=1.4,
+            color=COLORS["ok"],
+            label=f"Asymptote TA + Te,LNA = {t_sys_min:.1f} K",
+        )
+        if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
+            og = float(sweep["orig_gain_db"])
+            ot = float(sweep["orig_tsys_k"])
+            if math.isfinite(ot):
+                ax1.scatter(
+                    [og],
+                    [ot],
+                    s=55,
+                    zorder=5,
+                    color=COLORS["warning"],
+                    edgecolors="#FFFFFF",
+                    label=f"Current ({og:.1f} dB, {ot:.1f} K)",
+                )
+        ax1.set_xlabel("LNA Gain G_LNA (dB)")
+        ax1.set_ylabel("System Noise Temp T_sys (K)")
+        ax1.set_title(f"T_sys vs. Gain — {label}")
+        self._style_legend(ax1, loc="best")
+
+        finite_pairs = [(g, d) for g, d in zip(gains, dsnr) if math.isfinite(d)]
+        if finite_pairs:
+            fg = [p[0] for p in finite_pairs]
+            fd = [p[1] for p in finite_pairs]
+            ax2.plot(fg, fd, linewidth=2.2, color=COLORS["ok"], label="ΔSNR vs. No-LNA")
+            if math.isfinite(max_dsnr):
+                ax2.axhline(
+                    max_dsnr,
+                    linestyle="--",
+                    linewidth=1.4,
+                    color="#A78BFA",
+                    label=f"Ceiling (+{max_dsnr:.2f} dB)",
+                )
+            if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
+                og = float(sweep["orig_gain_db"])
+                od = float(sweep["orig_dsnr_db"])
+                if math.isfinite(od):
+                    ax2.scatter(
+                        [og],
+                        [od],
+                        s=55,
+                        zorder=5,
+                        color=COLORS["warning"],
+                        edgecolors="#FFFFFF",
+                        label=f"Current ({og:.1f} dB, {od:+.2f} dB)",
+                    )
+            ax2.set_xlabel("LNA Gain G_LNA (dB)")
+            ax2.set_ylabel("SNR Improvement ΔSNR (dB)")
+            ax2.set_title("Output SNR Improvement vs. LNA Gain")
+            self._style_legend(ax2, loc="best")
+        else:
+            ax2.set_title("Output SNR Improvement vs. LNA Gain")
+            ax2.text(
+                0.5,
+                0.5,
+                "ΔSNR undefined (infinite baseline SNR at 0 K).",
+                ha="center",
+                va="center",
+                fontsize=9.5,
+                color=COLORS["text_secondary"],
+                transform=ax2.transAxes,
+            )
+
+    # ------------------------------------------------------------------
+    # View 3: With LNA vs. Without LNA Comparison
+    # ------------------------------------------------------------------
+
+    def _plot_lna_comparison(self, analysis: ChainAnalysisResult) -> None:
+        comp = analysis.lna_comparison
+        if comp is None:
+            self._draw_centered_message(
+                "No active LNA in the current chain.\n"
+                "Add an LNA block (or load a 'With LNA' preset) to compare performance."
+            )
+            return
+
+        ax1 = self.figure.add_subplot(1, 2, 1)
+        ax2 = self.figure.add_subplot(1, 2, 2)
+        self._style_axes(ax1)
+        self._style_axes(ax2)
+
+        # Left: Noise Temperatures (T_comp, T_sys)
+        labels_t = ["T_comp (K)", "T_sys (K)"]
+        with_t = [comp.with_lna_t_comp_k, comp.with_lna_t_sys_k]
+        without_t = [comp.without_lna_t_comp_k, comp.without_lna_t_sys_k]
+        x_t = np.arange(len(labels_t))
+        width = 0.34
+
+        b1 = ax1.bar(x_t - width / 2, with_t, width, label="With LNA", color=COLORS["ok"])
+        b2 = ax1.bar(
+            x_t + width / 2, without_t, width, label="Without LNA", color=COLORS["warning"]
+        )
+        ax1.set_xticks(x_t)
+        ax1.set_xticklabels(labels_t)
+        ax1.set_ylabel("Noise Temperature (K)")
+        ax1.set_title("Noise Temperature Reduction (With vs. Without LNA)")
+        max_t = max(with_t + without_t + [1.0])
+        ax1.set_ylim(0.0, max_t * 1.24)
+        for rect in list(b1) + list(b2):
+            h = rect.get_height()
+            ax1.text(
+                rect.get_x() + rect.get_width() / 2.0,
+                h + 0.02 * max_t,
+                f"{h:.1f} K",
+                ha="center",
+                va="bottom",
+                fontsize=8.0,
+                color=COLORS["text_primary"],
+            )
+        self._style_legend(ax1, loc="upper left")
+
+        # Right: dB Metrics (NF_comp, SNR_out, G/T) guarding inf values cleanly
+        candidates = [
+            ("NF_comp (dB)", comp.with_lna_nf_comp_db, comp.without_lna_nf_comp_db),
+            ("SNR_out (dB)", comp.with_lna_snr_out_db, comp.without_lna_snr_out_db),
+            ("G/T (dB/K)", comp.with_lna_g_over_t_db_k, comp.without_lna_g_over_t_db_k),
+        ]
+        valid = [
+            (lbl, wv, wov)
+            for lbl, wv, wov in candidates
+            if math.isfinite(wv) and math.isfinite(wov)
+        ]
+
+        delta_txt = (
+            f"{comp.delta_snr_lna_db:+.2f} dB"
+            if math.isfinite(comp.delta_snr_lna_db)
+            else "—"
+        )
+        ax2.set_title(f"NF, SNR & G/T Impact (ΔSNR = {delta_txt})")
+
+        if not valid:
+            ax2.text(
+                0.5,
+                0.5,
+                "Comparison metrics contain non-finite (±∞) values at 0 K.",
+                ha="center",
+                va="center",
+                fontsize=9.5,
+                color=COLORS["text_secondary"],
+                transform=ax2.transAxes,
+            )
+            return
+
+        x_m = np.arange(len(valid))
+        with_m = [v[1] for v in valid]
+        without_m = [v[2] for v in valid]
+        m1 = ax2.bar(x_m - width / 2, with_m, width, label="With LNA", color=COLORS["accent"])
+        m2 = ax2.bar(
+            x_m + width / 2, without_m, width, label="Without LNA", color="#F87171"
+        )
+        ax2.axhline(0.0, linewidth=0.8, color=COLORS["border_strong"])
+        ax2.set_xticks(x_m)
+        ax2.set_xticklabels([v[0] for v in valid])
+        ax2.set_ylabel("Metric Value (dB / dB-K)")
+
+        y_min = min(with_m + without_m + [0.0])
+        y_max = max(with_m + without_m + [1.0])
+        span = max(y_max - y_min, 1.0)
+        ax2.set_ylim(y_min - 0.16 * span if y_min < 0.0 else 0.0, y_max + 0.22 * span)
+
+        for rect in list(m1) + list(m2):
+            h = rect.get_height()
+            offset = 0.02 * span if h >= 0.0 else -0.02 * span
+            va = "bottom" if h >= 0.0 else "top"
+            ax2.text(
+                rect.get_x() + rect.get_width() / 2.0,
+                h + offset,
+                f"{h:.2f}",
+                ha="center",
+                va=va,
+                fontsize=8.0,
+                color=COLORS["text_primary"],
+            )
+
+        self._style_legend(ax2, loc="best")

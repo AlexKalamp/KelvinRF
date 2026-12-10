@@ -427,6 +427,17 @@ def build_dark_stylesheet() -> str:
         border-right: 1px solid {c["border"]};
         border-bottom: 1px solid {c["border_strong"]};
     }}
+
+    QPlainTextEdit {{
+        background-color: {c["bg_canvas"]};
+        color: {c["text_primary"]};
+        border: 1px solid {c["border"]};
+        border-radius: 6px;
+        padding: 6px 8px;
+        selection-background-color: #0284C7;
+        font-family: "{mono_font}";
+        font-size: 11px;
+    }}
     """
 
 

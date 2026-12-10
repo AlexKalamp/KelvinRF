@@ -33,10 +33,12 @@ from src.engine.presets import get_preset, list_presets
 from src.engine.validator import ValidationReport, validate_topology
 from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
+from src.gui.panels.charts_panel import ChartsPanel
 from src.gui.panels.diagnostics_panel import DiagnosticsPanel
 from src.gui.panels.inspector_panel import InspectorPanel
 from src.gui.panels.metrics_panel import MetricsPanel
 from src.gui.panels.palette_panel import PalettePanel
+from src.gui.panels.scenarios_panel import ScenariosPanel
 from src.gui.theme import COLORS
 
 
@@ -191,31 +193,13 @@ class MainWindow(QMainWindow):
         self.diagnostics_panel = DiagnosticsPanel(self)
         self.bottom_tabs.addTab(self.diagnostics_panel, "Diagnostics")
 
-        # Tab 2: Charts (Stage 5 slot)
-        charts_tab = QWidget()
-        c_layout = QVBoxLayout(charts_tab)
-        c_layout.setContentsMargins(14, 14, 14, 14)
-        c_lbl = QLabel(
-            "Embedded Matplotlib noise contribution, SNR cascade, and LNA gain-sweep charts "
-            "will appear in this tab in Stage 5."
-        )
-        c_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
-        c_layout.addWidget(c_lbl)
-        c_layout.addStretch(1)
-        self.bottom_tabs.addTab(charts_tab, "Charts")
+        # Tab 2: Charts
+        self.charts_panel = ChartsPanel(self)
+        self.bottom_tabs.addTab(self.charts_panel, "Charts")
 
-        # Tab 3: Theory Scenarios (Stage 5 slot)
-        scenarios_tab = QWidget()
-        s_layout = QVBoxLayout(scenarios_tab)
-        s_layout.setContentsMargins(14, 14, 14, 14)
-        s_lbl = QLabel(
-            "Interactive Theory & Inverse-Problem Solver workspace (Cascaded Stages, "
-            "Preamp vs. Lossy Line, and LNA Gain Sizing) will appear in this tab in Stage 5."
-        )
-        s_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
-        s_layout.addWidget(s_lbl)
-        s_layout.addStretch(1)
-        self.bottom_tabs.addTab(scenarios_tab, "Theory Scenarios")
+        # Tab 3: Theory Scenarios
+        self.scenarios_panel = ScenariosPanel(self)
+        self.bottom_tabs.addTab(self.scenarios_panel, "Theory Scenarios")
 
     def _build_statusbar(self) -> None:
         sb = QStatusBar(self)
@@ -245,6 +229,7 @@ class MainWindow(QMainWindow):
         self.inspector_panel.deleteRequested.connect(self.scene.delete_block)
         self.metrics_panel.stageRowClicked.connect(self._focus_canvas_block)
         self.diagnostics_panel.issueClicked.connect(self._focus_canvas_block)
+        self.scenarios_panel.loadTopologyRequested.connect(self.load_custom_topology)
 
     def load_preset(self, preset_id: str) -> None:
         """Load a built-in preset topology onto the canvas and fit the view."""
@@ -260,6 +245,12 @@ class MainWindow(QMainWindow):
         self.scene.load_topology(topo)
         self.view.fit_to_contents()
         self.statusBar().showMessage(f"Loaded preset: {topo.name}", 4000)
+
+    def load_custom_topology(self, topology: ReceiverTopology) -> None:
+        """Load a scenario or user-supplied ReceiverTopology onto the canvas."""
+        self.scene.load_topology(topology)
+        self.view.fit_to_contents()
+        self.statusBar().showMessage(f"Loaded scenario topology: {topology.name}", 4000)
 
     def new_empty_topology(self) -> None:
         """Clear the canvas with a fresh empty ReceiverTopology."""
@@ -413,4 +404,5 @@ class MainWindow(QMainWindow):
     ) -> None:
         self.metrics_panel.update_metrics(analysis)
         self.diagnostics_panel.update_report(report)
+        self.charts_panel.update_charts(self.scene.topology, analysis)
         self.bottom_tabs.setTabText(1, f"Diagnostics ({len(report.issues)})")

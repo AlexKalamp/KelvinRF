@@ -6,7 +6,7 @@
 - [x] **Stage 2:** Topology & sanity validator, worked theory & inverse-problem solvers, built-in presets, and JSON serialization
 - [x] **Stage 3:** Cross-platform PySide6 GUI shell, modern RF theme, block palette, and interactive drag-and-drop cascode canvas
 - [x] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
-- [ ] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
+- [x] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
 - [ ] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
 
 ## Stage 1 Deliverables
@@ -42,6 +42,13 @@
 - `src/gui/panels/diagnostics_panel.py` — Severity-sorted topology/parameter diagnostic cards (`ERROR` → `WARNING` → `INFO`) with `"Locate on Canvas →"` navigation
 - `src/gui/theme.py` & `src/gui/main_window.py` — Dark table/form styling and live bidirectional wiring between canvas, inspector, KPI dashboard, and diagnostics
 - `tests/test_gui_stage4.py` — Offscreen PySide6 GUI tests for Stage 4 panels
+
+## Stage 5 Deliverables
+
+- `src/gui/panels/charts_panel.py` — Embedded dark-theme Matplotlib analytics (`FigureCanvasQTAgg`) with 4 interactive views: per-stage Friis noise contribution & cumulative $T_{\text{comp}}/T_{\text{sys}}$, SNR & Signal/Noise power cascade, non-mutating LNA gain sweep (with hypothetical-LNA support), and With-LNA vs. Without-LNA comparison
+- `src/gui/panels/scenarios_panel.py` — 3-tab interactive solver for Cascaded Stages ($T_{\text{comp}}$ & $G_1$ sizing), Preamp vs. Lossy Line 3-way comparison (Worked Problem 2 & Slides 75–76), and $\text{SNR}_{\text{out}}$ / Inverse LNA Gain Sizing (with physical feasibility ceiling & one-click canvas loading)
+- `src/gui/main_window.py` & `src/gui/theme.py` — Integrated `Charts` and `Theory Scenarios` tabs into the live recalculation & canvas loading pipeline, plus dark monospace `QPlainTextEdit` styling
+- `tests/test_gui_stage5.py` — Offscreen PySide6 GUI tests covering all chart views, edge cases, and interactive theory scenarios
 
 ## Running Tests
 
