@@ -9,8 +9,9 @@ import io
 import math
 import struct
 
+from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
-from matplotlib.mathtext import math_to_image
+from matplotlib.mathtext import MathTextParser
 from PySide6.QtGui import QPixmap
 
 _BASE_DPI = 96.0
@@ -51,8 +52,22 @@ def _render_latex_png_cached(
         raise ValueError("LaTeX expression must not be empty.")
 
     prop = FontProperties(size=fontsize, math_fontfamily="stix")
+    parser = MathTextParser("path")
+    width, height, depth, _, _ = parser.parse(f"${expr}$", dpi=72, prop=prop)
+    width = max(width, 1.0)
+    height = max(height, 1.0)
+
+    fig = Figure(figsize=(width / 72.0, height / 72.0), facecolor="none")
+    fig.text(0.0, depth / height, f"${expr}$", fontproperties=prop, color=color)
     buf = io.BytesIO()
-    math_to_image(f"${expr}$", buf, prop=prop, dpi=dpi, format="png", color=color)
+    fig.savefig(
+        buf,
+        dpi=dpi,
+        format="png",
+        transparent=True,
+        facecolor="none",
+        edgecolor="none",
+    )
     png_bytes = buf.getvalue()
 
     if len(png_bytes) < 24 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":

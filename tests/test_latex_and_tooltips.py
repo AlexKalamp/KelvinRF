@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QLabel, QTextBrowser
 import pytest
 
@@ -72,6 +73,62 @@ class TestMathRendererAndGlossary:
             assert "<div class='eq-line'><code>" not in tip, key
             assert "<b>Units:</b>" in tip, key
             assert "=" in tip, key
+
+    def test_latex_png_transparent_background_for_dark_mode(
+        self, qapp: QApplication
+    ) -> None:
+        expr = r"T_{\mathrm{sys}} = T_A + T_{\mathrm{comp}}"
+        png_bytes, _lw, _lh = render_latex_png(expr, color="#E0F2FE")
+        img = QImage.fromData(png_bytes, "PNG")
+        assert not img.isNull()
+        assert img.hasAlphaChannel()
+        assert img.pixelColor(0, 0).alpha() == 0
+
+        opaque_white = 0
+        ink_pixels = 0
+        for y in range(img.height()):
+            for x in range(img.width()):
+                c = img.pixelColor(x, y)
+                if c.alpha() == 255 and c.red() > 250 and c.green() > 250 and c.blue() > 250:
+                    opaque_white += 1
+                elif c.alpha() > 0:
+                    ink_pixels += 1
+        assert opaque_white == 0
+        assert ink_pixels > 0
+
+        eq_html = latex_img_html(expr, color="#E0F2FE", block=True)
+        tb = QTextBrowser()
+        try:
+            tb.resize(400, 120)
+            tb.setHtml(
+                f"<html><body style=\"background-color:#111C2E; margin:10px;\">{eq_html}</body></html>"
+            )
+            tb.show()
+            qapp.processEvents()
+            rendered = tb.grab().toImage()
+
+            white_px = 0
+            dark_bg_px = 0
+            light_ink_px = 0
+            for y in range(10, 55):
+                for x in range(10, 220):
+                    c = rendered.pixelColor(x, y)
+                    if c.red() > 240 and c.green() > 240 and c.blue() > 240:
+                        white_px += 1
+                    elif (
+                        abs(c.red() - 0x11) <= 3
+                        and abs(c.green() - 0x1C) <= 3
+                        and abs(c.blue() - 0x2E) <= 3
+                    ):
+                        dark_bg_px += 1
+                    elif c.blue() > 120:
+                        light_ink_px += 1
+
+            assert white_px == 0
+            assert dark_bg_px > 0
+            assert light_ink_px > 0
+        finally:
+            tb.close()
 
     def test_report_equations_prerender(self) -> None:
         eqs = render_report_equations_pngs()
