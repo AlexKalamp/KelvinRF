@@ -1,5 +1,31 @@
 """KelvinRF — Receiver Noise & Link Margin Workbench."""
 
-APP_NAME = "KelvinRF"
+from __future__ import annotations
 
-__all__ = ["APP_NAME"]
+from pathlib import Path
+import sys
+
+APP_NAME = "KelvinRF"
+APP_VERSION = "1.0.0"
+APP_AUTHOR = "Alex Kalampoukas"
+APP_LAB = "Satellite Communications Lab"
+APP_REPO_URL = "https://github.com/AlexKalamp/KelvinRF"
+
+
+def get_asset_path(filename: str) -> Path:
+    """Resolve an asset file path across source checkouts and PyInstaller bundles."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        base_dir = Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    else:
+        base_dir = Path(__file__).resolve().parent.parent
+    return base_dir / "assets" / filename
+
+
+__all__ = [
+    "APP_AUTHOR",
+    "APP_LAB",
+    "APP_NAME",
+    "APP_REPO_URL",
+    "APP_VERSION",
+    "get_asset_path",
+]

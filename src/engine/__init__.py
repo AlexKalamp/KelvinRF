@@ -50,6 +50,7 @@ from .models import (
     RxAntennaBlock,
 )
 from .presets import PresetInfo, get_preset, list_presets
+from .report import build_lab_report_html, export_lab_report_html
 from .scenarios import (
     CascadedStagesResult,
     CascadedStageSpec,
@@ -116,6 +117,7 @@ __all__ = [
     "attenuator_noise_factor",
     "attenuator_output_noise_temp",
     "build_cascaded_stages_topology",
+    "build_lab_report_html",
     "build_lna_sizing_topology",
     "build_preamp_lossy_line_topology",
     "calculate_friis_chain",
@@ -125,6 +127,7 @@ __all__ = [
     "dbw_to_dbm",
     "dbw_to_watts",
     "export_analysis_csv",
+    "export_lab_report_html",
     "factor_to_nf_db",
     "factor_to_temp",
     "format_frequency",

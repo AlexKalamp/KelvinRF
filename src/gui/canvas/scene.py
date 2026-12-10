@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import copy
 import math
-from typing import Optional
+from pathlib import Path
+from typing import Iterator, Optional
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen
+from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QGraphicsScene
 
 from src.engine.calculator import ChainAnalysisResult, StageMetrics
@@ -45,6 +49,7 @@ class ReceiverCanvasScene(QGraphicsScene):
 
     topologyChanged = Signal()
     blockSelected = Signal(object)  # Emits Optional[str]
+    blockMoved = Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -393,6 +398,155 @@ class ReceiverCanvasScene(QGraphicsScene):
 
         self.blockSelected.emit(None)
         self.topologyChanged.emit()
+
+    def duplicate_block(self, block_id: str) -> Optional[ReceiverBlock]:
+        """Create an independent snapped copy of block_id without copying its wires."""
+        original = self.topology.get_block(block_id)
+        if original is None:
+            return None
+
+        new_id, _ = self._next_block_id_and_name(original.block_type)
+        base_name = original.name
+        existing_names = {b.name for b in self.topology.blocks.values()}
+        dup_name = f"{base_name} (Copy)"
+        if dup_name in existing_names:
+            n = 2
+            while f"{base_name} (Copy {n})" in existing_names:
+                n += 1
+            dup_name = f"{base_name} (Copy {n})"
+
+        snapped = _snap_point(
+            QPointF(original.position[0] + 40.0, original.position[1] + 40.0)
+        )
+        dup = copy.deepcopy(original)
+        dup.id = new_id
+        dup.name = dup_name
+        dup.position = (float(snapped.x()), float(snapped.y()))
+
+        self.topology.add_block(dup)
+        item = BlockGraphicsItem(dup)
+        self.addItem(item)
+        self.block_items[dup.id] = item
+
+        self.clearSelection()
+        item.setSelected(True)
+        self.topologyChanged.emit()
+        return dup
+
+    def duplicate_selected(self) -> Optional[ReceiverBlock]:
+        """Duplicate the currently selected block if exactly one block is selected."""
+        selected_blocks = [
+            item.block.id
+            for item in self.selectedItems()
+            if isinstance(item, BlockGraphicsItem)
+        ]
+        if len(selected_blocks) != 1:
+            return None
+        return self.duplicate_block(selected_blocks[0])
+
+    def _schematic_source_rect(self, padding: float = 40.0) -> QRectF:
+        """Compute tight padded bounding rectangle enclosing all schematic items."""
+        bounds = self.itemsBoundingRect()
+        if bounds.isNull() or bounds.width() < 1.0 or bounds.height() < 1.0:
+            return QRectF(0.0, 0.0, 640.0, 280.0)
+        return bounds.adjusted(-padding, -padding, padding, padding)
+
+    @contextmanager
+    def _suspended_selection(self) -> Iterator[None]:
+        """Temporarily clear selection halos without firing selectionChanged signals."""
+        selected_items = list(self.selectedItems())
+        prev_rebuilding = self._is_rebuilding
+        self._is_rebuilding = True
+        try:
+            self.clearSelection()
+            yield
+        finally:
+            for item in selected_items:
+                if item.scene() is self:
+                    item.setSelected(True)
+            self._is_rebuilding = prev_rebuilding
+
+    def render_schematic_image(
+        self, scale: float = 2.0, padding: float = 40.0
+    ) -> QImage:
+        """Render the full receiver schematic cleanly to an offscreen QImage."""
+        src_rect = self._schematic_source_rect(padding=padding)
+        w = max(1, int(math.ceil(src_rect.width() * scale)))
+        h = max(1, int(math.ceil(src_rect.height() * scale)))
+
+        image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(QColor(COLORS["bg_canvas"]))
+
+        with self._suspended_selection():
+            painter = QPainter(image)
+            painter.setRenderHints(
+                QPainter.RenderHint.Antialiasing
+                | QPainter.RenderHint.TextAntialiasing
+                | QPainter.RenderHint.SmoothPixmapTransform
+            )
+            try:
+                self.render(painter, QRectF(0.0, 0.0, float(w), float(h)), src_rect)
+            finally:
+                painter.end()
+
+        return image
+
+    def render_schematic_png_bytes(
+        self, scale: float = 2.0, padding: float = 40.0
+    ) -> bytes:
+        """Render the schematic to in-memory PNG bytes for report embedding."""
+        image = self.render_schematic_image(scale=scale, padding=padding)
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        try:
+            if not image.save(buf, "PNG"):
+                raise OSError("Failed to encode schematic image as PNG.")
+            return bytes(buf.data())
+        finally:
+            buf.close()
+
+    def export_schematic_png(
+        self, path: str | Path, scale: float = 2.0, padding: float = 40.0
+    ) -> Path:
+        """Export the full receiver schematic to a high-DPI PNG image file."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image = self.render_schematic_image(scale=scale, padding=padding)
+        if not image.save(str(target), "PNG"):
+            raise OSError(f"Failed to write schematic PNG to '{target}'.")
+        return target
+
+    def export_schematic_svg(
+        self, path: str | Path, padding: float = 40.0
+    ) -> Path:
+        """Export the full receiver schematic as a crisp vector SVG document."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        src_rect = self._schematic_source_rect(padding=padding)
+        w = max(1, int(math.ceil(src_rect.width())))
+        h = max(1, int(math.ceil(src_rect.height())))
+
+        gen = QSvgGenerator()
+        gen.setFileName(str(target))
+        gen.setSize(QSize(w, h))
+        gen.setViewBox(QRect(0, 0, w, h))
+        gen.setTitle(self.topology.name or "KelvinRF Receiver Schematic")
+        gen.setDescription("Generated by KelvinRF RF Receiver Workbench")
+
+        with self._suspended_selection():
+            painter = QPainter(gen)
+            if not painter.isActive():
+                raise OSError(f"Failed to initialize SVG generator for '{target}'.")
+            painter.setRenderHints(
+                QPainter.RenderHint.Antialiasing
+                | QPainter.RenderHint.TextAntialiasing
+            )
+            try:
+                self.render(painter, QRectF(0.0, 0.0, float(w), float(h)), src_rect)
+            finally:
+                painter.end()
+
+        return target
 
     def toggle_block_enabled(self, block_id: str) -> None:
         """Toggle bypass/enable state on a block and trigger recomputation."""

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import copy
+import io
 import math
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import matplotlib
 
@@ -110,8 +111,14 @@ class ChartsPanel(QWidget):
         root.addWidget(bar)
 
         # Matplotlib OO FigureCanvas
-        self.figure = Figure(figsize=(10.0, 3.2), dpi=100, facecolor=COLORS["bg_canvas"])
+        self.figure = Figure(
+            figsize=(10.0, 3.2),
+            dpi=100,
+            facecolor=COLORS["bg_canvas"],
+            layout="constrained",
+        )
         self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.setMinimumSize(320, 180)
         self.canvas.setStyleSheet(f"background-color: {COLORS['bg_canvas']};")
         root.addWidget(self.canvas, 1)
 
@@ -130,6 +137,37 @@ class ChartsPanel(QWidget):
             dpi=dpi,
             facecolor=self.figure.get_facecolor(),
         )
+
+    def render_views_png_bytes(
+        self,
+        view_indices: Sequence[int] = (0, 1),
+        dpi: int = 150,
+    ) -> list[tuple[str, bytes]]:
+        """Render selected chart views to in-memory PNG bytes without altering UI state."""
+        orig_idx = self.chart_combo.currentIndex()
+        captured: list[tuple[str, bytes]] = []
+        was_blocked = self.chart_combo.blockSignals(True)
+        try:
+            for idx in view_indices:
+                if idx < 0 or idx >= self.chart_combo.count():
+                    continue
+                self.chart_combo.setCurrentIndex(idx)
+                self._sync_hypothetical_lna_visibility()
+                self.redraw()
+                buf = io.BytesIO()
+                self.figure.savefig(
+                    buf,
+                    format="png",
+                    dpi=dpi,
+                    facecolor=self.figure.get_facecolor(),
+                )
+                captured.append((self.chart_combo.itemText(idx), buf.getvalue()))
+        finally:
+            self.chart_combo.setCurrentIndex(orig_idx)
+            self.chart_combo.blockSignals(was_blocked)
+            self._sync_hypothetical_lna_visibility()
+            self.redraw()
+        return captured
 
     def _has_active_lna(self) -> bool:
         if self._topology is None:
@@ -219,7 +257,6 @@ class ChartsPanel(QWidget):
         else:
             self._plot_lna_comparison(self._analysis)
 
-        self.figure.tight_layout(pad=1.4)
         self.canvas.draw_idle()
 
     # ------------------------------------------------------------------

@@ -2,24 +2,44 @@
 
 # KelvinRF — RF Receiver Noise & Link Margin Workbench
 
-A cross-platform (**macOS** & **Windows**) desktop RF workbench written in Python for modeling **cascode satellite receiver topologies**, computing electronic and thermal noise along the receive chain, tracking frequency downconversion, diagnosing design flaws, and solving worked theory & inverse LNA sizing problems in real time.
+[![Version](https://img.shields.io/badge/version-v1.0.0-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-10B981)](https://github.com/AlexKalamp/KelvinRF/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-A78BFA)](LICENSE)
 
-> **Scope note:** This simulator focuses strictly on the **receiver chain** (Single Downconversion and Dual Downconversion architectures, with or without a front-end LNA). Transmitter High-Power Amplifier (HPA / TWTA / SSPA, Saleh/Rapp, IBO/OBO) models are intentionally out of scope.
+A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pure-Python scientific engine for modeling **cascode satellite receiver topologies**, computing electronic and thermal noise along the receive chain, tracking frequency downconversion, diagnosing RF design flaws, exporting publication-ready lab reports, and solving worked theory & inverse LNA sizing problems in real time.
+
+> **Scope note:** KelvinRF focuses strictly on the **receiver chain** (Single Downconversion and Dual Downconversion architectures, with or without a front-end LNA). Transmitter High-Power Amplifier (HPA / TWTA / SSPA, Saleh/Rapp, IBO/OBO) models are intentionally out of scope.
+
+---
+
+## Screenshots
+
+| Workbench & Live KPI Dashboard | Embedded Matplotlib Analytics |
+| :---: | :---: |
+| ![Workbench Overview](docs/screenshots/workbench_overview.png) | ![Charts Analytics](docs/screenshots/charts_analytics.png) |
+
+| Real-Time RF Diagnostics | Theory Scenarios & Inverse Solvers |
+| :---: | :---: |
+| ![Diagnostics Faulty LNA](docs/screenshots/diagnostics_faulty_lna.png) | ![Theory Scenarios](docs/screenshots/theory_scenarios.png) |
 
 ---
 
 ## Key Features
 
 - **Interactive Drag-and-Drop Cascode Canvas (`PySide6`):**
-  - Snap-to-grid schematic canvas supporting `Rx Antenna`, `Cable / Lossy Line`, `LNA`, `Mixer`, `Local Oscillator (LO)`, and `IF Amplifier`.
-  - Drag-and-drop block placement, wire drawing between Signal and LO ports, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, zoom/pan, and auto-layout.
+  - Snap-to-grid schematic editor supporting `Rx Antenna`, `LNA`, `Cable / Lossy Line`, `Mixer`, `Local Oscillator (LO)`, and `IF Amplifier`.
+  - Drag-and-drop block placement, wire drawing between Signal and LO ports, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, block duplication (`Ctrl/Cmd+D`), zoom/pan, and auto-layout.
+  - Full snapshot **Undo / Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z`) with parameter-edit coalescing and an **unsaved-changes confirmation guard** when closing or switching projects.
 - **Pure-Python Friis & Link Noise Engine (`src/engine/`):**
+  - Zero-GUI scientific core reusable directly in headless Python scripts and future laboratory coursework.
   - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), and stage-by-stage metrics including frequency tracking & image frequency.
   - Automatic With-LNA vs. Without-LNA comparison ($\Delta\text{SNR}$, $\Delta T_{\text{sys}}$, $\Delta\text{NF}$, $\Delta(G/T)$).
 - **Topology & Sanity Diagnostics:**
-  - Real-time detection of misplaced LNAs (e.g., after an IF Amplifier or Mixer, or after a lossy feed line), LNA input saturation/overdrive risk, IF amplifiers placed before Mixers, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters—with **Locate on Canvas** navigation.
-- **Parameter Inspector & Live KPI Dashboard:**
-  - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, 4×2 KPI cards, LNA comparison card, and 15-column interactive stage table.
+  - Real-time detection of misplaced LNAs (after an IF Amplifier, Mixer, or lossy feed line), LNA input saturation/overdrive risk (`Pin,max`), IF amplifiers placed before Mixers, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters—with **Locate on Canvas** navigation.
+- **Parameter Inspector, Formula Tooltips & Live KPI Dashboard:**
+  - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, 4×2 KPI cards, LNA comparison card, and 15-column interactive stage breakdown table.
+  - Hover tooltips on every KPI card and stage-table header displaying exact RF equations and units, paired with a built-in **RF Formula Reference (`F2`)** dialog.
 - **Embedded Matplotlib Analytics (`Charts` tab):**
   - Per-stage Friis noise contribution & cumulative $T_{\text{comp}}/T_{\text{sys}}$ cascade.
   - SNR & Signal/Noise power progression.
@@ -28,10 +48,10 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench written in Pytho
 - **Interactive Theory Scenarios & Inverse Solvers (`Theory Scenarios` tab):**
   1. Cascaded Amplifier Stages ($T_{\text{comp}}$ and inverse Stage-1 gain $G_1$ sizing).
   2. Preamplifier (LNA) vs. Lossy Transmission Line 3-way comparison.
-  3. $\text{SNR}_{\text{out}}$ & Inverse LNA Gain Sizing (with physical ceiling feasibility check) and one-click canvas loading.
-- **11 Built-in Presets & Project Export:**
-  - Includes Single & Dual Downconversion presets (with/without LNA), Textbook Problem 8.1, Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
-  - Full JSON project Save/Open, structured CSV report export, and high-DPI PNG chart export.
+  3. $\text{SNR}_{\text{out}}$ & Inverse LNA Gain Sizing (with physical feasibility ceiling check) and one-click canvas loading.
+- **11 Built-in Presets & Publication-Grade Exports:**
+  - Single & Dual Downconversion presets (with/without LNA), Textbook Problem 8.1, Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
+  - Schema-versioned **JSON** project Save/Open, structured **CSV** breakdown export, **high-DPI PNG** chart export, **PNG & Vector SVG** schematic export, and self-contained **HTML / multi-page A4 PDF Lab Report** export (embedding schematic, KPIs, stage table, diagnostics, charts, and equations).
 
 ---
 
@@ -39,10 +59,20 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench written in Pytho
 
 ```text
 KelvinRF/
+├── LICENSE                       # MIT License
 ├── main.py                       # Cross-platform HiDPI launcher
-├── requirements.txt              # Python dependencies
-├── assets/icon.svg               # Application icon
+├── requirements.txt              # Runtime dependencies
+├── requirements-dev.txt          # Development & PyInstaller build dependencies
+├── assets/icon.svg               # Application vector icon
+├── docs/screenshots/             # Workbench showcase screenshots
+├── packaging/
+│   ├── kelvinrf.spec             # PyInstaller spec (macOS .app & Windows .exe)
+│   ├── build.py                  # Cross-platform preflight & bundler CLI
+│   └── generate_screenshots.py   # Offscreen screenshot generator
+├── .github/workflows/
+│   └── ci-release.yml            # Cross-platform pytest CI & GitHub Release builds
 ├── src/
+│   ├── __init__.py               # App metadata (v1.0.0) & frozen-bundle asset resolver
 │   ├── engine/                   # 100% GUI-free scientific calculation core
 │   │   ├── constants.py          # Physical constants, dB/power/NF/Te/rain conversions
 │   │   ├── models.py             # Receiver block dataclasses & cascode topology graph
@@ -50,22 +80,33 @@ KelvinRF/
 │   │   ├── validator.py          # Structural, parametric, RF placement & overdrive checks
 │   │   ├── scenarios.py          # Course theory & inverse-problem solvers
 │   │   ├── presets.py            # 11 built-in receiver architectures & textbook examples
-│   │   └── serialization.py      # Schema-versioned JSON project I/O & CSV export
+│   │   ├── serialization.py      # Schema-versioned JSON project I/O & CSV export
+│   │   └── report.py             # Pure-Python academic HTML lab report generator
 │   └── gui/                      # PySide6 + Matplotlib desktop interface
 │       ├── theme.py              # Dark workbench theme, Qt stylesheet & OS fonts
-│       ├── canvas/               # QGraphicsScene/View schematic editor, blocks, ports, wires
+│       ├── history.py            # Snapshot Undo/Redo stack & clean-state tracking
+│       ├── dialogs.py            # Formula Reference (3-tab) & About dialogs
+│       ├── canvas/               # QGraphicsScene/View schematic editor, PNG/SVG export
 │       ├── panels/               # Palette, Inspector, Metrics, Diagnostics, Charts, Scenarios
-│       └── main_window.py        # Main workbench, menus, toolbar, shortcuts & file dialogs
-└── tests/                        # Unit & offscreen PySide6 GUI test suite
+│       └── main_window.py        # Main workbench, menus, toolbar, shortcuts & exports
+└── tests/                        # Comprehensive unit & offscreen PySide6 GUI test suite
 ```
 
 ---
 
-## Installation & Running
+## Installation, Releases & Packaging
+
+### Option A — Prebuilt Desktop Releases (macOS & Windows)
+
+Download the latest packaged release from the [GitHub Releases](https://github.com/AlexKalamp/KelvinRF/releases) page (built automatically via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) for `v*` tags):
+- **macOS:** Extract `KelvinRF-<version>-macOS.zip` and launch `KelvinRF.app`.
+- **Windows:** Extract `KelvinRF-<version>-Windows.zip` and run `KelvinRF.exe`.
+
+### Option B — Running from Source
 
 **Requirements:** Python **3.10+** (tested on Python 3.12).
 
-### macOS
+#### macOS
 
 ```bash
 python3 -m venv .venv
@@ -75,7 +116,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-### Windows (PowerShell)
+#### Windows (PowerShell)
 
 ```powershell
 python -m venv .venv
@@ -83,6 +124,14 @@ python -m venv .venv
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 python main.py
+```
+
+### Option C — Building Standalone Bundles Locally (PyInstaller)
+
+```bash
+pip install -r requirements-dev.txt
+python packaging/build.py --check-only   # Preflight validation
+python packaging/build.py                # Builds dist/KelvinRF.app (macOS) or dist/KelvinRF/KelvinRF.exe (Windows)
 ```
 
 ### Running the Automated Test Suite
@@ -102,6 +151,59 @@ pytest -v
 
 ---
 
+## Reusable Python Engine API (`src/engine/`)
+
+`src/engine/` contains zero GUI or Matplotlib imports and can be imported directly into lab notebooks, grading scripts, or automated link-budget pipelines:
+
+```python
+from pathlib import Path
+from src.engine import (
+    RxAntennaBlock,
+    LNABlock,
+    CableBlock,
+    IFAmplifierBlock,
+    ReceiverTopology,
+    analyze_topology,
+    validate_topology,
+    solve_lna_gain_sizing,
+    export_analysis_csv,
+    export_lab_report_html,
+)
+
+# 1. Assemble and evaluate a custom cascode receiver chain
+topo = ReceiverTopology(name="Ku-Band Front End")
+topo.add_block(RxAntennaBlock(id="ant", name="Rx Antenna", noise_temp_k=50.0, gain_dbi=40.0, signal_power_dbw=-120.0, rf_freq_hz=12e9, bandwidth_hz=36e6))
+topo.add_block(LNABlock(id="lna", name="LNA", gain_db=25.0, noise_figure_db=0.8))
+topo.add_block(CableBlock(id="cab", name="Feeder Cable", loss_db=1.5, physical_temp_k=290.0))
+topo.add_block(IFAmplifierBlock(id="if1", name="IF Amplifier", gain_db=30.0, noise_figure_db=6.0))
+topo.connect("ant", "lna")
+topo.connect("lna", "cab")
+topo.connect("cab", "if1")
+
+report = validate_topology(topo)
+result = analyze_topology(topo)
+print(f"Valid={report.is_valid}, T_sys={result.t_sys_k:.2f} K, NF_comp={result.nf_comp_db:.2f} dB, G/T={result.g_over_t_db_k:.2f} dB/K, SNR_out={result.snr_out_db:.2f} dB")
+
+# 2. Solve an inverse LNA gain sizing problem
+sizing = solve_lna_gain_sizing(
+    antenna_temp_k=150.0,
+    signal_power_w=1.0e-11,
+    bandwidth_hz=10.0e6,
+    line_loss_db=4.0,
+    rx_gain_db=10.0,
+    rx_nf_db=16.0,
+    lna_nf_db=2.0,
+    target_delta_snr_db=5.0,
+)
+print(f"Required G_LNA = {sizing.required_lna_gain_db:.2f} dB (feasible={sizing.is_feasible})")
+
+# 3. Export CSV metrics and standalone HTML lab report
+export_analysis_csv(result, Path("analysis.csv"))
+export_lab_report_html(Path("lab_report.html"), topo, result, report)
+```
+
+---
+
 ## Keyboard Shortcuts & Canvas Controls
 
 | Action | macOS | Windows / Linux |
@@ -109,13 +211,44 @@ pytest -v
 | New Empty Topology | `Cmd+N` | `Ctrl+N` |
 | Open Project (`JSON`) | `Cmd+O` | `Ctrl+O` |
 | Save / Save Project As (`JSON`) | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` |
+| Undo / Redo | `Cmd+Z` / `Cmd+Y` (`Cmd+Shift+Z`) | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) |
+| Duplicate Selected Block | `Cmd+D` | `Ctrl+D` |
 | Export Metrics & Stages (`CSV`) | `Cmd+Shift+E` | `Ctrl+Shift+E` |
 | Export Active Chart (`PNG`) | `Cmd+Shift+P` | `Ctrl+Shift+P` |
+| Export Schematic (`PNG` / `SVG`) | `Cmd+Shift+I` | `Ctrl+Shift+I` |
+| Export Lab Report (`HTML` / `PDF`) | `Cmd+Shift+R` | `Ctrl+Shift+R` |
 | Auto-Layout Chain | `Cmd+L` | `Ctrl+L` |
 | Move Selected Stage Earlier / Later | `Option+Left` / `Option+Right` | `Alt+Left` / `Alt+Right` |
 | Bypass / Enable Selected Block | `Cmd+B` | `Ctrl+B` |
 | Delete Selected Block or Wire (on canvas) | `Del` / `Backspace` | `Del` / `Backspace` |
 | Fit View / Zoom In / Zoom Out | `Cmd+0` / `Cmd++` / `Cmd+-` | `Ctrl+0` / `Ctrl++` / `Ctrl+-` |
 | Switch Bottom Tabs (`1`–`4`) | `Cmd+1`..`Cmd+4` | `Ctrl+1`..`Ctrl+4` |
-| Shortcuts & Quick Guide | `F1` | `F1` |
+| Shortcuts Guide / RF Formula Reference | `F1` / `F2` | `F1` / `F2` |
 | Pan / Zoom Canvas | `Space + Drag` / Mouse Wheel | `Space + Drag` / Mouse Wheel |
+
+---
+
+## Mathematical Conventions & References
+
+- Boltzmann's constant: $k_B = 1.380649 \times 10^{-23}\text{ J/K}$ ($-228.60\text{ dBW/Hz/K}$), IEEE standard reference temperature $T_0 = 290.0\text{ K}$.
+- Active stage noise figure & equivalent noise temperature: $F = 1 + T_e / T_0$, $\text{NF} = 10\log_{10}(F)$.
+- Passive lossy line / attenuator at physical temperature $T_{\text{phys}}$: $L = 10^{L_{\text{dB}}/10}$, $T_e = (L - 1)\,T_{\text{phys}}$, $F = 1 + (L - 1)\,(T_{\text{phys}} / T_0)$.
+- Friis cascaded noise: $T_{\text{comp}} = \sum_{k=1}^{N} T_{e,k} / \prod_{i=1}^{k-1} G_i$, $T_{\text{sys}} = T_{A,\text{eff}} + T_{\text{comp}}$, $G/T = G_{\text{rx,eff}} - 10\log_{10}(T_{\text{sys}})$.
+
+---
+
+## License & Citation
+
+Released under the **MIT License** — see [LICENSE](LICENSE) for full terms.
+
+If you use **KelvinRF** in university coursework, laboratory assignments, or publications, please cite it as:
+
+```bibtex
+@software{kalampoukas2026kelvinrf,
+  author  = {Kalampoukas, Alex},
+  title   = {KelvinRF: RF Receiver Noise \& Link Margin Workbench},
+  version = {1.0.0},
+  year    = {2026},
+  url     = {https://github.com/AlexKalamp/KelvinRF}
+}
+```

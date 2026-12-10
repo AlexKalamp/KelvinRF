@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import sys
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from src import APP_NAME
+from src import APP_LAB, APP_NAME, APP_VERSION, get_asset_path
 from src.gui import configure_qt_plugins
 from src.gui.main_window import MainWindow
 from src.gui.theme import apply_theme
@@ -23,11 +22,12 @@ def main() -> int:
     )
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setOrganizationName("Satellite Communications Lab")
+    app.setApplicationVersion(APP_VERSION)
+    app.setOrganizationName(APP_LAB)
 
     apply_theme(app)
 
-    icon_path = Path(__file__).resolve().parent / "assets" / "icon.svg"
+    icon_path = get_asset_path("icon.svg")
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
 

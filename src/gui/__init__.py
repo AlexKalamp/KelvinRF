@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import sys
 
 
 def configure_qt_plugins() -> None:
@@ -13,6 +14,8 @@ def configure_qt_plugins() -> None:
     directory, which otherwise causes PySide6 startup to fail locating cocoa/offscreen
     or qwindows plugins.
     """
+    if getattr(sys, "frozen", False):
+        return
     import PySide6
     from PySide6.QtCore import QLibraryInfo
 

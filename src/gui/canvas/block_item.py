@@ -171,6 +171,7 @@ class BlockGraphicsItem(QGraphicsObject):
         self._diag_severity: Optional[Severity] = None
         self._diag_tooltip = ""
         self._suppress_pos_sync = False
+        self._drag_start_block_pos: Optional[tuple[float, float]] = None
 
         self._title_font = QFont(get_ui_font_family(), 10, QFont.Weight.DemiBold)
         self._sub_font = QFont(get_ui_font_family(), 8)
@@ -296,6 +297,21 @@ class BlockGraphicsItem(QGraphicsObject):
         self.update()
         super().hoverLeaveEvent(event)
 
+    def mousePressEvent(self, event) -> None:  # type: ignore[override]
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_start_block_pos = self.block.position
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # type: ignore[override]
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_start_block_pos is not None:
+            moved = self.block.position != self._drag_start_block_pos
+            self._drag_start_block_pos = None
+            if moved:
+                sc = self.scene()
+                if sc is not None and hasattr(sc, "blockMoved"):
+                    sc.blockMoved.emit(self.block.id)  # type: ignore[attr-defined]
+
     def contextMenuEvent(self, event) -> None:  # type: ignore[override]
         sc = self.scene()
         if sc is None:
@@ -313,6 +329,7 @@ class BlockGraphicsItem(QGraphicsObject):
         act_right.setEnabled(can_reorder)
 
         menu.addSeparator()
+        act_duplicate = menu.addAction("Duplicate Block")
         act_disconnect = menu.addAction("Disconnect Wires")
         act_delete = menu.addAction("Delete Block")
 
@@ -325,6 +342,8 @@ class BlockGraphicsItem(QGraphicsObject):
             sc.reorder_block(self.block.id, -1)  # type: ignore[attr-defined]
         elif chosen == act_right and hasattr(sc, "reorder_block"):
             sc.reorder_block(self.block.id, 1)  # type: ignore[attr-defined]
+        elif chosen == act_duplicate and hasattr(sc, "duplicate_block"):
+            sc.duplicate_block(self.block.id)  # type: ignore[attr-defined]
         elif chosen == act_disconnect and hasattr(sc, "disconnect_block_wires"):
             sc.disconnect_block_wires(self.block.id)  # type: ignore[attr-defined]
         elif chosen == act_delete and hasattr(sc, "delete_block"):

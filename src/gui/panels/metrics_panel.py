@@ -41,9 +41,17 @@ def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
 class _KpiCard(QFrame):
     """Compact telemetry card showing a KPI label, primary readout, and subtext."""
 
-    def __init__(self, title: str, accent: str, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        accent: str,
+        tooltip: str = "",
+        parent: Optional[QWidget] = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("elevatedCard")
+        if tooltip:
+            self.setToolTip(tooltip)
         self.setStyleSheet(
             f"QFrame#elevatedCard {{ "
             f"background-color: {COLORS['bg_card']}; "
@@ -103,6 +111,24 @@ class MetricsPanel(QWidget):
         "Freq Out",
     ]
 
+    _COLUMN_TOOLTIPS = [
+        "Stage index along active signal chain (0 = Rx Antenna)",
+        "Block name in the receiver schematic",
+        "RF block category (Antenna, LNA, Cable, Mixer, IF Amp)",
+        "Stage power gain G_k in dB (negative for passive loss or conversion loss)",
+        "Equivalent input noise temperature Te_k (K); for cables Te = (L - 1) * T_phys",
+        "Stage Noise Figure NF_k = 10 * log10(1 + Te_k / T0) in dB (T0 = 290 K)",
+        "Cumulative upstream power gain prod_{i=1..k-1} G_i before this stage (dB)",
+        "Friis input-referred contribution ΔT_in = Te_k / prod_{i=1..k-1} G_i (K)",
+        "Percentage share of total receiver composite noise temperature T_comp (%)",
+        "Cumulative composite noise temperature T_comp up to this stage (K)",
+        "Cumulative composite Noise Figure NF_comp = 10 * log10(1 + T_comp / T0) (dB)",
+        "Signal power at stage output: P_sig,k = S_i * prod_{i=1..k} G_i (dBW)",
+        "Total thermal noise power at stage output: P_noise,k = k_B * T^(k) * B (dBW)",
+        "Signal-to-Noise Ratio at stage output: SNR_k = P_sig,k - P_noise,k (dB)",
+        "Carrier or intermediate frequency at stage output (Hz/MHz/GHz)",
+    ]
+
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._mono_font = QFont(get_mono_font_family(), 10)
@@ -139,14 +165,61 @@ class MetricsPanel(QWidget):
         kpi_grid = QGridLayout()
         kpi_grid.setSpacing(8)
 
-        self.card_tcomp = _KpiCard("Composite Noise Temp (Tcomp)", COLORS["accent"])
-        self.card_nfcomp = _KpiCard("Composite Noise Figure (NFcomp)", COLORS["info"])
-        self.card_tsys = _KpiCard("System Noise Temp (Tsys)", COLORS["ok"])
-        self.card_gt = _KpiCard("Figure of Merit (G/T)", "#A78BFA")
-        self.card_n0 = _KpiCard("Noise Spectral Density (N₀)", COLORS["warning"])
-        self.card_noise_pwr = _KpiCard("Total Noise Power (N)", COLORS["warning"])
-        self.card_snr = _KpiCard("SNR Out & Degradation (ΔSNR)", COLORS["ok"])
-        self.card_gain = _KpiCard("Net Chain Gain (G/L)", "#60A5FA")
+        self.card_tcomp = _KpiCard(
+            "Composite Noise Temp (Tcomp)",
+            COLORS["accent"],
+            "Friis Composite Noise Temperature (K):\n"
+            "T_comp = Te1 + Te2/G1 + Te3/(G1*G2) + ...\n"
+            "F_comp = 1 + T_comp / T0  (T0 = 290 K)",
+        )
+        self.card_nfcomp = _KpiCard(
+            "Composite Noise Figure (NFcomp)",
+            COLORS["info"],
+            "Composite Noise Figure (dB):\n"
+            "NF_comp = 10 * log10(F_comp)\n"
+            "where F_comp = 1 + T_comp / 290 K",
+        )
+        self.card_tsys = _KpiCard(
+            "System Noise Temp (Tsys)",
+            COLORS["ok"],
+            "System Noise Temperature (K):\n"
+            "T_sys = T_A,eff + T_comp\n"
+            "Combines effective antenna sky/ground noise and receiver chain noise.",
+        )
+        self.card_gt = _KpiCard(
+            "Figure of Merit (G/T)",
+            "#A78BFA",
+            "Receiver Figure of Merit (dB/K):\n"
+            "G/T = G_rx,eff [dBi] - 10 * log10(T_sys)\n"
+            "Higher G/T indicates stronger satellite link sensitivity.",
+        )
+        self.card_n0 = _KpiCard(
+            "Noise Spectral Density (N₀)",
+            COLORS["warning"],
+            "Output Noise Power Spectral Density (dBW/Hz):\n"
+            "N0_out = k_B * T_sys * G_tot  [W/Hz]\n"
+            "where k_B = 1.380649e-23 J/K (-228.60 dBW/Hz/K).",
+        )
+        self.card_noise_pwr = _KpiCard(
+            "Total Noise Power (N)",
+            COLORS["warning"],
+            "Total Output Thermal Noise Power (dBW / dBm):\n"
+            "N_out = N0_out * B = k_B * T_sys * B * G_tot",
+        )
+        self.card_snr = _KpiCard(
+            "SNR Out & Degradation (ΔSNR)",
+            COLORS["ok"],
+            "Output Signal-to-Noise Ratio & Chain Degradation (dB):\n"
+            "SNR_in = S_i / (k_B * T_A,eff * B)\n"
+            "SNR_out = S_out / N_out  |  ΔSNR = SNR_out - SNR_in",
+        )
+        self.card_gain = _KpiCard(
+            "Net Chain Gain (G/L)",
+            "#60A5FA",
+            "Net Cascaded Gain / Attenuation (dB):\n"
+            "G/L = sum(G_k [dB]) - sum(L_k [dB]) - L_A\n"
+            "C/N0 = S_out [dBW] - N0_out [dBW/Hz]",
+        )
 
         cards = [
             self.card_tcomp,
@@ -165,6 +238,10 @@ class MetricsPanel(QWidget):
         # LNA Comparison Card (shown whenever an active LNA is present in chain)
         self.lna_comparison_card = QFrame()
         self.lna_comparison_card.setObjectName("elevatedCard")
+        self.lna_comparison_card.setToolTip(
+            "Compares the active receiver chain against the same topology with LNA(s) bypassed:\n"
+            "ΔSNR_LNA = SNR_out(with LNA) - SNR_out(without LNA) = 10 * log10(T_sys,noLNA / T_sys,LNA)"
+        )
         self.lna_comparison_card.setStyleSheet(
             f"QFrame#elevatedCard {{ "
             f"background-color: #0D2229; "
@@ -211,6 +288,10 @@ class MetricsPanel(QWidget):
 
         self.stage_table = QTableWidget(0, len(self._COLUMNS))
         self.stage_table.setHorizontalHeaderLabels(self._COLUMNS)
+        for col_idx, tip in enumerate(self._COLUMN_TOOLTIPS):
+            hdr_item = self.stage_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None:
+                hdr_item.setToolTip(tip)
         self.stage_table.setAlternatingRowColors(True)
         self.stage_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.stage_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

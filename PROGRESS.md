@@ -8,6 +8,7 @@
 - [x] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
 - [x] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
 - [x] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
+- [x] **Stage 7:** University release polish — Undo/Redo, duplicate block, unsaved-changes guard, PNG/SVG schematic export, HTML/PDF lab reports, formula tooltips & reference dialog, PyInstaller packaging, CI/release workflow, MIT license, and screenshots
 
 ## Stage 1 Deliverables
 
@@ -56,6 +57,15 @@
 - `src/gui/panels/charts_panel.py` — `Export PNG...` action and high-DPI `save_figure_png` helper
 - `src/gui/main_window.py` & `src/gui/theme.py` — Full native menu bar (`File`, `Edit`, `View`, grouped `Presets`, `Help`), JSON Open/Save/Save As, CSV/PNG export workflows, cross-platform `QKeySequence` shortcuts, dynamic window titles, and dark `QMenuBar`/`QMessageBox` styling
 - `tests/test_gui_stage6.py` & `README.md` — Stage 6 unit/GUI verification tests and cross-platform macOS/Windows documentation
+
+## Stage 7 Deliverables
+
+- `src/__init__.py`, `src/gui/__init__.py`, `main.py` & `LICENSE` — Application version/author/lab metadata (`v1.0.0`), PyInstaller frozen-bundle asset & plugin resolution, and MIT License
+- `src/gui/history.py`, `src/gui/canvas/block_item.py` & `src/gui/canvas/scene.py` — Snapshot-based `TopologyHistory` Undo/Redo with edit coalescing, block drag-move tracking, `Duplicate Block` (`Ctrl/Cmd+D`), and clean PNG/SVG schematic export
+- `src/engine/report.py`, `src/engine/__init__.py` & `src/gui/panels/charts_panel.py` — Pure-Python HTML lab report builder (`build_lab_report_html`, `export_lab_report_html` with A4 `qt_pdf_mode`) and non-mutating multi-view Matplotlib chart capture (`render_views_png_bytes`)
+- `src/gui/panels/metrics_panel.py`, `src/gui/dialogs.py` & `src/gui/main_window.py` — KPI & 15-column formula tooltips, 3-tab `FormulaReferenceDialog` (`F2`), enhanced `AboutDialog`, unsaved-changes confirmation guard (`*` dirty title), HTML/PDF Lab Report export (`QPdfWriter`), and PNG/SVG Schematic export
+- `requirements-dev.txt`, `packaging/kelvinrf.spec`, `packaging/build.py`, `.github/workflows/ci-release.yml`, `packaging/generate_screenshots.py`, `docs/screenshots/` & `README.md` — PyInstaller cross-platform bundling, GitHub Actions CI & tag release automation, showcase screenshots, and university-release documentation
+- `tests/test_gui_stage7.py` — Comprehensive Stage 7 unit and offscreen PySide6 verification tests
 
 ## Running Tests
 

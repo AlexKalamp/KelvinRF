@@ -1,0 +1,626 @@
+"""Pure-Python academic HTML lab report generator for receiver simulations."""
+
+from __future__ import annotations
+
+import base64
+from datetime import datetime
+import html
+import math
+from pathlib import Path
+from typing import Optional, Sequence
+
+from .calculator import ChainAnalysisResult
+from .constants import format_frequency
+from .models import ReceiverTopology
+from .validator import Severity, ValidationReport
+
+
+def _esc(value: object) -> str:
+    """Escape text safely for HTML insertion."""
+    return html.escape(str(value), quote=True)
+
+
+def _fmt(val: Optional[float], decimals: int = 2, signed: bool = False) -> str:
+    """Format a scalar metric cleanly with unicode infinity symbols."""
+    if val is None:
+        return "—"
+    if math.isnan(val):
+        return "NaN"
+    if math.isinf(val):
+        if val < 0.0:
+            return "-∞"
+        return "+∞" if signed else "∞"
+    spec = f"+.{decimals}f" if signed else f".{decimals}f"
+    return format(val, spec)
+
+
+def _png_data_uri(png_bytes: bytes) -> str:
+    """Encode raw PNG bytes into a standalone data URI."""
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    return f"data:image/png;base64,{b64}"
+
+
+def _stage_type_label(raw_value: str) -> str:
+    labels = {
+        "rx_antenna": "Rx Antenna",
+        "lna": "LNA",
+        "cable": "Cable / Lossy Line",
+        "mixer": "Mixer",
+        "local_oscillator": "Local Oscillator",
+        "if_amplifier": "IF Amplifier",
+    }
+    return labels.get(raw_value, raw_value)
+
+
+def _build_kpi_rows(analysis: ChainAnalysisResult) -> list[tuple[str, str, str, str]]:
+    """Return 8 (title, primary_value, subtitle, accent_hex) KPI entries."""
+    return [
+        (
+            "Composite Noise Temp (Tcomp)",
+            f"{_fmt(analysis.t_comp_k)} K",
+            f"Fcomp = {_fmt(analysis.f_comp_linear, 4)}",
+            "#0284C7",
+        ),
+        (
+            "Composite Noise Figure (NFcomp)",
+            f"{_fmt(analysis.nf_comp_db)} dB",
+            "Cascaded RF → IF Noise Figure",
+            "#0EA5E9",
+        ),
+        (
+            "System Noise Temp (Tsys)",
+            f"{_fmt(analysis.t_sys_k)} K",
+            f"TA = {_fmt(analysis.antenna_temp_k)} K + Tcomp = {_fmt(analysis.t_comp_k)} K",
+            "#059669",
+        ),
+        (
+            "Figure of Merit (G/T)",
+            f"{_fmt(analysis.g_over_t_db_k)} dB/K",
+            f"Antenna Gain = {_fmt(analysis.antenna_gain_dbi)} dBi",
+            "#7C3AED",
+        ),
+        (
+            "Noise Spectral Density (N₀)",
+            f"{_fmt(analysis.n0_output_dbw_per_hz)} dBW/Hz",
+            f"Input N₀ = {_fmt(analysis.n0_input_dbw_per_hz)} dBW/Hz",
+            "#D97706",
+        ),
+        (
+            "Total Noise Power (N)",
+            f"{_fmt(analysis.noise_out_dbw)} dBW",
+            f"In = {_fmt(analysis.noise_in_dbw)} dBW | Out = {_fmt(analysis.noise_out_dbm)} dBm",
+            "#D97706",
+        ),
+        (
+            "Output SNR & Degradation",
+            f"{_fmt(analysis.snr_out_db)} dB",
+            f"SNRin = {_fmt(analysis.snr_in_db)} dB | ΔSNR = {_fmt(analysis.delta_snr_chain_db, signed=True)} dB",
+            "#059669" if analysis.snr_out_db >= 10.0 else "#D97706",
+        ),
+        (
+            "Net Chain Gain (G/L)",
+            f"{_fmt(analysis.total_gain_db, signed=True)} dB",
+            f"Sout = {_fmt(analysis.signal_out_dbw)} dBW | C/N₀ = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz",
+            "#2563EB",
+        ),
+    ]
+
+
+def _build_lna_table_html(analysis: ChainAnalysisResult) -> str:
+    comp = analysis.lna_comparison
+    if comp is None:
+        return ""
+    rows = [
+        ("Composite Noise Temp (Tcomp)", _fmt(comp.with_lna_t_comp_k), _fmt(comp.without_lna_t_comp_k), _fmt(comp.with_lna_t_comp_k - comp.without_lna_t_comp_k, signed=True), "K"),
+        ("System Noise Temp (Tsys)", _fmt(comp.with_lna_t_sys_k), _fmt(comp.without_lna_t_sys_k), _fmt(comp.delta_tsys_k, signed=True), "K"),
+        ("Composite Noise Figure (NFcomp)", _fmt(comp.with_lna_nf_comp_db), _fmt(comp.without_lna_nf_comp_db), _fmt(comp.delta_nf_db, signed=True), "dB"),
+        ("Output SNR (SNRout)", _fmt(comp.with_lna_snr_out_db), _fmt(comp.without_lna_snr_out_db), _fmt(comp.delta_snr_lna_db, signed=True), "dB"),
+        ("Figure of Merit (G/T)", _fmt(comp.with_lna_g_over_t_db_k), _fmt(comp.without_lna_g_over_t_db_k), _fmt(comp.delta_g_over_t_db, signed=True), "dB/K"),
+    ]
+    row_html = "\n".join(
+        f"<tr><td>{_esc(metric)}</td><td class='num'>{_esc(w)}</td><td class='num'>{_esc(wo)}</td>"
+        f"<td class='num'><strong>{_esc(delta)}</strong></td><td>{_esc(unit)}</td></tr>"
+        for metric, w, wo, delta, unit in rows
+    )
+    return f"""
+    <h2>With-LNA vs. Without-LNA Impact</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th class="num">With LNA</th>
+          <th class="num">Without LNA</th>
+          <th class="num">Delta (With - Without)</th>
+          <th>Unit</th>
+        </tr>
+      </thead>
+      <tbody>
+        {row_html}
+      </tbody>
+    </table>
+    """
+
+
+def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = False) -> str:
+    headers = [
+        "#",
+        "Stage",
+        "Type",
+        "Gain (dB)",
+        "Te (K)",
+        "NF (dB)",
+        "G_prev (dB)",
+        "ΔT_in (K)",
+        "Noise %",
+        "Cum. Tcomp (K)",
+        "Cum. NF (dB)",
+        "P_sig (dBW)",
+        "P_noise (dBW)",
+        "SNR (dB)",
+        "Freq Out",
+    ]
+    th_cells = "".join(
+        f"<th{' class=\"num\"' if (i == 0 or i >= 3) else ''}>{_esc(h)}</th>"
+        for i, h in enumerate(headers)
+    )
+
+    body_rows: list[str] = []
+    for st in analysis.stages:
+        is_dom = st.noise_contribution_pct > 50.0
+        noise_txt = f"★ {st.noise_contribution_pct:.1f}%" if is_dom else f"{st.noise_contribution_pct:.1f}%"
+        freq_txt = format_frequency(st.output_freq_hz)
+        vals = [
+            str(st.stage_index),
+            st.block_name,
+            _stage_type_label(st.block_type.value),
+            _fmt(st.stage_gain_db, signed=True),
+            _fmt(st.stage_noise_temp_k),
+            _fmt(st.stage_noise_figure_db),
+            _fmt(st.cumulative_gain_before_db, signed=True),
+            _fmt(st.input_referred_temp_contribution_k),
+            noise_txt,
+            _fmt(st.cumulative_t_comp_k),
+            _fmt(st.cumulative_nf_comp_db),
+            _fmt(st.signal_power_dbw),
+            _fmt(st.noise_power_dbw),
+            _fmt(st.snr_db),
+            freq_txt,
+        ]
+        td_cells = "".join(
+            f"<td{' class=\"num\"' if (i == 0 or i >= 3) else ''}>{_esc(v)}</td>"
+            for i, v in enumerate(vals)
+        )
+        row_cls = " class='dominant-row'" if is_dom else ""
+        body_rows.append(f"<tr{row_cls}>{td_cells}</tr>")
+
+    table_cls = "data-table stage-table-pdf" if compact_pdf else "data-table stage-table"
+    table_html = f"""
+    <table class="{table_cls}">
+      <thead><tr>{th_cells}</tr></thead>
+      <tbody>
+        {"".join(body_rows)}
+      </tbody>
+    </table>
+    <p class="caption">★ Highlights the dominant input-referred noise contributor (&gt; 50% of Tcomp).</p>
+    """
+    if compact_pdf:
+        return f"<h2>Stage-by-Stage Friis Breakdown</h2>\n{table_html}"
+    return f"<h2>Stage-by-Stage Friis Breakdown</h2>\n<div class='table-wrap'>{table_html}</div>"
+
+
+def _build_diagnostics_html(report: Optional[ValidationReport]) -> str:
+    if report is None:
+        return ""
+    if not report.issues:
+        return """
+        <h2>Topology &amp; Sanity Diagnostics</h2>
+        <div class="status-ok">
+          <strong>All checks passed (0 issues):</strong> Topology, connectivity, parameters, LNA placement, and frequency conversion checks are clean.
+        </div>
+        """
+
+    badge_colors = {
+        Severity.ERROR: ("#FEE2E2", "#991B1B"),
+        Severity.WARNING: ("#FEF3C7", "#92400E"),
+        Severity.INFO: ("#E0F2FE", "#075985"),
+    }
+    rows: list[str] = []
+    for issue in report.issues:
+        bg, fg = badge_colors.get(issue.severity, ("#F1F5F9", "#334155"))
+        rows.append(
+            f"<tr>"
+            f"<td><span style='background:{bg};color:{fg};padding:2px 6px;border-radius:4px;font-weight:bold;font-size:10px;'>{_esc(issue.severity.value.upper())}</span></td>"
+            f"<td><code>{_esc(issue.code)}</code></td>"
+            f"<td><strong>{_esc(issue.title)}</strong></td>"
+            f"<td>{_esc(issue.message)}</td>"
+            f"</tr>"
+        )
+    return f"""
+    <h2>Topology &amp; Sanity Diagnostics</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Severity</th>
+          <th>Code</th>
+          <th>Diagnostic</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {"".join(rows)}
+      </tbody>
+    </table>
+    """
+
+
+def _build_equations_appendix_html() -> str:
+    items = [
+        ("Boltzmann & Reference Constants", "k_B = 1.380649 × 10⁻²³ J/K (−228.60 dBW/Hz/K),  T₀ = 290.0 K"),
+        ("Noise Figure ↔ Equivalent Temp", "F = 1 + T_e / T₀,   NF [dB] = 10·log₁₀(F),   T_e = T₀ · (10^(NF/10) − 1)"),
+        ("Passive Lossy Line (Attenuator)", "L = 10^(L_dB/10),   G = 1 / L,   T_e = (L − 1) · T_phys"),
+        ("Friis Composite Noise Temp", "T_comp = T_e1 + T_e2/G_1 + T_e3/(G_1·G_2) + …,   F_comp = 1 + T_comp / T₀"),
+        ("System Noise Temp & Figure of Merit", "T_sys = T_A,eff + T_comp,   G/T [dB/K] = G_rx,eff [dBi] − 10·log₁₀(T_sys)"),
+        ("Noise Power & Output SNR", "N₀ = k_B · T_sys · G_tot,   N = N₀ · B,   SNR_out = S_out / N_out,   ΔSNR = SNR_out − SNR_in"),
+    ]
+    rows = "".join(
+        f"<tr><td><strong>{_esc(name)}</strong></td><td><code>{_esc(eq)}</code></td></tr>"
+        for name, eq in items
+    )
+    return f"""
+    <h2>Applied RF Equations &amp; Physical Constants</h2>
+    <table class="data-table">
+      <thead><tr><th>Quantity</th><th>Formula / Value</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+    """
+
+
+def build_lab_report_html(
+    topology: ReceiverTopology,
+    analysis: ChainAnalysisResult,
+    report: Optional[ValidationReport] = None,
+    *,
+    schematic_png_bytes: Optional[bytes] = None,
+    chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
+    app_name: str = "KelvinRF",
+    app_version: str = "1.0.0",
+    generated_at: Optional[str] = None,
+    qt_pdf_mode: bool = False,
+) -> str:
+    """Generate a self-contained publication-grade HTML receiver lab report.
+
+    When ``qt_pdf_mode=True``, emits CSS2/HTML4-friendly tables and explicit
+    image widths tuned for ``QTextDocument.print_(QPdfWriter)``.
+    """
+    timestamp = generated_at or datetime.now().strftime("%Y-%m-%d %H:%M")
+    title_str = f"{app_name} v{app_version} — Receiver Lab Report: {analysis.topology_name}"
+    rf_txt = format_frequency(analysis.rf_freq_hz)
+    out_txt = format_frequency(analysis.final_freq_hz)
+    bw_txt = format_frequency(analysis.bandwidth_hz)
+    chain_caption = " → ".join(st.block_name for st in analysis.stages)
+
+    desc_html = (
+        f"<p class='subtitle'>{_esc(topology.description)}</p>"
+        if topology.description.strip()
+        else ""
+    )
+
+    kpis = _build_kpi_rows(analysis)
+
+    # Schematic block
+    schematic_html = ""
+    if schematic_png_bytes:
+        img_tag = (
+            f"<img src='{_png_data_uri(schematic_png_bytes)}' width='630' />"
+            if qt_pdf_mode
+            else f"<img class='figure-img' src='{_png_data_uri(schematic_png_bytes)}' alt='Receiver Schematic' />"
+        )
+        schematic_html = f"""
+        <h2>Receiver Chain Schematic</h2>
+        <div class="figure-box">
+          {img_tag}
+          <p class="caption">Active Signal Path: {_esc(chain_caption)}</p>
+        </div>
+        """
+
+    # Charts block
+    charts_html = ""
+    if chart_images:
+        blocks: list[str] = []
+        for chart_title, png_bytes in chart_images:
+            c_img = (
+                f"<img src='{_png_data_uri(png_bytes)}' width='620' />"
+                if qt_pdf_mode
+                else f"<img class='figure-img' src='{_png_data_uri(png_bytes)}' alt='{_esc(chart_title)}' />"
+            )
+            blocks.append(
+                f"<div class='figure-box'><h3>{_esc(chart_title)}</h3>{c_img}</div>"
+            )
+        charts_html = f"<h2>Analytics Charts</h2>\n{''.join(blocks)}"
+
+    lna_html = _build_lna_table_html(analysis)
+    stage_html = _build_stage_table_html(analysis, compact_pdf=qt_pdf_mode)
+    diag_html = _build_diagnostics_html(report)
+    eq_html = _build_equations_appendix_html()
+
+    if qt_pdf_mode:
+        # HTML4 / CSS2 table layout tailored for QTextDocument + QPdfWriter A4 pages
+        kpi_rows_html: list[str] = []
+        for r in range(0, len(kpis), 4):
+            cells = []
+            for name, val, sub, accent in kpis[r : r + 4]:
+                cells.append(
+                    f"<td width='25%' style='border:1px solid #CBD5E1;border-top:3px solid {accent};"
+                    f"background:#F8FAFC;padding:7px;vertical-align:top;'>"
+                    f"<div style='font-size:8px;font-weight:bold;color:#475569;text-transform:uppercase;'>{_esc(name)}</div>"
+                    f"<div style='font-size:13px;font-weight:bold;color:#0F172A;margin:3px 0;'>{_esc(val)}</div>"
+                    f"<div style='font-size:8px;color:#64748B;'>{_esc(sub)}</div>"
+                    f"</td>"
+                )
+            kpi_rows_html.append(f"<tr>{''.join(cells)}</tr>")
+
+        return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>{_esc(title_str)}</title>
+<style>
+  body {{ font-family: Helvetica, Arial, sans-serif; color: #0F172A; font-size: 9.5pt; margin: 0; }}
+  h1 {{ font-size: 16pt; color: #0F172A; margin: 0 0 4px 0; }}
+  h2 {{ font-size: 12pt; color: #0369A1; border-bottom: 1.5px solid #CBD5E1; padding-bottom: 3px; margin-top: 14px; margin-bottom: 8px; }}
+  h3 {{ font-size: 10pt; color: #1E293B; margin: 4px 0 6px 0; }}
+  .banner {{ background: #F1F5F9; border: 1px solid #CBD5E1; border-left: 4px solid #0284C7; padding: 10px 12px; margin-bottom: 10px; }}
+  .subtitle {{ color: #475569; margin: 4px 0 0 0; font-size: 9pt; }}
+  .meta-table {{ width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 8.5pt; color: #334155; }}
+  .meta-table td {{ padding: 2px 6px 2px 0; }}
+  .kpi-table {{ width: 100%; border-collapse: separate; border-spacing: 5px; margin-bottom: 6px; }}
+  .data-table {{ width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 8pt; }}
+  .data-table th {{ background: #E2E8F0; color: #0F172A; border: 1px solid #CBD5E1; padding: 4px 5px; text-align: left; font-weight: bold; }}
+  .data-table td {{ border: 1px solid #CBD5E1; padding: 4px 5px; }}
+  .stage-table-pdf {{ font-size: 6.5pt; }}
+  .stage-table-pdf th, .stage-table-pdf td {{ padding: 3px 3px; }}
+  .num {{ text-align: right; font-family: monospace; }}
+  .dominant-row {{ background: #FEF3C7; }}
+  .figure-box {{ border: 1px solid #CBD5E1; background: #F8FAFC; padding: 8px; margin-bottom: 8px; text-align: center; }}
+  .caption {{ font-size: 8pt; color: #475569; margin: 4px 0 0 0; }}
+  .status-ok {{ background: #ECFDF5; border: 1px solid #10B981; color: #065F46; padding: 7px 10px; font-size: 9pt; }}
+  code {{ font-family: monospace; font-size: 8pt; }}
+</style>
+</head>
+<body>
+  <div class="banner">
+    <div style="font-size:8.5pt;font-weight:bold;color:#0284C7;">{_esc(app_name)} v{_esc(app_version)} · RF Receiver Noise &amp; Link Margin Lab Report</div>
+    <h1>{_esc(analysis.topology_name)}</h1>
+    {desc_html}
+    <table class="meta-table">
+      <tr>
+        <td><strong>Architecture:</strong> {_esc(analysis.architecture_type)}</td>
+        <td><strong>Frequency Path:</strong> {_esc(rf_txt)} → {_esc(out_txt)}</td>
+        <td><strong>Bandwidth B:</strong> {_esc(bw_txt)}</td>
+      </tr>
+      <tr>
+        <td><strong>Active Stages:</strong> {len(analysis.stages)}</td>
+        <td><strong>Mixers:</strong> {analysis.mixer_count}</td>
+        <td><strong>Generated:</strong> {_esc(timestamp)}</td>
+      </tr>
+    </table>
+  </div>
+
+  {schematic_html}
+
+  <h2>System Performance Summary</h2>
+  <table class="kpi-table">
+    {"".join(kpi_rows_html)}
+  </table>
+
+  {lna_html}
+  {stage_html}
+  {diag_html}
+  {charts_html}
+  {eq_html}
+</body>
+</html>
+"""
+
+    # Standalone responsive HTML5/CSS3 report for browsers & printing
+    kpi_cards_html = "\n".join(
+        f"<div class='kpi-card' style='border-top-color:{accent};'>"
+        f"<div class='kpi-label'>{_esc(name)}</div>"
+        f"<div class='kpi-value'>{_esc(val)}</div>"
+        f"<div class='kpi-sub'>{_esc(sub)}</div>"
+        f"</div>"
+        for name, val, sub, accent in kpis
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{_esc(title_str)}</title>
+<style>
+  :root {{
+    --bg: #ffffff;
+    --surface: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #f1f5f9;
+    color: var(--text);
+    margin: 0;
+    padding: 24px 16px;
+    line-height: 1.45;
+  }}
+  .page {{
+    max-width: 1120px;
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 28px 32px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  }}
+  .banner {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 5px solid var(--accent);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-bottom: 20px;
+  }}
+  .brand-tag {{
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }}
+  h1 {{ margin: 0 0 6px 0; font-size: 22px; }}
+  .subtitle {{ margin: 0 0 10px 0; color: var(--muted); font-size: 13px; }}
+  .meta-grid {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    font-size: 13px;
+    color: #334155;
+    margin-top: 8px;
+  }}
+  h2 {{
+    font-size: 15px;
+    color: #0369a1;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 5px;
+    margin: 24px 0 12px 0;
+  }}
+  h3 {{ font-size: 13.5px; color: #1e293b; margin: 0 0 10px 0; text-align: left; }}
+  .kpi-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }}
+  @media (max-width: 860px) {{
+    .kpi-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  }}
+  .kpi-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: 7px;
+    padding: 10px 12px;
+  }}
+  .kpi-label {{ font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; }}
+  .kpi-value {{ font-size: 17px; font-weight: 700; margin: 4px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
+  .kpi-sub {{ font-size: 11px; color: #64748b; }}
+  .table-wrap {{ overflow-x: auto; }}
+  .data-table {{ width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }}
+  .stage-table {{ font-size: 11px; }}
+  .data-table th {{
+    background: #e2e8f0;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    text-align: left;
+    font-weight: 700;
+    white-space: nowrap;
+  }}
+  .data-table td {{ border: 1px solid var(--border); padding: 6px 8px; }}
+  .data-table th.num, .data-table td.num {{
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: nowrap;
+  }}
+  .dominant-row {{ background: #fef3c7; font-weight: 600; }}
+  .figure-box {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 14px;
+    text-align: center;
+  }}
+  .figure-img {{ max-width: 100%; height: auto; border-radius: 6px; }}
+  .caption {{ font-size: 11.5px; color: var(--muted); margin: 6px 0 0 0; }}
+  .status-ok {{
+    background: #ecfdf5;
+    border: 1px solid #10b981;
+    color: #065f46;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 13px;
+  }}
+  code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }}
+  @media print {{
+    body {{ background: #ffffff; padding: 0; }}
+    .page {{ border: none; box-shadow: none; padding: 0; max-width: 100%; }}
+    .figure-box, .kpi-card {{ break-inside: avoid; }}
+  }}
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="banner">
+      <div class="brand-tag">{_esc(app_name)} v{_esc(app_version)} · RF Receiver Noise &amp; Link Margin Lab Report</div>
+      <h1>{_esc(analysis.topology_name)}</h1>
+      {desc_html}
+      <div class="meta-grid">
+        <span><strong>Architecture:</strong> {_esc(analysis.architecture_type)}</span>
+        <span><strong>Frequency Path:</strong> {_esc(rf_txt)} → {_esc(out_txt)}</span>
+        <span><strong>Bandwidth B:</strong> {_esc(bw_txt)}</span>
+        <span><strong>Active Stages:</strong> {len(analysis.stages)}</span>
+        <span><strong>Mixers:</strong> {analysis.mixer_count}</span>
+        <span><strong>Generated:</strong> {_esc(timestamp)}</span>
+      </div>
+    </div>
+
+    {schematic_html}
+
+    <h2>System Performance Summary</h2>
+    <div class="kpi-grid">
+      {kpi_cards_html}
+    </div>
+
+    {lna_html}
+    {stage_html}
+    {diag_html}
+    {charts_html}
+    {eq_html}
+  </div>
+</body>
+</html>
+"""
+
+
+def export_lab_report_html(
+    path: str | Path,
+    topology: ReceiverTopology,
+    analysis: ChainAnalysisResult,
+    report: Optional[ValidationReport] = None,
+    *,
+    schematic_png_bytes: Optional[bytes] = None,
+    chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
+    app_name: str = "KelvinRF",
+    app_version: str = "1.0.0",
+    generated_at: Optional[str] = None,
+) -> Path:
+    """Render and save a standalone HTML lab report to disk."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    html_text = build_lab_report_html(
+        topology,
+        analysis,
+        report,
+        schematic_png_bytes=schematic_png_bytes,
+        chart_images=chart_images,
+        app_name=app_name,
+        app_version=app_version,
+        generated_at=generated_at,
+        qt_pdf_mode=False,
+    )
+    target.write_text(html_text, encoding="utf-8")
+    return target
