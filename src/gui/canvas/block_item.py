@@ -29,10 +29,13 @@ from PySide6.QtWidgets import (
 from src.engine.constants import format_frequency
 from src.engine.models import (
     ActiveStageBlock,
+    BandPassFilterBlock,
     BlockType,
     CableBlock,
     ConnectionKind,
+    DiplexerOMTBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     ReceiverBlock,
@@ -251,10 +254,26 @@ class BlockGraphicsItem(QGraphicsObject):
         b = self.block
         if isinstance(b, RxAntennaBlock):
             return f"TA: {b.noise_temp_k:g} K · {format_frequency(b.rf_freq_hz)}"
+        if isinstance(b, BandPassFilterBlock):
+            return f"fc: {format_frequency(b.center_freq_hz)} · BW: {format_frequency(b.bandwidth_hz)}"
+        if isinstance(b, DiplexerOMTBlock):
+            if b.polarization_mismatch_deg > 0.0:
+                return f"IL: {b.loss_db:g} dB · Δτ: {b.polarization_mismatch_deg:g}°"
+            return f"IL: {b.loss_db:g} dB · {b.physical_temp_k:g} K"
         if isinstance(b, CableBlock):
             return f"Loss: {b.loss_db:g} dB · {b.physical_temp_k:g} K"
         if isinstance(b, LocalOscillatorBlock):
             return f"f_LO: {format_frequency(b.lo_freq_hz)}"
+        if isinstance(b, LNBBlock):
+            try:
+                nf_val = b.get_noise_figure_db()
+                te_val = b.get_noise_temp_k()
+                lo_txt = format_frequency(b.lo_freq_hz)
+                if b.noise_input_mode.value == "temp_k":
+                    return f"G: {b.gain_db:+g} dB · Te: {te_val:.1f} K · LO {lo_txt}"
+                return f"G: {b.gain_db:+g} dB · NF: {nf_val:.2f} dB · LO {lo_txt}"
+            except ValueError:
+                return f"G: {b.gain_db:+g} dB · Invalid noise"
         if isinstance(b, ActiveStageBlock):
             try:
                 nf_val = b.get_noise_figure_db()
@@ -507,6 +526,51 @@ class BlockGraphicsItem(QGraphicsObject):
             painter.drawLine(QPointF(cx - 9.0, cy), QPointF(cx - 5.0, cy))
             painter.drawRect(QRectF(cx - 5.0, cy - 3.5, 10.0, 7.0))
             painter.drawLine(QPointF(cx + 5.0, cy), QPointF(cx + 9.0, cy))
+        elif btype == BlockType.BANDPASS_FILTER:
+            # Three stacked sine waves with top/bottom rejection slashes (Fig. 8.18 style)
+            for row_idx, dy in enumerate((-4.5, 0.0, 4.5)):
+                wave = QPainterPath()
+                for i in range(13):
+                    t = i / 12.0
+                    px = cx - 7.0 + t * 14.0
+                    py = (cy + dy) - math.sin(t * 2.0 * math.pi) * 1.6
+                    if i == 0:
+                        wave.moveTo(px, py)
+                    else:
+                        wave.lineTo(px, py)
+                painter.drawPath(wave)
+                if row_idx in (0, 2):
+                    painter.drawLine(
+                        QPointF(cx - 2.5, cy + dy + 2.2),
+                        QPointF(cx + 2.5, cy + dy - 2.2),
+                    )
+        elif btype == BlockType.DIPLEXER_OMT:
+            # Orthomode waveguide Y-junction: feed splitting to Tx (dashed) and Rx (solid)
+            painter.drawLine(QPointF(cx - 8.5, cy), QPointF(cx - 1.5, cy))
+            painter.drawLine(QPointF(cx - 1.5, cy), QPointF(cx + 7.5, cy + 5.0))
+            painter.drawLine(QPointF(cx + 4.5, cy + 5.0), QPointF(cx + 7.5, cy + 5.0))
+            painter.drawLine(QPointF(cx + 6.5, cy + 2.3), QPointF(cx + 7.5, cy + 5.0))
+            dash_pen = QPen(color, 1.4, Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(dash_pen)
+            painter.drawLine(QPointF(cx - 1.5, cy), QPointF(cx + 7.5, cy - 5.0))
+            painter.setPen(pen)
+        elif btype == BlockType.LNB:
+            # Integrated LNA triangle + downconverter circle/cross
+            tri = QPolygonF(
+                [
+                    QPointF(cx - 9.0, cy - 6.0),
+                    QPointF(cx - 0.5, cy),
+                    QPointF(cx - 9.0, cy + 6.0),
+                ]
+            )
+            painter.drawPolygon(tri)
+            painter.drawLine(QPointF(cx - 0.5, cy), QPointF(cx + 1.0, cy))
+            r = 4.2
+            mcx = cx + 5.2
+            painter.drawEllipse(QPointF(mcx, cy), r, r)
+            d = r * 0.62
+            painter.drawLine(QPointF(mcx - d, cy - d), QPointF(mcx + d, cy + d))
+            painter.drawLine(QPointF(mcx - d, cy + d), QPointF(mcx + d, cy - d))
         elif btype in (BlockType.LNA, BlockType.IF_AMPLIFIER):
             # Amplifier triangle + compact tag
             tri = QPolygonF(

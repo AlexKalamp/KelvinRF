@@ -142,7 +142,7 @@ class TestTheoryAndInverseSolvers:
 class TestPresetsAndSerialization:
     def test_all_presets_load_analyze_and_validate(self) -> None:
         presets = list_presets()
-        assert len(presets) == 11
+        assert len(presets) == 13
 
         for info in presets:
             topo = get_preset(info.id)

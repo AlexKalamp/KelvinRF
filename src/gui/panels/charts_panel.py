@@ -31,6 +31,7 @@ from src.engine.calculator import ChainAnalysisResult, analyze_topology
 from src.engine.models import (
     ConnectionKind,
     LNABlock,
+    LNBBlock,
     NoiseInputMode,
     ReceiverTopology,
     RxAntennaBlock,
@@ -173,7 +174,7 @@ class ChartsPanel(QWidget):
         if self._topology is None:
             return False
         chain = self._topology.ordered_signal_chain(include_disabled=False)
-        return any(isinstance(b, LNABlock) for b in chain)
+        return any(isinstance(b, (LNABlock, LNBBlock)) for b in chain)
 
     def _sync_hypothetical_lna_visibility(self) -> None:
         is_sweep = self.chart_combo.currentIndex() == 2
@@ -462,10 +463,15 @@ class ChartsPanel(QWidget):
             return None
 
         ant = chain[0]
-        active_lna: Optional[LNABlock] = next(
+        active_lna: Optional[LNABlock | LNBBlock] = next(
             (blk for blk in chain if isinstance(blk, LNABlock)), None
         )
+        if active_lna is None:
+            active_lna = next(
+                (blk for blk in chain if isinstance(blk, LNBBlock)), None
+            )
         has_existing_lna = active_lna is not None
+        is_lnb = isinstance(active_lna, LNBBlock)
 
         if active_lna is not None:
             orig_gain_db = active_lna.gain_db
@@ -522,7 +528,10 @@ class ChartsPanel(QWidget):
             baseline_tsys = analysis.t_sys_k
             baseline_snr_out = analysis.snr_out_db
 
-        gains_db = np.linspace(0.0, 40.0, 25)
+        max_gain_db = 40.0
+        if orig_gain_db is not None and math.isfinite(orig_gain_db) and orig_gain_db > 35.0:
+            max_gain_db = min(100.0, math.ceil((orig_gain_db + 10.0) / 5.0) * 5.0)
+        gains_db = np.linspace(0.0, max_gain_db, 25)
         tsys_list: list[float] = []
         dsnr_list: list[float] = []
         valid_gains: list[float] = []
@@ -567,6 +576,7 @@ class ChartsPanel(QWidget):
                 else math.nan
             ),
             "label": lna_label,
+            "is_lnb": is_lnb,
         }
 
     def _plot_lna_sweep(
@@ -592,6 +602,7 @@ class ChartsPanel(QWidget):
         t_sys_min = float(sweep["t_sys_min"])
         max_dsnr = float(sweep["max_dsnr"])
         label = str(sweep["label"])
+        stage_tag = "LNB" if sweep.get("is_lnb") else "LNA"
 
         ax1.plot(gains, tsys, linewidth=2.2, color=COLORS["accent"], label="T_sys (K)")
         ax1.axhline(
@@ -599,7 +610,7 @@ class ChartsPanel(QWidget):
             linestyle="--",
             linewidth=1.4,
             color=COLORS["ok"],
-            label=f"Asymptote TA + Te,LNA = {t_sys_min:.1f} K",
+            label=f"Asymptote TA + Te,{stage_tag} = {t_sys_min:.1f} K",
         )
         if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
             og = float(sweep["orig_gain_db"])
@@ -614,7 +625,7 @@ class ChartsPanel(QWidget):
                     edgecolors="#FFFFFF",
                     label=f"Current ({og:.1f} dB, {ot:.1f} K)",
                 )
-        ax1.set_xlabel("LNA Gain G_LNA (dB)")
+        ax1.set_xlabel(f"{stage_tag} Gain G_{stage_tag} (dB)")
         ax1.set_ylabel("System Noise Temp T_sys (K)")
         ax1.set_title(f"T_sys vs. Gain — {label}")
         self._style_legend(ax1, loc="best")
@@ -623,7 +634,7 @@ class ChartsPanel(QWidget):
         if finite_pairs:
             fg = [p[0] for p in finite_pairs]
             fd = [p[1] for p in finite_pairs]
-            ax2.plot(fg, fd, linewidth=2.2, color=COLORS["ok"], label="ΔSNR vs. No-LNA")
+            ax2.plot(fg, fd, linewidth=2.2, color=COLORS["ok"], label=f"ΔSNR vs. No-{stage_tag}")
             if math.isfinite(max_dsnr):
                 ax2.axhline(
                     max_dsnr,
@@ -645,12 +656,12 @@ class ChartsPanel(QWidget):
                         edgecolors="#FFFFFF",
                         label=f"Current ({og:.1f} dB, {od:+.2f} dB)",
                     )
-            ax2.set_xlabel("LNA Gain G_LNA (dB)")
+            ax2.set_xlabel(f"{stage_tag} Gain G_{stage_tag} (dB)")
             ax2.set_ylabel("SNR Improvement ΔSNR (dB)")
-            ax2.set_title("Output SNR Improvement vs. LNA Gain")
+            ax2.set_title(f"Output SNR Improvement vs. {stage_tag} Gain")
             self._style_legend(ax2, loc="best")
         else:
-            ax2.set_title("Output SNR Improvement vs. LNA Gain")
+            ax2.set_title(f"Output SNR Improvement vs. {stage_tag} Gain")
             ax2.text(
                 0.5,
                 0.5,

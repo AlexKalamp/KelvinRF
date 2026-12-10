@@ -28,29 +28,29 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
 ## Key Features
 
 - **Interactive Drag-and-Drop Cascode Canvas (`PySide6`):**
-  - Snap-to-grid schematic editor supporting `Rx Antenna`, `LNA`, `Cable / Lossy Line`, `Mixer`, `Local Oscillator (LO)`, and `IF Amplifier`.
+  - Snap-to-grid schematic editor supporting `Rx Antenna`, `Diplexer / OMT`, `LNA`, `LNB`, `Band-Pass Filter`, `Cable / Lossy Line`, `Mixer`, `Local Oscillator (LO)`, and `IF Amplifier`.
   - Drag-and-drop block placement, wire drawing between Signal and LO ports, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, block duplication (`Ctrl/Cmd+D`), zoom/pan, and auto-layout.
   - Full snapshot **Undo / Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z`) with parameter-edit coalescing and an **unsaved-changes confirmation guard** when closing or switching projects.
 - **Pure-Python Friis & Link Noise Engine (`src/engine/`):**
   - Zero-GUI scientific core reusable directly in headless Python scripts and future laboratory coursework.
-  - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), and stage-by-stage metrics including frequency tracking & image frequency.
-  - Automatic With-LNA vs. Without-LNA comparison ($\Delta\text{SNR}$, $\Delta T_{\text{sys}}$, $\Delta\text{NF}$, $\Delta(G/T)$).
+  - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), effective BPF noise bandwidth ($B_{\text{eff}}$), polarization mismatch loss ($L_{\text{pol}}$), and stage-by-stage metrics including frequency tracking & image frequency.
+  - Automatic With-LNA/LNB vs. Without comparison ($\Delta\text{SNR}$, $\Delta T_{\text{sys}}$, $\Delta\text{NF}$, $\Delta(G/T)$).
 - **Topology & Sanity Diagnostics:**
-  - Real-time detection of misplaced LNAs (after an IF Amplifier, Mixer, or lossy feed line), LNA input saturation/overdrive risk (`Pin,max`), IF amplifiers placed before Mixers, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters—with **Locate on Canvas** navigation.
+  - Real-time detection of misplaced LNAs/LNBs (after an IF Amplifier, Mixer, or lossy feed line), LNA/LNB input saturation/overdrive risk (`Pin,max`), IF amplifiers placed before Mixers/LNBs, BPF passband mismatches, pre-Mixer image-frequency pass-through, narrow fractional RF bandwidths ($B/f_c < 1\%$), Diplexer/OMT high insertion loss / polarization mismatch / low isolation, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters—with **Locate on Canvas** navigation.
 - **Parameter Inspector, Formula Tooltips & Live KPI Dashboard:**
-  - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, 4×2 KPI cards, LNA comparison card, and 15-column interactive stage breakdown table.
+  - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, BPF passband & $B_{\text{eff}}$ controls, Diplexer/OMT polarization mismatch & AR $\to$ XPD helper, integrated LNB quick LO presets (`9.75`/`10.6`/`5.15 GHz`), 4×2 KPI cards, LNA/LNB comparison card, and 15-column interactive stage breakdown table.
   - Hover tooltips on every KPI card and stage-table header displaying exact RF equations and units, paired with a built-in **RF Formula Reference (`F2`)** dialog.
 - **Embedded Matplotlib Analytics (`Charts` tab):**
   - Per-stage Friis noise contribution & cumulative $T_{\text{comp}}/T_{\text{sys}}$ cascade.
   - SNR & Signal/Noise power progression.
-  - Non-mutating LNA Gain Sweep ($0\text{–}40\text{ dB}$) with hypothetical-LNA mode when no LNA is in the chain.
+  - Non-mutating LNA/LNB Gain Sweep (auto-scaled range) with hypothetical-LNA mode when no LNA/LNB is in the chain.
   - With-LNA vs. Without-LNA comparative bar charts.
 - **Interactive Theory Scenarios & Inverse Solvers (`Theory Scenarios` tab):**
   1. Cascaded Amplifier Stages ($T_{\text{comp}}$ and inverse Stage-1 gain $G_1$ sizing).
   2. Preamplifier (LNA) vs. Lossy Transmission Line 3-way comparison.
   3. $\text{SNR}_{\text{out}}$ & Inverse LNA Gain Sizing (with physical feasibility ceiling check) and one-click canvas loading.
-- **11 Built-in Presets & Publication-Grade Exports:**
-  - Single & Dual Downconversion presets (with/without LNA), Textbook Problem 8.1, Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
+- **13 Built-in Presets & Publication-Grade Exports:**
+  - Single & Dual Downconversion presets (with/without LNA), Ku-Band VSAT/DTH (OMT + LNB + IFL), Textbook Problem 8.1, Textbook Fig. 8.18 Superhet (RF & IF BPFs), Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
   - Schema-versioned **JSON** project Save/Open, structured **CSV** breakdown export, **high-DPI PNG** chart export, **PNG & Vector SVG** schematic export, and self-contained **HTML / multi-page A4 PDF Lab Report** export (embedding schematic, KPIs, stage table, diagnostics, charts, and equations).
 
 ---
@@ -79,7 +79,7 @@ KelvinRF/
 │   │   ├── calculator.py         # Friis cascade, SNR, G/T, LNA comparison, freq tracking
 │   │   ├── validator.py          # Structural, parametric, RF placement & overdrive checks
 │   │   ├── scenarios.py          # Course theory & inverse-problem solvers
-│   │   ├── presets.py            # 11 built-in receiver architectures & textbook examples
+│   │   ├── presets.py            # 13 built-in receiver architectures & textbook examples
 │   │   ├── serialization.py      # Schema-versioned JSON project I/O & CSV export
 │   │   └── report.py             # Pure-Python academic HTML lab report generator
 │   └── gui/                      # PySide6 + Matplotlib desktop interface
@@ -232,7 +232,7 @@ export_lab_report_html(Path("lab_report.html"), topo, result, report)
 
 - Boltzmann's constant: $k_B = 1.380649 \times 10^{-23}\text{ J/K}$ ($-228.60\text{ dBW/Hz/K}$), IEEE standard reference temperature $T_0 = 290.0\text{ K}$.
 - Active stage noise figure & equivalent noise temperature: $F = 1 + T_e / T_0$, $\text{NF} = 10\log_{10}(F)$.
-- Passive lossy line / attenuator at physical temperature $T_{\text{phys}}$: $L = 10^{L_{\text{dB}}/10}$, $T_e = (L - 1)\,T_{\text{phys}}$, $F = 1 + (L - 1)\,(T_{\text{phys}} / T_0)$.
+- Passive lossy line / BPF / Diplexer-OMT at physical temperature $T_{\text{phys}}$: $L = 10^{L_{\text{dB}}/10}$, $T_e = (L - 1)\,T_{\text{phys}}$, $F = 1 + (L - 1)\,(T_{\text{phys}} / T_0)$; polarization mismatch $L_{\text{pol}} = -20\log_{10}(\cos\psi_p)$.
 - Friis cascaded noise: $T_{\text{comp}} = \sum_{k=1}^{N} T_{e,k} / \prod_{i=1}^{k-1} G_i$, $T_{\text{sys}} = T_{A,\text{eff}} + T_{\text{comp}}$, $G/T = G_{\text{rx,eff}} - 10\log_{10}(T_{\text{sys}})$.
 
 ---

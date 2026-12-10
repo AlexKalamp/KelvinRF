@@ -37,10 +37,10 @@ class TestMainWindowAndPresets:
         assert len(win.scene.wire_items) == 5
         win.close()
 
-    def test_loading_all_11_presets(self, qapp: QApplication) -> None:
+    def test_loading_all_presets(self, qapp: QApplication) -> None:
         win = MainWindow()
         presets = list_presets()
-        assert len(presets) == 11
+        assert len(presets) == 13
 
         for info in presets:
             win.load_preset(info.id)

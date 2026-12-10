@@ -200,6 +200,27 @@ def antenna_temp_with_internal_loss(
     return (t_a_k / l_ant) + t_phys_k * (1.0 - 1.0 / l_ant)
 
 
+def polarization_mismatch_loss_db(angle_deg: float) -> float:
+    """Compute polarization mismatch loss L_pol = -20 * log10(cos(angle)) in dB (>= 0)."""
+    _require_non_negative("angle_deg", angle_deg)
+    if angle_deg >= 90.0:
+        raise ValueError(
+            f"Polarization mismatch angle_deg must be < 90 deg, got {angle_deg}."
+        )
+    if angle_deg == 0.0:
+        return 0.0
+    return -20.0 * math.log10(math.cos(math.radians(angle_deg)))
+
+
+def xpd_from_axial_ratio_db(axial_ratio_db: float) -> float:
+    """Compute Cross-Polarization Discrimination (XPD) in dB from Axial Ratio (dB)."""
+    _require_non_negative("axial_ratio_db", axial_ratio_db)
+    if axial_ratio_db == 0.0:
+        return math.inf
+    ar_lin = 10.0 ** (float(axial_ratio_db) / 20.0)
+    return 20.0 * math.log10((ar_lin + 1.0) / (ar_lin - 1.0))
+
+
 def format_frequency(freq_hz: float) -> str:
     """Format a frequency in Hz into a clean human-readable string (Hz/kHz/MHz/GHz)."""
     _require_finite("freq_hz", freq_hz)

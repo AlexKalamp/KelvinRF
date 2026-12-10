@@ -9,6 +9,7 @@
 - [x] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
 - [x] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
 - [x] **Stage 7:** University release polish — Undo/Redo, duplicate block, unsaved-changes guard, PNG/SVG schematic export, HTML/PDF lab reports, formula tooltips & reference dialog, PyInstaller packaging, CI/release workflow, MIT license, and screenshots
+- [x] **Stage 8:** Extended RF Front-End Components — `BandPassFilterBlock` (RF/IF selectivity, $B_{\text{eff}}$, image-rejection checks), `LNBBlock` (integrated LNA + LO + downconverter), `DiplexerOMTBlock` (feed loss, polarization mismatch $L_{\text{pol}}$, AR $\to$ XPD helper), 2 new presets, and full GUI/validation/report integration
 
 ## Stage 1 Deliverables
 
@@ -66,6 +67,15 @@
 - `src/gui/panels/metrics_panel.py`, `src/gui/dialogs.py` & `src/gui/main_window.py` — KPI & 15-column formula tooltips, 3-tab `FormulaReferenceDialog` (`F2`), enhanced `AboutDialog`, unsaved-changes confirmation guard (`*` dirty title), HTML/PDF Lab Report export (`QPdfWriter`), and PNG/SVG Schematic export
 - `requirements-dev.txt`, `packaging/kelvinrf.spec`, `packaging/build.py`, `.github/workflows/ci-release.yml`, `packaging/generate_screenshots.py`, `docs/screenshots/` & `README.md` — PyInstaller cross-platform bundling, GitHub Actions CI & tag release automation, showcase screenshots, and university-release documentation
 - `tests/test_gui_stage7.py` — Comprehensive Stage 7 unit and offscreen PySide6 verification tests
+
+## Stage 8 Deliverables
+
+- `src/engine/constants.py`, `src/engine/models.py` & `src/engine/__init__.py` — Polarization mismatch ($L_{\text{pol}}$) & XPD helpers, shared `PassiveStageBlock` base class, and three new RF block dataclasses (`BandPassFilterBlock`, `DiplexerOMTBlock`, `LNBBlock`)
+- `src/engine/calculator.py` — Effective noise bandwidth $B_{\text{eff}} = \min(B_{\text{ant}}, B_{\text{BPF}})$, polarization mismatch signal/$G/T$ attenuation, integrated LNB frequency conversion, and automatic With-LNA/LNB vs. Without comparison
+- `src/engine/validator.py` — Parametric, placement, Q-factor ($B/f_c < 1\%$ at RF), passband mismatch, pre-Mixer image-rejection (`BPF_PASSES_IMAGE_FREQ`, `MIXER_NO_IMAGE_FILTER`), LNB overdrive/placement, and Diplexer/OMT isolation/polarization diagnostics
+- `src/engine/serialization.py`, `src/engine/report.py` & `src/engine/presets.py` — Backward-compatible JSON serialization, lab report labels/equations, and 2 new presets (`Ku-Band VSAT / DTH (OMT + LNB + IFL)` and `Textbook Fig. 8.18 Superhet (RF & IF BPFs)`)
+- `src/gui/` (`theme.py`, `palette_panel.py`, `block_item.py`, `scene.py`, `inspector_panel.py`, `charts_panel.py`, `metrics_panel.py`, `dialogs.py`) — Palette entries, schematic symbols, inline wire splitting, dedicated BPF/OMT/LNB inspector forms & LO quick presets, LNB gain sweep auto-scaling, and updated `FormulaReferenceDialog`
+- `tests/test_stage8_rf_blocks.py`, `tests/test_gui_canvas.py` & `tests/test_scenarios_and_presets.py` — Stage 8 engine physics, validation, serialization/report, and offscreen PySide6 GUI verification tests (92 passing tests total)
 
 ## Running Tests
 

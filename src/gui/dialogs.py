@@ -151,13 +151,20 @@ class FormulaReferenceDialog(QDialog):
               <div class="note">Reference temperature is standardized at T₀ = 290 K across all active stages.</div>
             </div>
 
-            <h3>Passive Lossy Line / Cable / Attenuator</h3>
+            <h3>Passive Lossy Line / Band-Pass Filter / Diplexer-OMT</h3>
             <div class="eq-card">
               <span class="eq">L = 10^(Loss_dB / 10)  ≥  1,     G = 1 / L  ≤  1</span>
               <span class="eq">T_e,in = (L − 1) · T_phys   [K]</span>
               <span class="eq">T_out = T_phys · (1 − 1 / L)   [K]</span>
               <span class="eq">F = 1 + (L − 1) · (T_phys / T₀)</span>
-              <div class="note">When T_phys = T₀ = 290 K, F = L and NF_dB = Loss_dB.</div>
+              <div class="note">Applies to coaxial/waveguide feeders, BPF insertion loss, and OMT Rx port loss. When T_phys = T₀ = 290 K, F = L and NF_dB = Loss_dB.</div>
+            </div>
+
+            <h3>Polarization Mismatch Loss &amp; Cross-Polarization Discrimination (XPD)</h3>
+            <div class="eq-card">
+              <span class="eq">L_pol [dB] = −20 · log₁₀(cos ψ_p)   (0° ≤ ψ_p &lt; 90°)</span>
+              <span class="eq">XPD [dB] = 20 · log₁₀((AR + 1) / (AR − 1)),   AR = 10^(AR_dB / 20)</span>
+              <div class="note">Polarization mismatch attenuates desired signal power and earth-station G/T without lowering antenna thermal noise temperature.</div>
             </div>
 
             <h3>Effective Antenna Noise Temperature (Rain Fade &amp; Feed Loss)</h3>
@@ -198,6 +205,13 @@ class FormulaReferenceDialog(QDialog):
               <span class="eq">C/N₀ [dB-Hz] = S_out [dBW] − N₀,out [dBW/Hz] = SNR_out [dB] + 10 · log₁₀(B)</span>
             </div>
 
+            <h3>Integrated LNB Front-End &amp; Effective Noise Bandwidth</h3>
+            <div class="eq-card">
+              <span class="eq">T_sys = T_A,eff + T_OMT + T_LNB / G_OMT + T_IFL / (G_OMT · G_LNB) + …</span>
+              <span class="eq">B_eff = min(B_ant, B_BPF)   [Hz]</span>
+              <div class="note">An integrated LNB combines LNA + Mixer + LO at the antenna feed ahead of long IFL coax runs; constraining Band-Pass Filters narrow B_eff.</div>
+            </div>
+
             <h3>With-LNA vs. Without-LNA Impact</h3>
             <div class="eq-card">
               <span class="eq">ΔSNR_LNA [dB] = SNR_out(with LNA) − SNR_out(without LNA) = 10 · log₁₀(T_sys,noLNA / T_sys,LNA)</span>
@@ -236,7 +250,9 @@ class FormulaReferenceDialog(QDialog):
             <ul>
               <li><strong>LNA After IF Amplifier / Mixer (Error):</strong> Upstream loss and high IF/Mixer noise appear unattenuated before LNA gain, severely degrading NF_comp and risking LNA saturation.</li>
               <li><strong>LNA After Lossy Cable (Warning):</strong> Feeder loss L multiplies LNA noise and adds (L − 1)·T_phys directly at input; mount the LNA directly at the antenna when possible.</li>
-              <li><strong>LNA Input Overdrive (Error):</strong> Flags whenever upstream signal power exceeds the LNA's optional <code>Pin,max</code> compression threshold.</li>
+              <li><strong>LNA / LNB Input Overdrive (Error):</strong> Flags whenever upstream signal power exceeds the LNA/LNB's optional <code>Pin,max</code> compression threshold.</li>
+              <li><strong>RF Image-Reject &amp; IF Channel BPFs:</strong> Flags passband mismatches, image frequencies passing through a pre-Mixer BPF, and narrow fractional RF bandwidths (<code>B/fc &lt; 1%</code> at GHz frequencies requiring IF downconversion).</li>
+              <li><strong>Diplexer / OMT Feed Placement:</strong> Expects the feed Diplexer/OMT ahead of active stages; warns on high feed loss (&gt;1.5 dB), large polarization mismatch (&gt;15°), or low Tx/Rx isolation (&lt;40 dB).</li>
               <li><strong>Scope:</strong> Focused strictly on communication receiver chains; transmitter HPA nonlinear models (TWTA/SSPA, Saleh/Rapp, IBO/OBO) are out of scope.</li>
             </ul>
             """

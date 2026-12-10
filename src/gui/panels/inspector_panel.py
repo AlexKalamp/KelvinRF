@@ -36,19 +36,25 @@ from src.engine.constants import (
     format_frequency,
     nf_db_to_factor,
     nf_db_to_temp,
+    polarization_mismatch_loss_db,
     temp_to_factor,
     temp_to_nf_db,
     watts_to_dbw,
+    xpd_from_axial_ratio_db,
 )
 from src.engine.models import (
     ActiveStageBlock,
+    BandPassFilterBlock,
     BlockType,
     CableBlock,
     ConnectionKind,
+    DiplexerOMTBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     MixerSideband,
+    PassiveStageBlock,
     ReceiverBlock,
     ReceiverTopology,
     RxAntennaBlock,
@@ -105,6 +111,9 @@ class InspectorPanel(QFrame):
         self._current_rf_scale: float = 1e9
         self._current_bw_scale: float = 1e6
         self._current_lo_scale: float = 1e9
+        self._current_lnb_lo_scale: float = 1e9
+        self._current_bpf_fc_scale: float = 1e9
+        self._current_bpf_bw_scale: float = 1e6
 
         self._build_ui()
         self._connect_signals()
@@ -264,6 +273,8 @@ class InspectorPanel(QFrame):
         self._type_stack.addWidget(self._build_cable_editor())
         self._type_stack.addWidget(self._build_active_stage_editor())
         self._type_stack.addWidget(self._build_lo_editor())
+        self._type_stack.addWidget(self._build_bpf_editor())
+        self._type_stack.addWidget(self._build_diplexer_editor())
         layout.addWidget(self._type_stack)
 
         layout.addStretch()
@@ -547,6 +558,53 @@ class InspectorPanel(QFrame):
         mixer_form.addRow("Conversion:", self.mixer_conv_lbl)
         layout.addWidget(self.mixer_extra_group)
 
+        # LNB-only sub-group (integrated LO & downconversion)
+        self.lnb_extra_group = QGroupBox("Integrated LNB Local Oscillator & Downconversion")
+        lnb_form = QFormLayout(self.lnb_extra_group)
+        lnb_form.setSpacing(8)
+
+        lnb_lo_row = QHBoxLayout()
+        lnb_lo_row.setSpacing(6)
+        self.lnb_lo_spin = QDoubleSpinBox()
+        self.lnb_lo_spin.setRange(0.0, 1e12)
+        self.lnb_lo_spin.setDecimals(4)
+        self.lnb_lo_spin.setSingleStep(0.05)
+        self.lnb_lo_spin.setMinimumWidth(90)
+        self.lnb_lo_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.lnb_lo_unit = QComboBox()
+        _populate_freq_combo(self.lnb_lo_unit)
+        self.lnb_lo_unit.setFixedWidth(72)
+        lnb_lo_row.addWidget(self.lnb_lo_spin, 1)
+        lnb_lo_row.addWidget(self.lnb_lo_unit)
+
+        lnb_presets_row = QHBoxLayout()
+        lnb_presets_row.setSpacing(4)
+        self.lnb_ku_low_btn = QPushButton("9.75 GHz")
+        self.lnb_ku_low_btn.setToolTip("Ku-Band Universal Low-Band LO (9.75 GHz, Low-Side)")
+        self.lnb_ku_high_btn = QPushButton("10.6 GHz")
+        self.lnb_ku_high_btn.setToolTip("Ku-Band High-Band LO (10.6 GHz, Low-Side)")
+        self.lnb_c_band_btn = QPushButton("5.15 GHz")
+        self.lnb_c_band_btn.setToolTip("C-Band Standard LO (5.15 GHz, High-Side)")
+        lnb_presets_row.addWidget(self.lnb_ku_low_btn)
+        lnb_presets_row.addWidget(self.lnb_ku_high_btn)
+        lnb_presets_row.addWidget(self.lnb_c_band_btn)
+
+        self.lnb_sideband_combo = QComboBox()
+        self.lnb_sideband_combo.addItem("Low-Side (|f_in - f_LO|)", MixerSideband.LOW_SIDE)
+        self.lnb_sideband_combo.addItem("High-Side (f_LO - f_in)", MixerSideband.HIGH_SIDE)
+        self.lnb_sideband_combo.addItem("Sum (f_in + f_LO)", MixerSideband.SUM)
+
+        self.lnb_conv_lbl = QLabel("—")
+        self.lnb_conv_lbl.setObjectName("monoTelemetry")
+        self.lnb_conv_lbl.setWordWrap(True)
+        self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+
+        lnb_form.addRow("Internal LO:", lnb_lo_row)
+        lnb_form.addRow("Quick LO:", lnb_presets_row)
+        lnb_form.addRow("Sideband:", self.lnb_sideband_combo)
+        lnb_form.addRow("Conversion:", self.lnb_conv_lbl)
+        layout.addWidget(self.lnb_extra_group)
+
         return page
 
     def _build_lo_editor(self) -> QWidget:
@@ -581,6 +639,171 @@ class InspectorPanel(QFrame):
         form.addRow("LO Frequency:", freq_row)
         form.addRow("Drives Mixer(s):", self.lo_targets_lbl)
         layout.addWidget(group)
+        return page
+
+    def _build_bpf_editor(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        group = QGroupBox("Band-Pass Filter Parameters")
+        form = QFormLayout(group)
+        form.setSpacing(8)
+
+        self.bpf_loss_spin = QDoubleSpinBox()
+        self.bpf_loss_spin.setRange(-50.0, 200.0)
+        self.bpf_loss_spin.setDecimals(2)
+        self.bpf_loss_spin.setSingleStep(0.1)
+        self.bpf_loss_spin.setSuffix(" dB")
+        self.bpf_loss_spin.setToolTip("Passband insertion loss IL in dB (>= 0 dB)")
+
+        self.bpf_temp_spin = QDoubleSpinBox()
+        self.bpf_temp_spin.setRange(-100.0, 5_000.0)
+        self.bpf_temp_spin.setDecimals(2)
+        self.bpf_temp_spin.setSingleStep(5.0)
+        self.bpf_temp_spin.setSuffix(" K")
+
+        bpf_temp_row = QHBoxLayout()
+        bpf_temp_row.setSpacing(6)
+        self.bpf_290_btn = QPushButton("290 K (Std)")
+        self.bpf_190_btn = QPushButton("190 K (Cold)")
+        bpf_temp_row.addWidget(self.bpf_290_btn)
+        bpf_temp_row.addWidget(self.bpf_190_btn)
+
+        fc_row = QHBoxLayout()
+        fc_row.setSpacing(6)
+        self.bpf_fc_spin = QDoubleSpinBox()
+        self.bpf_fc_spin.setRange(0.0, 1e12)
+        self.bpf_fc_spin.setDecimals(4)
+        self.bpf_fc_spin.setSingleStep(0.1)
+        self.bpf_fc_spin.setMinimumWidth(90)
+        self.bpf_fc_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.bpf_fc_unit = QComboBox()
+        _populate_freq_combo(self.bpf_fc_unit)
+        self.bpf_fc_unit.setFixedWidth(72)
+        fc_row.addWidget(self.bpf_fc_spin, 1)
+        fc_row.addWidget(self.bpf_fc_unit)
+
+        bw_row = QHBoxLayout()
+        bw_row.setSpacing(6)
+        self.bpf_bw_spin = QDoubleSpinBox()
+        self.bpf_bw_spin.setRange(0.0, 1e12)
+        self.bpf_bw_spin.setDecimals(4)
+        self.bpf_bw_spin.setSingleStep(1.0)
+        self.bpf_bw_spin.setMinimumWidth(90)
+        self.bpf_bw_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.bpf_bw_unit = QComboBox()
+        _populate_freq_combo(self.bpf_bw_unit)
+        self.bpf_bw_unit.setCurrentIndex(1)  # MHz default
+        self.bpf_bw_unit.setFixedWidth(72)
+        bw_row.addWidget(self.bpf_bw_spin, 1)
+        bw_row.addWidget(self.bpf_bw_unit)
+
+        self.bpf_rej_spin = QDoubleSpinBox()
+        self.bpf_rej_spin.setRange(-20.0, 150.0)
+        self.bpf_rej_spin.setDecimals(1)
+        self.bpf_rej_spin.setSingleStep(5.0)
+        self.bpf_rej_spin.setSuffix(" dB")
+
+        self.bpf_constrain_bw_check = QCheckBox("Constrain noise bandwidth B_eff")
+        self.bpf_constrain_bw_check.setToolTip(
+            "When checked, effective receiver noise bandwidth B_eff = min(B_ant, B_BPF)."
+        )
+
+        self.bpf_derived_lbl = QLabel("—")
+        self.bpf_derived_lbl.setObjectName("monoTelemetry")
+        self.bpf_derived_lbl.setWordWrap(True)
+        self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+
+        form.addRow("Insertion Loss:", self.bpf_loss_spin)
+        form.addRow("Physical Temp:", self.bpf_temp_spin)
+        form.addRow("Quick Temp:", bpf_temp_row)
+        form.addRow("Center Freq (fc):", fc_row)
+        form.addRow("Bandwidth (B):", bw_row)
+        form.addRow("Image Rej.:", self.bpf_rej_spin)
+        form.addRow("", self.bpf_constrain_bw_check)
+        form.addRow("Filter Summary:", self.bpf_derived_lbl)
+        layout.addWidget(group)
+        return page
+
+    def _build_diplexer_editor(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        group = QGroupBox("Diplexer / OMT Feed Parameters")
+        form = QFormLayout(group)
+        form.setSpacing(8)
+
+        self.dip_loss_spin = QDoubleSpinBox()
+        self.dip_loss_spin.setRange(-50.0, 50.0)
+        self.dip_loss_spin.setDecimals(2)
+        self.dip_loss_spin.setSingleStep(0.05)
+        self.dip_loss_spin.setSuffix(" dB")
+        self.dip_loss_spin.setToolTip("Rx-port ohmic insertion loss IL (dB >= 0)")
+
+        self.dip_temp_spin = QDoubleSpinBox()
+        self.dip_temp_spin.setRange(-100.0, 5_000.0)
+        self.dip_temp_spin.setDecimals(2)
+        self.dip_temp_spin.setSingleStep(5.0)
+        self.dip_temp_spin.setSuffix(" K")
+
+        dip_temp_row = QHBoxLayout()
+        dip_temp_row.setSpacing(6)
+        self.dip_290_btn = QPushButton("290 K (Std)")
+        self.dip_190_btn = QPushButton("190 K (Cold)")
+        dip_temp_row.addWidget(self.dip_290_btn)
+        dip_temp_row.addWidget(self.dip_190_btn)
+
+        self.dip_pol_spin = QDoubleSpinBox()
+        self.dip_pol_spin.setRange(-10.0, 89.9)
+        self.dip_pol_spin.setDecimals(2)
+        self.dip_pol_spin.setSingleStep(1.0)
+        self.dip_pol_spin.setSuffix(" °")
+        self.dip_pol_spin.setToolTip("Polarization mismatch angle ψ_p (0° <= ψ_p < 90°)")
+
+        self.dip_iso_spin = QDoubleSpinBox()
+        self.dip_iso_spin.setRange(-20.0, 150.0)
+        self.dip_iso_spin.setDecimals(1)
+        self.dip_iso_spin.setSingleStep(5.0)
+        self.dip_iso_spin.setSuffix(" dB")
+        self.dip_iso_spin.setToolTip("Tx-to-Rx port isolation (dB)")
+
+        self.dip_derived_lbl = QLabel("—")
+        self.dip_derived_lbl.setObjectName("monoTelemetry")
+        self.dip_derived_lbl.setWordWrap(True)
+        self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+
+        form.addRow("Rx Ins. Loss:", self.dip_loss_spin)
+        form.addRow("Physical Temp:", self.dip_temp_spin)
+        form.addRow("Quick Temp:", dip_temp_row)
+        form.addRow("Pol. Mismatch (ψp):", self.dip_pol_spin)
+        form.addRow("Tx/Rx Isolation:", self.dip_iso_spin)
+        form.addRow("Derived Loss/Noise:", self.dip_derived_lbl)
+        layout.addWidget(group)
+
+        # Quick Axial Ratio <-> XPD helper
+        xpd_group = QGroupBox("Polarization Purity Helper (AR → XPD)")
+        xpd_form = QFormLayout(xpd_group)
+        xpd_form.setSpacing(7)
+
+        self.dip_ar_spin = QDoubleSpinBox()
+        self.dip_ar_spin.setRange(0.0, 20.0)
+        self.dip_ar_spin.setDecimals(2)
+        self.dip_ar_spin.setSingleStep(0.1)
+        self.dip_ar_spin.setSuffix(" dB")
+        self.dip_ar_spin.setValue(1.0)
+
+        self.dip_xpd_lbl = QLabel("XPD = 24.80 dB")
+        self.dip_xpd_lbl.setObjectName("monoTelemetry")
+        self.dip_xpd_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+
+        xpd_form.addRow("Axial Ratio (AR):", self.dip_ar_spin)
+        xpd_form.addRow("Computed XPD:", self.dip_xpd_lbl)
+        layout.addWidget(xpd_group)
+
         return page
 
     def _connect_signals(self) -> None:
@@ -627,10 +850,43 @@ class InspectorPanel(QFrame):
         self.lna_max_pin_check.toggled.connect(self._on_lna_max_pin_changed)
         self.lna_max_pin_spin.valueChanged.connect(self._on_lna_max_pin_changed)
         self.mixer_sideband_combo.currentIndexChanged.connect(self._on_mixer_sideband_changed)
+        self.lnb_lo_spin.valueChanged.connect(self._on_lnb_lo_freq_changed)
+        self.lnb_lo_unit.currentIndexChanged.connect(self._on_lnb_lo_unit_changed)
+        self.lnb_sideband_combo.currentIndexChanged.connect(self._on_lnb_sideband_changed)
+        self.lnb_ku_low_btn.clicked.connect(
+            lambda: self._on_lnb_lo_preset(9.75e9, MixerSideband.LOW_SIDE)
+        )
+        self.lnb_ku_high_btn.clicked.connect(
+            lambda: self._on_lnb_lo_preset(10.6e9, MixerSideband.LOW_SIDE)
+        )
+        self.lnb_c_band_btn.clicked.connect(
+            lambda: self._on_lnb_lo_preset(5.15e9, MixerSideband.HIGH_SIDE)
+        )
 
         # LO
         self.lo_freq_spin.valueChanged.connect(self._on_lo_freq_changed)
         self.lo_freq_unit.currentIndexChanged.connect(self._on_lo_unit_changed)
+
+        # Band-Pass Filter
+        self.bpf_loss_spin.valueChanged.connect(self._on_bpf_loss_changed)
+        self.bpf_temp_spin.valueChanged.connect(self._on_bpf_temp_changed)
+        self.bpf_290_btn.clicked.connect(lambda: self.bpf_temp_spin.setValue(290.0))
+        self.bpf_190_btn.clicked.connect(lambda: self.bpf_temp_spin.setValue(190.0))
+        self.bpf_fc_spin.valueChanged.connect(self._on_bpf_fc_changed)
+        self.bpf_fc_unit.currentIndexChanged.connect(self._on_bpf_fc_unit_changed)
+        self.bpf_bw_spin.valueChanged.connect(self._on_bpf_bw_changed)
+        self.bpf_bw_unit.currentIndexChanged.connect(self._on_bpf_bw_unit_changed)
+        self.bpf_rej_spin.valueChanged.connect(self._on_bpf_rej_changed)
+        self.bpf_constrain_bw_check.toggled.connect(self._on_bpf_constrain_toggled)
+
+        # Diplexer / OMT
+        self.dip_loss_spin.valueChanged.connect(self._on_dip_loss_changed)
+        self.dip_temp_spin.valueChanged.connect(self._on_dip_temp_changed)
+        self.dip_290_btn.clicked.connect(lambda: self.dip_temp_spin.setValue(290.0))
+        self.dip_190_btn.clicked.connect(lambda: self.dip_temp_spin.setValue(190.0))
+        self.dip_pol_spin.valueChanged.connect(self._on_dip_pol_changed)
+        self.dip_iso_spin.valueChanged.connect(self._on_dip_iso_changed)
+        self.dip_ar_spin.valueChanged.connect(self._update_dip_xpd_preview)
 
     def set_block(
         self,
@@ -698,6 +954,34 @@ class InspectorPanel(QFrame):
                 self.cable_temp_spin.setValue(block.physical_temp_k)
                 self._refresh_cable_readout()
 
+            elif isinstance(block, BandPassFilterBlock):
+                self._type_stack.setCurrentIndex(4)
+                self.bpf_loss_spin.setValue(block.loss_db)
+                self.bpf_temp_spin.setValue(block.physical_temp_k)
+
+                fc_idx = _best_freq_unit_index(block.center_freq_hz)
+                self.bpf_fc_unit.setCurrentIndex(fc_idx)
+                self._current_bpf_fc_scale = float(self.bpf_fc_unit.currentData())
+                self.bpf_fc_spin.setValue(block.center_freq_hz / self._current_bpf_fc_scale)
+
+                bw_idx = _best_freq_unit_index(block.bandwidth_hz)
+                self.bpf_bw_unit.setCurrentIndex(bw_idx)
+                self._current_bpf_bw_scale = float(self.bpf_bw_unit.currentData())
+                self.bpf_bw_spin.setValue(block.bandwidth_hz / self._current_bpf_bw_scale)
+
+                self.bpf_rej_spin.setValue(block.image_rejection_db)
+                self.bpf_constrain_bw_check.setChecked(block.constrain_noise_bandwidth)
+                self._refresh_bpf_readout()
+
+            elif isinstance(block, DiplexerOMTBlock):
+                self._type_stack.setCurrentIndex(5)
+                self.dip_loss_spin.setValue(block.loss_db)
+                self.dip_temp_spin.setValue(block.physical_temp_k)
+                self.dip_pol_spin.setValue(block.polarization_mismatch_deg)
+                self.dip_iso_spin.setValue(block.tx_rx_isolation_db)
+                self._refresh_diplexer_readout()
+                self._update_dip_xpd_preview()
+
             elif isinstance(block, ActiveStageBlock):
                 self._type_stack.setCurrentIndex(2)
                 self.stage_gain_spin.setValue(block.gain_db)
@@ -707,9 +991,15 @@ class InspectorPanel(QFrame):
                     self.mode_nf_radio.setChecked(True)
                 self._sync_active_noise_widgets(block)
 
-                is_lna = isinstance(block, LNABlock)
-                self.lna_extra_group.setVisible(is_lna)
-                if is_lna:
+                is_lna_or_lnb = isinstance(block, (LNABlock, LNBBlock))
+                is_lnb = isinstance(block, LNBBlock)
+                self.lna_extra_group.setVisible(is_lna_or_lnb)
+                if is_lna_or_lnb:
+                    self.lna_extra_group.setTitle(
+                        "LNB Overload Protection (Optional)"
+                        if is_lnb
+                        else "LNA Overload Protection (Optional)"
+                    )
                     has_limit = block.max_input_power_dbm is not None
                     self.lna_max_pin_check.setChecked(has_limit)
                     self.lna_max_pin_spin.setEnabled(has_limit)
@@ -723,6 +1013,17 @@ class InspectorPanel(QFrame):
                     if sb_idx >= 0:
                         self.mixer_sideband_combo.setCurrentIndex(sb_idx)
                     self._refresh_mixer_readout(block)
+
+                self.lnb_extra_group.setVisible(is_lnb)
+                if is_lnb:
+                    lo_idx = _best_freq_unit_index(block.lo_freq_hz)
+                    self.lnb_lo_unit.setCurrentIndex(lo_idx)
+                    self._current_lnb_lo_scale = float(self.lnb_lo_unit.currentData())
+                    self.lnb_lo_spin.setValue(block.lo_freq_hz / self._current_lnb_lo_scale)
+                    sb_idx = self.lnb_sideband_combo.findData(block.sideband.value)
+                    if sb_idx >= 0:
+                        self.lnb_sideband_combo.setCurrentIndex(sb_idx)
+                    self._refresh_lnb_readout(block)
 
             elif isinstance(block, LocalOscillatorBlock):
                 self._type_stack.setCurrentIndex(3)
@@ -745,6 +1046,10 @@ class InspectorPanel(QFrame):
         self._stage_metrics = stage_metrics
         if isinstance(self._block, MixerBlock):
             self._refresh_mixer_readout(self._block)
+        elif isinstance(self._block, LNBBlock):
+            self._refresh_lnb_readout(self._block)
+        elif isinstance(self._block, BandPassFilterBlock):
+            self._refresh_bpf_readout()
         elif isinstance(self._block, LocalOscillatorBlock):
             self._refresh_lo_readout(self._block)
 
@@ -1086,7 +1391,7 @@ class InspectorPanel(QFrame):
         self._emit_modified()
 
     def _on_lna_max_pin_changed(self) -> None:
-        if self._syncing or not isinstance(self._block, LNABlock):
+        if self._syncing or not isinstance(self._block, (LNABlock, LNBBlock)):
             return
         checked = self.lna_max_pin_check.isChecked()
         self.lna_max_pin_spin.setEnabled(checked)
@@ -1171,3 +1476,221 @@ class InspectorPanel(QFrame):
             self.lo_freq_spin.setValue(self._block.lo_freq_hz / self._current_lo_scale)
         finally:
             self._syncing = False
+
+    # ------------------------------------------------------------------
+    # Integrated LNB handlers
+    # ------------------------------------------------------------------
+
+    def _refresh_lnb_readout(self, block: LNBBlock) -> None:
+        if self._stage_metrics is not None and self._stage_metrics.output_freq_hz is not None:
+            sm = self._stage_metrics
+            fin = format_frequency(sm.input_freq_hz)
+            fout = format_frequency(sm.output_freq_hz)
+            fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
+            self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['ok']};")
+            self.lnb_conv_lbl.setText(f"In: {fin} → Out: {fout}\nImage: {fimg}")
+        else:
+            self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+            self.lnb_conv_lbl.setText("Connect in chain to compute IF & Image")
+
+    def _on_lnb_lo_freq_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, LNBBlock):
+            return
+        scale = float(self.lnb_lo_unit.currentData())
+        self._block.lo_freq_hz = value * scale
+        self._refresh_lnb_readout(self._block)
+        self._emit_modified()
+
+    def _on_lnb_lo_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, LNBBlock):
+            return
+        self._syncing = True
+        try:
+            self._current_lnb_lo_scale = float(self.lnb_lo_unit.currentData())
+            self.lnb_lo_spin.setValue(self._block.lo_freq_hz / self._current_lnb_lo_scale)
+        finally:
+            self._syncing = False
+
+    def _on_lnb_sideband_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, LNBBlock):
+            return
+        sb_val = self.lnb_sideband_combo.currentData()
+        if isinstance(sb_val, MixerSideband):
+            self._block.sideband = sb_val
+        elif isinstance(sb_val, str) and sb_val:
+            try:
+                self._block.sideband = MixerSideband(sb_val)
+            except ValueError:
+                return
+        else:
+            return
+        self._refresh_lnb_readout(self._block)
+        self._emit_modified()
+
+    def _on_lnb_lo_preset(self, lo_hz: float, sideband: MixerSideband) -> None:
+        if self._syncing or not isinstance(self._block, LNBBlock):
+            return
+        self._syncing = True
+        try:
+            self._block.lo_freq_hz = lo_hz
+            self._block.sideband = sideband
+            lo_idx = _best_freq_unit_index(lo_hz)
+            self.lnb_lo_unit.setCurrentIndex(lo_idx)
+            self._current_lnb_lo_scale = float(self.lnb_lo_unit.currentData())
+            self.lnb_lo_spin.setValue(lo_hz / self._current_lnb_lo_scale)
+            sb_idx = self.lnb_sideband_combo.findData(sideband.value)
+            if sb_idx >= 0:
+                self.lnb_sideband_combo.setCurrentIndex(sb_idx)
+            self._refresh_lnb_readout(self._block)
+        finally:
+            self._syncing = False
+        self._emit_modified()
+
+    # ------------------------------------------------------------------
+    # Band-Pass Filter handlers
+    # ------------------------------------------------------------------
+
+    def _refresh_bpf_readout(self) -> None:
+        if not isinstance(self._block, BandPassFilterBlock):
+            return
+        b = self._block
+        try:
+            te_k = b.get_noise_temp_k()
+            nf_db = b.get_noise_figure_db()
+            f_lo, f_hi = b.passband_edges_hz()
+            frac_pct = 100.0 * b.fractional_bandwidth()
+            status_line = ""
+            if self._stage_metrics is not None:
+                fin = self._stage_metrics.input_freq_hz
+                passed = b.contains_frequency(fin)
+                tag = "PASS" if passed else "OUT OF BAND"
+                status_line = f"\nSignal In: {format_frequency(fin)} ({tag})"
+            self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+            self.bpf_derived_lbl.setText(
+                f"Te = {te_k:.2f} K · NF = {nf_db:.2f} dB\n"
+                f"Passband: [{format_frequency(f_lo)}, {format_frequency(f_hi)}] "
+                f"(B/fc = {frac_pct:.2f}%){status_line}"
+            )
+        except ValueError as exc:
+            self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
+            self.bpf_derived_lbl.setText(f"Invalid parameter: {exc}")
+
+    def _on_bpf_loss_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        self._block.loss_db = value
+        self._refresh_bpf_readout()
+        self._emit_modified()
+
+    def _on_bpf_temp_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        self._block.physical_temp_k = value
+        self._refresh_bpf_readout()
+        self._emit_modified()
+
+    def _on_bpf_fc_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        scale = float(self.bpf_fc_unit.currentData())
+        self._block.center_freq_hz = value * scale
+        self._refresh_bpf_readout()
+        self._emit_modified()
+
+    def _on_bpf_fc_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        self._syncing = True
+        try:
+            self._current_bpf_fc_scale = float(self.bpf_fc_unit.currentData())
+            self.bpf_fc_spin.setValue(self._block.center_freq_hz / self._current_bpf_fc_scale)
+        finally:
+            self._syncing = False
+
+    def _on_bpf_bw_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        scale = float(self.bpf_bw_unit.currentData())
+        self._block.bandwidth_hz = value * scale
+        self._refresh_bpf_readout()
+        self._emit_modified()
+
+    def _on_bpf_bw_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        self._syncing = True
+        try:
+            self._current_bpf_bw_scale = float(self.bpf_bw_unit.currentData())
+            self.bpf_bw_spin.setValue(self._block.bandwidth_hz / self._current_bpf_bw_scale)
+        finally:
+            self._syncing = False
+
+    def _on_bpf_rej_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        self._block.image_rejection_db = value
+        self._emit_modified()
+
+    def _on_bpf_constrain_toggled(self, checked: bool) -> None:
+        if self._syncing or not isinstance(self._block, BandPassFilterBlock):
+            return
+        self._block.constrain_noise_bandwidth = checked
+        self._emit_modified()
+
+    # ------------------------------------------------------------------
+    # Diplexer / OMT handlers
+    # ------------------------------------------------------------------
+
+    def _refresh_diplexer_readout(self) -> None:
+        if not isinstance(self._block, DiplexerOMTBlock):
+            return
+        d = self._block
+        try:
+            te_k = d.get_noise_temp_k()
+            nf_db = d.get_noise_figure_db()
+            pol_db = d.get_polarization_loss_db()
+            tot_db = d.get_total_signal_loss_db()
+            self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+            self.dip_derived_lbl.setText(
+                f"Te = {te_k:.2f} K · NF = {nf_db:.2f} dB\n"
+                f"L_pol = {pol_db:.3f} dB · Total Loss = {tot_db:.3f} dB"
+            )
+        except ValueError as exc:
+            self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
+            self.dip_derived_lbl.setText(f"Invalid parameter: {exc}")
+
+    def _update_dip_xpd_preview(self) -> None:
+        ar_db = self.dip_ar_spin.value()
+        try:
+            xpd = xpd_from_axial_ratio_db(ar_db)
+            xpd_str = "∞ dB (Ideal)" if math.isinf(xpd) else f"{xpd:.2f} dB"
+            self.dip_xpd_lbl.setText(f"XPD = {xpd_str}")
+        except ValueError:
+            self.dip_xpd_lbl.setText("XPD = invalid")
+
+    def _on_dip_loss_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, DiplexerOMTBlock):
+            return
+        self._block.loss_db = value
+        self._refresh_diplexer_readout()
+        self._emit_modified()
+
+    def _on_dip_temp_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, DiplexerOMTBlock):
+            return
+        self._block.physical_temp_k = value
+        self._refresh_diplexer_readout()
+        self._emit_modified()
+
+    def _on_dip_pol_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, DiplexerOMTBlock):
+            return
+        self._block.polarization_mismatch_deg = value
+        self._refresh_diplexer_readout()
+        self._emit_modified()
+
+    def _on_dip_iso_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, DiplexerOMTBlock):
+            return
+        self._block.tx_rx_isolation_db = value
+        self._emit_modified()

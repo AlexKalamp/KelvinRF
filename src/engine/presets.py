@@ -7,10 +7,13 @@ from typing import Callable
 
 from .constants import T0_KELVIN, db_to_linear, watts_to_dbw
 from .models import (
+    BandPassFilterBlock,
     CableBlock,
     ConnectionKind,
+    DiplexerOMTBlock,
     IFAmplifierBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     MixerSideband,
@@ -464,6 +467,167 @@ def _build_demo_faulty_lna_after_if() -> ReceiverTopology:
     return topo
 
 
+def _build_ku_vsat_odu_lnb() -> ReceiverTopology:
+    topo = ReceiverTopology(
+        name="Ku-Band VSAT / DTH (OMT + LNB + IFL)",
+        description=(
+            "Realistic Ku-band earth-station/VSAT chain: Rx Antenna -> Diplexer/OMT (0.35 dB) -> "
+            "Integrated Ku-Band LNB (55 dB, 0.7 dB NF, LO=10.6 GHz) -> 50 m IFL Coax (6 dB) -> "
+            "IF Channel BPF (1.4 GHz, 36 MHz) -> IDU IF Amplifier."
+        ),
+    )
+    x = 80.0
+    y = 200.0
+    step = 220.0
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(x, y),
+        noise_temp_k=50.0,
+        gain_dbi=39.0,
+        signal_power_dbw=-122.0,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=36.0e6,
+    )
+    omt = DiplexerOMTBlock(
+        id="omt",
+        name="Diplexer / OMT",
+        position=(x + step, y),
+        loss_db=0.35,
+        physical_temp_k=T0_KELVIN,
+        polarization_mismatch_deg=0.0,
+        tx_rx_isolation_db=85.0,
+    )
+    lnb = LNBBlock(
+        id="lnb",
+        name="Ku-Band LNB",
+        position=(x + 2 * step, y),
+        gain_db=55.0,
+        noise_figure_db=0.7,
+        noise_input_mode=NoiseInputMode.NF_DB,
+        lo_freq_hz=10.6e9,
+        sideband=MixerSideband.LOW_SIDE,
+        max_input_power_dbm=-25.0,
+    )
+    ifl = CableBlock(
+        id="ifl",
+        name="IFL Coax (50 m)",
+        position=(x + 3 * step, y),
+        loss_db=6.0,
+        physical_temp_k=T0_KELVIN,
+    )
+    if_bpf = BandPassFilterBlock(
+        id="if_bpf",
+        name="IF Channel BPF",
+        position=(x + 4 * step, y),
+        loss_db=1.2,
+        physical_temp_k=T0_KELVIN,
+        center_freq_hz=1.4e9,
+        bandwidth_hz=36.0e6,
+        image_rejection_db=45.0,
+        constrain_noise_bandwidth=True,
+    )
+    idu_amp = IFAmplifierBlock(
+        id="idu_amp",
+        name="IDU IF Amp",
+        position=(x + 5 * step, y),
+        gain_db=20.0,
+        noise_figure_db=6.0,
+        noise_input_mode=NoiseInputMode.NF_DB,
+    )
+    _wire_chain(topo, [ant, omt, lnb, ifl, if_bpf, idu_amp])
+    return topo
+
+
+def _build_superhet_fig_8_18() -> ReceiverTopology:
+    topo = ReceiverTopology(
+        name="Textbook Fig. 8.18 Superhet (RF & IF BPFs)",
+        description=(
+            "Complete textbook superheterodyne receiver (Fig. 8.18a) with Feed Diplexer/OMT, "
+            "LNA, RF Image-Reject BPF (12 GHz, 500 MHz), Downconverter + LO (10.6 GHz), "
+            "IF Channel BPF (1.4 GHz, 36 MHz), and IF Amplifier."
+        ),
+    )
+    x = 80.0
+    y = 200.0
+    step = 220.0
+    ant = RxAntennaBlock(
+        id="ant",
+        name="Rx Antenna",
+        position=(x, y),
+        noise_temp_k=50.0,
+        gain_dbi=40.0,
+        signal_power_dbw=-120.0,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=36.0e6,
+    )
+    omt = DiplexerOMTBlock(
+        id="omt",
+        name="Feed Diplexer / OMT",
+        position=(x + step, y),
+        loss_db=0.3,
+        physical_temp_k=T0_KELVIN,
+        polarization_mismatch_deg=0.0,
+        tx_rx_isolation_db=80.0,
+    )
+    lna = LNABlock(
+        id="lna",
+        name="LNA",
+        position=(x + 2 * step, y),
+        gain_db=25.0,
+        noise_figure_db=0.8,
+        noise_input_mode=NoiseInputMode.NF_DB,
+    )
+    rf_bpf = BandPassFilterBlock(
+        id="rf_bpf",
+        name="RF Image-Reject BPF",
+        position=(x + 3 * step, y),
+        loss_db=1.0,
+        physical_temp_k=T0_KELVIN,
+        center_freq_hz=12.0e9,
+        bandwidth_hz=500.0e6,
+        image_rejection_db=50.0,
+        constrain_noise_bandwidth=False,
+    )
+    mix = MixerBlock(
+        id="mix1",
+        name="Downconverter",
+        position=(x + 4 * step, y),
+        gain_db=-7.0,
+        noise_figure_db=7.0,
+        sideband=MixerSideband.LOW_SIDE,
+    )
+    lo = LocalOscillatorBlock(
+        id="lo1",
+        name="LO (10.6 GHz)",
+        position=(x + 4 * step, y + 160.0),
+        lo_freq_hz=10.6e9,
+    )
+    if_bpf = BandPassFilterBlock(
+        id="if_bpf",
+        name="IF Channel BPF",
+        position=(x + 5 * step, y),
+        loss_db=1.5,
+        physical_temp_k=T0_KELVIN,
+        center_freq_hz=1.4e9,
+        bandwidth_hz=36.0e6,
+        image_rejection_db=45.0,
+        constrain_noise_bandwidth=True,
+    )
+    if_amp = IFAmplifierBlock(
+        id="if_amp",
+        name="IF Amplifier",
+        position=(x + 6 * step, y),
+        gain_db=30.0,
+        noise_figure_db=6.0,
+        noise_input_mode=NoiseInputMode.NF_DB,
+    )
+    _wire_chain(topo, [ant, omt, lna, rf_bpf, mix, if_bpf, if_amp])
+    topo.add_block(lo)
+    topo.connect(lo.id, mix.id, ConnectionKind.LO)
+    return topo
+
+
 _PRESET_REGISTRY: list[PresetInfo] = [
     PresetInfo(
         id="single_conv_with_lna",
@@ -541,6 +705,20 @@ _PRESET_REGISTRY: list[PresetInfo] = [
         category="Diagnostics Demo",
         description="Faulty topology with LNA placed after IF Amplifier to showcase validation alerts.",
         builder=_build_demo_faulty_lna_after_if,
+    ),
+    PresetInfo(
+        id="ku_vsat_odu_lnb",
+        name="Ku-Band VSAT / DTH (OMT + LNB + IFL)",
+        category="Architecture",
+        description="12 GHz Ku-band ODU/IDU chain: Diplexer/OMT + Ku-Band LNB (55 dB, 0.7 dB NF) + 50 m IFL Coax + IF BPF + IDU Amp.",
+        builder=_build_ku_vsat_odu_lnb,
+    ),
+    PresetInfo(
+        id="superhet_fig_8_18",
+        name="Textbook Fig. 8.18 Superhet (RF & IF BPFs)",
+        category="Course Benchmark",
+        description="Complete textbook superheterodyne chain with OMT, LNA, RF Image-Reject BPF, Mixer + LO, IF Channel BPF, and IF Amplifier.",
+        builder=_build_superhet_fig_8_18,
     ),
 ]
 

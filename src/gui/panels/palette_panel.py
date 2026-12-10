@@ -28,9 +28,24 @@ _PALETTE_SPECS: list[tuple[BlockType, str, str]] = [
         "Source TA, Grx, Si & RF frequency",
     ),
     (
+        BlockType.DIPLEXER_OMT,
+        "Diplexer / OMT",
+        "Feed diplexer, OMT & pol. mismatch",
+    ),
+    (
         BlockType.LNA,
         "LNA",
         "Front-end low-noise preamplifier",
+    ),
+    (
+        BlockType.LNB,
+        "LNB",
+        "Integrated LNA + LO + downconverter",
+    ),
+    (
+        BlockType.BANDPASS_FILTER,
+        "Band-Pass Filter",
+        "RF image-reject or IF channel BPF",
     ),
     (
         BlockType.CABLE,

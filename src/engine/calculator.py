@@ -19,11 +19,15 @@ from .constants import (
 )
 from .models import (
     ActiveStageBlock,
+    BandPassFilterBlock,
     BlockType,
     CableBlock,
+    DiplexerOMTBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
+    PassiveStageBlock,
     ReceiverBlock,
     ReceiverTopology,
     RxAntennaBlock,
@@ -189,21 +193,30 @@ class ChainAnalysisResult:
     lna_comparison: Optional[LNAComparisonResult] = None
 
 
-def _classify_architecture(mixer_count: int) -> str:
+def _classify_architecture(mixer_count: int, lnb_count: int = 0) -> str:
+    total_conv = mixer_count + lnb_count
+    if lnb_count == 0:
+        if mixer_count == 0:
+            return "Direct / No Downconversion"
+        if mixer_count == 1:
+            return "Single Downconversion"
+        if mixer_count == 2:
+            return "Dual Downconversion"
+        return f"Multi-Stage Downconversion ({mixer_count} mixers)"
     if mixer_count == 0:
-        return "Direct / No Downconversion"
-    if mixer_count == 1:
-        return "Single Downconversion"
-    if mixer_count == 2:
-        return "Dual Downconversion"
-    return f"Multi-Stage Downconversion ({mixer_count} mixers)"
+        if lnb_count == 1:
+            return "Single Downconversion (LNB)"
+        return f"Multi-Stage Downconversion ({total_conv} stages)"
+    if lnb_count == 1 and mixer_count == 1:
+        return "Dual Downconversion (LNB + Mixer)"
+    return f"Multi-Stage Downconversion ({total_conv} stages)"
 
 
 def _extract_stage_params(
     block: ReceiverBlock,
 ) -> tuple[float, float, float, float, float]:
     """Return (gain_db, gain_linear, te_k, f_linear, nf_db) for a two-port stage."""
-    if isinstance(block, CableBlock):
+    if isinstance(block, PassiveStageBlock):
         gain_db = block.gain_db
         gain_linear = block.get_gain_linear()
         te_k = block.get_noise_temp_k()
@@ -301,6 +314,9 @@ def _analyze_chain(
     gains_linear: list[float] = []
     noise_temps: list[float] = []
     mixer_count = 0
+    lnb_count = 0
+    total_pol_loss_db = 0.0
+    total_pol_loss_linear = 1.0
 
     for block in stage_blocks:
         if isinstance(block, RxAntennaBlock):
@@ -309,6 +325,24 @@ def _analyze_chain(
             )
         if isinstance(block, MixerBlock):
             mixer_count += 1
+        elif isinstance(block, LNBBlock):
+            lnb_count += 1
+        elif isinstance(block, BandPassFilterBlock):
+            if not math.isfinite(block.center_freq_hz) or block.center_freq_hz <= 0.0:
+                raise ValueError(
+                    f"Filter '{block.name}' center_freq_hz must be > 0 Hz, got {block.center_freq_hz}."
+                )
+            if not math.isfinite(block.bandwidth_hz) or block.bandwidth_hz <= 0.0:
+                raise ValueError(
+                    f"Filter '{block.name}' bandwidth_hz must be > 0 Hz, got {block.bandwidth_hz}."
+                )
+            if block.constrain_noise_bandwidth:
+                bandwidth_hz = min(bandwidth_hz, float(block.bandwidth_hz))
+        elif isinstance(block, DiplexerOMTBlock):
+            pol_db = block.get_polarization_loss_db()
+            total_pol_loss_db += pol_db
+            total_pol_loss_linear *= db_to_linear(pol_db)
+
         params = _extract_stage_params(block)
         gain_db, gain_lin, te_k, f_lin, nf_db = params
         if not math.isfinite(gain_lin) or gain_lin <= 0.0:
@@ -325,10 +359,12 @@ def _analyze_chain(
     )
     t_sys_k = t_a_k + t_comp_k
 
-    total_gain_linear = 1.0
+    total_noise_gain_linear = 1.0
     for g in gains_linear:
-        total_gain_linear *= g
-    total_gain_db = linear_to_db(total_gain_linear)
+        total_noise_gain_linear *= g
+    total_signal_gain_linear = total_noise_gain_linear / total_pol_loss_linear
+    total_gain_linear = total_signal_gain_linear
+    total_gain_db = linear_to_db(total_signal_gain_linear)
 
     # System-level input & output noise/SNR metrics
     (
@@ -343,12 +379,12 @@ def _analyze_chain(
     ) = _noise_power_metrics(t_a_k, bandwidth_hz, signal_in_w)
     n0_in_dbm = dbw_to_dbm(n0_in_dbw) if math.isfinite(n0_in_dbw) else -math.inf
 
-    signal_out_w = signal_in_w * total_gain_linear
+    signal_out_w = signal_in_w * total_signal_gain_linear
     signal_out_dbw = watts_to_dbw(signal_out_w)
     signal_out_dbm = dbw_to_dbm(signal_out_dbw)
 
-    # True output noise power integrates T_sys amplified by total chain gain
-    t_sys_at_output_k = t_sys_k * total_gain_linear
+    # True output noise power integrates T_sys amplified by ohmic chain gain
+    t_sys_at_output_k = t_sys_k * total_noise_gain_linear
     (
         n0_out_w,
         n0_out_dbw,
@@ -363,10 +399,11 @@ def _analyze_chain(
 
     delta_snr_chain_db = _safe_delta_db(snr_out_db, snr_in_db)
 
-    # Figure of Merit G/T at the antenna reference plane
+    # Figure of Merit G/T at the antenna reference plane (adjusted for pol mismatch)
+    effective_ant_gain_dbi = antenna_gain_dbi - total_pol_loss_db
     if t_sys_k > 0.0:
-        g_over_t_db_k = antenna_gain_dbi - 10.0 * math.log10(t_sys_k)
-        g_over_t_linear = db_to_linear(antenna_gain_dbi) / t_sys_k
+        g_over_t_db_k = effective_ant_gain_dbi - 10.0 * math.log10(t_sys_k)
+        g_over_t_linear = db_to_linear(effective_ant_gain_dbi) / t_sys_k
     else:
         g_over_t_db_k = math.inf
         g_over_t_linear = math.inf
@@ -415,6 +452,7 @@ def _analyze_chain(
     )
 
     cum_gain_before_lin = 1.0
+    cum_pol_loss_lin = 1.0
     cum_t_comp = 0.0
     prev_out_temp_k = t_a_k
     prev_snr_db = snr_in_db
@@ -427,6 +465,9 @@ def _analyze_chain(
         cum_gain_after_lin = cum_gain_before_lin * gain_lin
         cum_gain_after_db = linear_to_db(cum_gain_after_lin)
 
+        if isinstance(block, DiplexerOMTBlock):
+            cum_pol_loss_lin *= block.get_polarization_loss_linear()
+
         # Input-referred noise contribution of stage k: Te_k / prod_{i<k} G_i
         delta_t_k = te_k / cum_gain_before_lin
         cum_t_comp += delta_t_k
@@ -438,7 +479,7 @@ def _analyze_chain(
         out_temp_k = (prev_out_temp_k + te_k) * gain_lin
         referred_tsys_out_k = t_sys_k * cum_gain_after_lin
 
-        stage_sig_w = signal_in_w * cum_gain_after_lin
+        stage_sig_w = (signal_in_w * cum_gain_after_lin) / cum_pol_loss_lin
         stage_sig_dbw = watts_to_dbw(stage_sig_w)
         (
             st_n0_w,
@@ -452,7 +493,7 @@ def _analyze_chain(
         ) = _noise_power_metrics(out_temp_k, bandwidth_hz, stage_sig_w)
         delta_snr_stage = _safe_delta_db(st_snr_db, prev_snr_db)
 
-        # Track RF -> IF frequency conversion across mixers
+        # Track RF -> IF frequency conversion across Mixers and LNBs
         in_freq = current_freq_hz
         out_freq = in_freq
         lo_freq: Optional[float] = None
@@ -467,6 +508,14 @@ def _analyze_chain(
                     )
                 lo_freq = float(lo_block.lo_freq_hz)
                 out_freq, image_freq = block.convert_frequency(in_freq, lo_freq)
+        elif isinstance(block, LNBBlock):
+            if not math.isfinite(block.lo_freq_hz) or block.lo_freq_hz <= 0.0:
+                raise ValueError(
+                    f"LNB '{block.name}' LO frequency must be > 0 Hz, "
+                    f"got {block.lo_freq_hz}."
+                )
+            lo_freq = float(block.lo_freq_hz)
+            out_freq, image_freq = block.convert_frequency(in_freq)
 
         stages.append(
             StageMetrics(
@@ -513,11 +562,13 @@ def _analyze_chain(
         prev_snr_db = st_snr_db
         current_freq_hz = out_freq
 
-    # Optional automatic comparison with all LNA blocks bypassed
+    # Optional automatic comparison with all LNA / LNB front-end blocks bypassed
     lna_comparison: Optional[LNAComparisonResult] = None
-    has_lna = any(isinstance(b, LNABlock) for b in stage_blocks)
+    has_lna = any(isinstance(b, (LNABlock, LNBBlock)) for b in stage_blocks)
     if compute_lna_comparison and has_lna:
-        non_lna_stages = [b for b in stage_blocks if not isinstance(b, LNABlock)]
+        non_lna_stages = [
+            b for b in stage_blocks if not isinstance(b, (LNABlock, LNBBlock))
+        ]
         no_lna_result = _analyze_chain(
             topology_name=topology_name,
             antenna=antenna,
@@ -544,10 +595,11 @@ def _analyze_chain(
             ),
         )
 
+    total_conv_count = mixer_count + lnb_count
     return ChainAnalysisResult(
         topology_name=topology_name,
-        architecture_type=_classify_architecture(mixer_count),
-        mixer_count=mixer_count,
+        architecture_type=_classify_architecture(mixer_count, lnb_count),
+        mixer_count=total_conv_count,
         antenna_temp_k=t_a_k,
         antenna_gain_dbi=antenna_gain_dbi,
         rf_freq_hz=float(antenna.rf_freq_hz),

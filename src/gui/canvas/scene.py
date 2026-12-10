@@ -16,12 +16,15 @@ from PySide6.QtWidgets import QGraphicsScene
 from src.engine.calculator import ChainAnalysisResult, StageMetrics
 from src.engine.constants import format_frequency
 from src.engine.models import (
+    BandPassFilterBlock,
     BlockType,
     CableBlock,
     Connection,
     ConnectionKind,
+    DiplexerOMTBlock,
     IFAmplifierBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     ReceiverBlock,
@@ -173,10 +176,16 @@ class ReceiverCanvasScene(QGraphicsScene):
         xy = (float(pos.x()), float(pos.y()))
         if block_type == BlockType.RX_ANTENNA:
             return RxAntennaBlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.DIPLEXER_OMT:
+            return DiplexerOMTBlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.BANDPASS_FILTER:
+            return BandPassFilterBlock(id=block_id, name=name, position=xy)
         if block_type == BlockType.CABLE:
             return CableBlock(id=block_id, name=name, position=xy)
         if block_type == BlockType.LNA:
             return LNABlock(id=block_id, name=name, position=xy)
+        if block_type == BlockType.LNB:
+            return LNBBlock(id=block_id, name=name, position=xy)
         if block_type == BlockType.MIXER:
             return MixerBlock(id=block_id, name=name, position=xy)
         if block_type == BlockType.LOCAL_OSCILLATOR:
@@ -203,8 +212,11 @@ class ReceiverCanvasScene(QGraphicsScene):
 
         # Smart inline insertion when a two-port block is dropped onto an existing SIGNAL wire
         if auto_insert_on_wire and block_type in (
+            BlockType.DIPLEXER_OMT,
+            BlockType.BANDPASS_FILTER,
             BlockType.CABLE,
             BlockType.LNA,
+            BlockType.LNB,
             BlockType.MIXER,
             BlockType.IF_AMPLIFIER,
         ):
@@ -726,9 +738,13 @@ class ReceiverCanvasScene(QGraphicsScene):
                     item.set_telemetry(
                         f"In: {st.signal_power_dbm:.1f} dBm · {format_frequency(st.output_freq_hz)}"
                     )
-                elif isinstance(item.block, MixerBlock):
+                elif isinstance(item.block, (MixerBlock, LNBBlock)):
                     item.set_telemetry(
                         f"IF: {format_frequency(st.output_freq_hz)} · ΔT: {st.input_referred_temp_contribution_k:.1f} K"
+                    )
+                elif isinstance(item.block, BandPassFilterBlock):
+                    item.set_telemetry(
+                        f"IL: {item.block.loss_db:g} dB · ΔT: {st.input_referred_temp_contribution_k:.1f} K"
                     )
                 else:
                     item.set_telemetry(

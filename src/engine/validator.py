@@ -7,13 +7,16 @@ from enum import Enum
 import math
 
 from .calculator import analyze_topology
-from .constants import format_frequency
+from .constants import format_frequency, polarization_mismatch_loss_db
 from .models import (
     ActiveStageBlock,
+    BandPassFilterBlock,
     CableBlock,
     ConnectionKind,
+    DiplexerOMTBlock,
     IFAmplifierBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     NoiseInputMode,
@@ -436,6 +439,142 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
+        elif isinstance(block, BandPassFilterBlock):
+            if not math.isfinite(block.loss_db) or block.loss_db < 0.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="NEGATIVE_FILTER_LOSS",
+                        severity=Severity.ERROR,
+                        title="Negative Filter Insertion Loss",
+                        message=(
+                            f"Band-Pass Filter '{block.name}' insertion loss must be >= 0 dB "
+                            f"(got {block.loss_db} dB)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                    )
+                )
+            if not math.isfinite(block.physical_temp_k) or block.physical_temp_k <= 0.0:
+                blocks_sim = not math.isfinite(block.physical_temp_k) or block.physical_temp_k < 0.0
+                issues.append(
+                    DiagnosticIssue(
+                        code="NON_PHYSICAL_FILTER_TEMP",
+                        severity=Severity.ERROR,
+                        title="Non-Physical Filter Temperature",
+                        message=(
+                            f"Band-Pass Filter '{block.name}' physical temperature must be > 0 K "
+                            f"(got {block.physical_temp_k} K)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=blocks_sim,
+                    )
+                )
+            if not math.isfinite(block.center_freq_hz) or block.center_freq_hz <= 0.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="INVALID_FILTER_FREQ",
+                        severity=Severity.ERROR,
+                        title="Invalid Filter Center Frequency",
+                        message=(
+                            f"Band-Pass Filter '{block.name}' center frequency must be > 0 Hz "
+                            f"(got {block.center_freq_hz})."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                    )
+                )
+            if not math.isfinite(block.bandwidth_hz) or block.bandwidth_hz <= 0.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="INVALID_FILTER_BANDWIDTH",
+                        severity=Severity.ERROR,
+                        title="Invalid Filter Bandwidth",
+                        message=(
+                            f"Band-Pass Filter '{block.name}' bandwidth must be > 0 Hz "
+                            f"(got {block.bandwidth_hz})."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                    )
+                )
+            if not math.isfinite(block.image_rejection_db) or block.image_rejection_db < 0.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="INVALID_FILTER_REJECTION",
+                        severity=Severity.ERROR,
+                        title="Invalid Filter Image Rejection",
+                        message=(
+                            f"Band-Pass Filter '{block.name}' image rejection must be >= 0 dB "
+                            f"(got {block.image_rejection_db} dB)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
+        elif isinstance(block, DiplexerOMTBlock):
+            if not math.isfinite(block.loss_db) or block.loss_db < 0.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="NEGATIVE_DIPLEXER_LOSS",
+                        severity=Severity.ERROR,
+                        title="Negative Diplexer / OMT Insertion Loss",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' Rx insertion loss must be >= 0 dB "
+                            f"(got {block.loss_db} dB)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                    )
+                )
+            if not math.isfinite(block.physical_temp_k) or block.physical_temp_k <= 0.0:
+                blocks_sim = not math.isfinite(block.physical_temp_k) or block.physical_temp_k < 0.0
+                issues.append(
+                    DiagnosticIssue(
+                        code="NON_PHYSICAL_DIPLEXER_TEMP",
+                        severity=Severity.ERROR,
+                        title="Non-Physical Diplexer / OMT Temperature",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' physical temperature must be > 0 K "
+                            f"(got {block.physical_temp_k} K)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=blocks_sim,
+                    )
+                )
+            if (
+                not math.isfinite(block.polarization_mismatch_deg)
+                or block.polarization_mismatch_deg < 0.0
+                or block.polarization_mismatch_deg >= 90.0
+            ):
+                issues.append(
+                    DiagnosticIssue(
+                        code="INVALID_POLARIZATION_MISMATCH",
+                        severity=Severity.ERROR,
+                        title="Invalid Polarization Mismatch Angle",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' polarization mismatch angle ψ_p must "
+                            f"satisfy 0° <= ψ_p < 90° (got {block.polarization_mismatch_deg}°)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                    )
+                )
+            if not math.isfinite(block.tx_rx_isolation_db) or block.tx_rx_isolation_db < 0.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="INVALID_TX_RX_ISOLATION",
+                        severity=Severity.ERROR,
+                        title="Invalid Tx/Rx Port Isolation",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' Tx/Rx isolation must be >= 0 dB "
+                            f"(got {block.tx_rx_isolation_db} dB)."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
         elif isinstance(block, ActiveStageBlock):
             if not math.isfinite(block.gain_db):
                 issues.append(
@@ -469,6 +608,23 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
+            if isinstance(block, LNBBlock) and (
+                not math.isfinite(block.lo_freq_hz) or block.lo_freq_hz <= 0.0
+            ):
+                issues.append(
+                    DiagnosticIssue(
+                        code="INVALID_LNB_LO_FREQUENCY",
+                        severity=Severity.ERROR,
+                        title="Invalid LNB Internal LO Frequency",
+                        message=(
+                            f"LNB '{block.name}' internal LO frequency must be > 0 Hz "
+                            f"(got {block.lo_freq_hz})."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                    )
+                )
+
         elif isinstance(block, LocalOscillatorBlock):
             if not math.isfinite(block.lo_freq_hz) or block.lo_freq_hz <= 0.0:
                 issues.append(
@@ -487,9 +643,105 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
     seen_if = False
     seen_mixer = False
     seen_lossy_cable = False
+    seen_lna = False
+    seen_lnb = False
+    seen_lossy_bpf = False
+    lna_ids: list[str] = []
+    lnb_ids: list[str] = []
 
     for idx, block in enumerate(stages):
-        if isinstance(block, LNABlock):
+        if isinstance(block, DiplexerOMTBlock):
+            if seen_lna or seen_lnb or seen_mixer or seen_if:
+                issues.append(
+                    DiagnosticIssue(
+                        code="DIPLEXER_AFTER_ACTIVE_STAGE",
+                        severity=Severity.WARNING,
+                        title="Diplexer / OMT Placed After Active Stage",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' belongs at the antenna feed ahead of "
+                            "the LNA/LNB and Mixer to separate Rx/Tx signals or orthogonal polarizations."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+            if math.isfinite(block.loss_db) and block.loss_db > 1.5:
+                issues.append(
+                    DiagnosticIssue(
+                        code="HIGH_DIPLEXER_LOSS",
+                        severity=Severity.WARNING,
+                        title="High Diplexer / OMT Insertion Loss",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' insertion loss is {block.loss_db:.2f} dB (> 1.5 dB). "
+                            "Pre-LNA feed losses directly degrade T_sys and earth-station G/T."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+            if (
+                math.isfinite(block.polarization_mismatch_deg)
+                and 15.0 < block.polarization_mismatch_deg < 90.0
+            ):
+                pol_loss = polarization_mismatch_loss_db(block.polarization_mismatch_deg)
+                issues.append(
+                    DiagnosticIssue(
+                        code="HIGH_POLARIZATION_MISMATCH",
+                        severity=Severity.WARNING,
+                        title="High Polarization Mismatch Angle",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' has polarization mismatch angle "
+                            f"ψ_p = {block.polarization_mismatch_deg:.1f}° (> 15°), introducing "
+                            f"L_pol = {pol_loss:.2f} dB signal and G/T degradation."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+            if math.isfinite(block.tx_rx_isolation_db) and 0.0 <= block.tx_rx_isolation_db < 40.0:
+                issues.append(
+                    DiagnosticIssue(
+                        code="LOW_TX_RX_ISOLATION",
+                        severity=Severity.WARNING,
+                        title="Low Diplexer Tx/Rx Isolation",
+                        message=(
+                            f"Diplexer / OMT '{block.name}' Tx/Rx port isolation is "
+                            f"{block.tx_rx_isolation_db:.1f} dB (< 40 dB), risking Tx leakage into the receiver front-end."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
+        elif isinstance(block, BandPassFilterBlock):
+            if math.isfinite(block.loss_db) and block.loss_db > 0.0:
+                seen_lossy_bpf = True
+            if (
+                math.isfinite(block.center_freq_hz)
+                and math.isfinite(block.bandwidth_hz)
+                and block.center_freq_hz >= 1.0e9
+                and block.bandwidth_hz > 0.0
+                and (block.bandwidth_hz / block.center_freq_hz) < 0.01
+            ):
+                frac_pct = 100.0 * (block.bandwidth_hz / block.center_freq_hz)
+                issues.append(
+                    DiagnosticIssue(
+                        code="BPF_UNREALISTIC_Q",
+                        severity=Severity.WARNING,
+                        title="Very Narrow Fractional Bandwidth at RF",
+                        message=(
+                            f"Band-Pass Filter '{block.name}' at {format_frequency(block.center_freq_hz)} "
+                            f"has fractional bandwidth B/fc = {frac_pct:.2f}% (< 1%). Practical narrowband channel "
+                            "filtering (< 1% B/fc) normally requires downconversion to IF first."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
+        elif isinstance(block, LNABlock):
+            seen_lna = True
+            lna_ids.append(block.id)
             if seen_if:
                 issues.append(
                     DiagnosticIssue(
@@ -540,6 +792,21 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
+            if seen_lossy_bpf:
+                issues.append(
+                    DiagnosticIssue(
+                        code="BPF_BEFORE_LNA",
+                        severity=Severity.INFO,
+                        title="Pre-LNA Band-Pass Filter Tradeoff",
+                        message=(
+                            f"A lossy Band-Pass Filter precedes LNA '{block.name}'. While preselection protects "
+                            "against out-of-band interference, its insertion loss adds directly to T_sys before LNA gain."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
             # LNA specification sanity check
             lna_nf_bad = False
             try:
@@ -561,6 +828,90 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
+        elif isinstance(block, LNBBlock):
+            seen_lnb = True
+            lnb_ids.append(block.id)
+            if seen_if:
+                issues.append(
+                    DiagnosticIssue(
+                        code="LNB_AFTER_IF",
+                        severity=Severity.ERROR,
+                        title="Misplaced LNB After IF Stage",
+                        message=(
+                            f"LNB '{block.name}' is placed after an IF Amplifier stage. "
+                            "An LNB integrates the front-end LNA and RF-to-IF downconverter and must sit "
+                            "directly at the antenna feed before long IFL cabling and IF amplification."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+            elif seen_mixer:
+                issues.append(
+                    DiagnosticIssue(
+                        code="LNB_AFTER_MIXER",
+                        severity=Severity.ERROR,
+                        title="Misplaced LNB After Mixer",
+                        message=(
+                            f"LNB '{block.name}' is placed after a frequency Mixer stage. "
+                            "Because the LNB acts as both the low-noise RF preamplifier and first downconverter, "
+                            "upstream conversion losses severely degrade composite Noise Figure."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+            elif seen_lossy_cable:
+                issues.append(
+                    DiagnosticIssue(
+                        code="LNB_AFTER_LOSSY_LINE",
+                        severity=Severity.WARNING,
+                        title="LNB Placed After Lossy Cable",
+                        message=(
+                            f"LNB '{block.name}' is placed after a lossy transmission line. "
+                            "Mount the LNB directly behind the feed/OMT ahead of long IFL coax runs."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
+            if seen_lossy_bpf:
+                issues.append(
+                    DiagnosticIssue(
+                        code="BPF_BEFORE_LNA",
+                        severity=Severity.INFO,
+                        title="Pre-LNB Band-Pass Filter Tradeoff",
+                        message=(
+                            f"A lossy Band-Pass Filter precedes LNB '{block.name}'. Its insertion loss "
+                            "adds (L - 1)*T_phys directly to T_sys ahead of LNB gain."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+
+            lnb_nf_bad = False
+            try:
+                lnb_nf_bad = block.get_noise_figure_db() > 6.0
+            except ValueError:
+                pass
+            if (math.isfinite(block.gain_db) and block.gain_db <= 0.0) or lnb_nf_bad:
+                issues.append(
+                    DiagnosticIssue(
+                        code="LNB_SANITY_CHECK",
+                        severity=Severity.WARNING,
+                        title="Unusual LNB Specifications",
+                        message=(
+                            f"LNB '{block.name}' has gain <= 0 dB or NF > 6 dB, which is non-typical "
+                            "for a satellite Low-Noise Block downconverter."
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                    )
+                )
+            seen_mixer = True
+
         elif isinstance(block, CableBlock):
             if math.isfinite(block.loss_db) and block.loss_db > 0.0:
                 seen_lossy_cable = True
@@ -570,9 +921,11 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
 
         elif isinstance(block, IFAmplifierBlock):
             seen_if = True
-            # Flag only when an IF Amplifier sits in the RF path before the first Mixer
-            # while a downstream Mixer exists (allows IF1 Amp -> Mixer 2 in dual conversion).
-            if not seen_mixer and any(isinstance(later, MixerBlock) for later in stages[idx + 1:]):
+            # Flag only when an IF Amplifier sits in the RF path before the first Mixer/LNB
+            # while a downstream downconverter exists (allows IF1 Amp -> Mixer 2 in dual conversion).
+            if not seen_mixer and any(
+                isinstance(later, (MixerBlock, LNBBlock)) for later in stages[idx + 1:]
+            ):
                 issues.append(
                     DiagnosticIssue(
                         code="IF_AMP_BEFORE_MIXER",
@@ -587,7 +940,22 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
-    # 5. Overdrive & Frequency Conversion Checks (only if simulation can execute)
+    if seen_lna and seen_lnb:
+        issues.append(
+            DiagnosticIssue(
+                code="LNB_AND_LNA_REDUNDANT",
+                severity=Severity.INFO,
+                title="Discrete LNA Combined with Integrated LNB",
+                message=(
+                    "Both a standalone LNA and an LNB are active in this chain. Note that an LNB "
+                    "already incorporates an RF LNA stage; verify total front-end gain against saturation limits."
+                ),
+                block_ids=tuple(lna_ids + lnb_ids),
+                blocks_simulation=False,
+            )
+        )
+
+    # 5. Overdrive, Passband, Image-Rejection & Frequency Conversion Checks
     if not any(i.blocks_simulation for i in issues):
         try:
             result = analyze_topology(topology, compute_lna_comparison=False)
@@ -595,25 +963,28 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             result = None
 
         if result is not None:
+            bpfs_in_current_band: list[BandPassFilterBlock] = []
             for k in range(1, len(result.stages)):
                 stage_metric = result.stages[k]
                 prev_metric = result.stages[k - 1]
                 block = active_chain[k]
 
                 if (
-                    isinstance(block, LNABlock)
+                    isinstance(block, (LNABlock, LNBBlock))
                     and block.max_input_power_dbm is not None
                     and math.isfinite(block.max_input_power_dbm)
                 ):
                     in_dbm = prev_metric.signal_power_dbm
                     if in_dbm > block.max_input_power_dbm:
+                        is_lnb = isinstance(block, LNBBlock)
+                        label = "LNB" if is_lnb else "LNA"
                         issues.append(
                             DiagnosticIssue(
-                                code="LNA_OVERDRIVE_RISK",
+                                code="LNB_OVERDRIVE_RISK" if is_lnb else "LNA_OVERDRIVE_RISK",
                                 severity=Severity.ERROR,
-                                title="LNA Input Overdrive / Saturation Risk",
+                                title=f"{label} Input Overdrive / Saturation Risk",
                                 message=(
-                                    f"Signal power entering LNA '{block.name}' is {in_dbm:.2f} dBm, "
+                                    f"Signal power entering {label} '{block.name}' is {in_dbm:.2f} dBm, "
                                     f"exceeding its max input limit of {block.max_input_power_dbm:.2f} dBm. "
                                     "This risks nonlinear compression, intermodulation, and saturation."
                                 ),
@@ -622,7 +993,59 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             )
                         )
 
-                if isinstance(block, MixerBlock) and stage_metric.lo_freq_hz is not None:
+                if isinstance(block, BandPassFilterBlock):
+                    if not block.contains_frequency(stage_metric.input_freq_hz):
+                        f_lo, f_hi = block.passband_edges_hz()
+                        issues.append(
+                            DiagnosticIssue(
+                                code="BPF_PASSBAND_MISMATCH",
+                                severity=Severity.WARNING,
+                                title="Signal Frequency Outside Filter Passband",
+                                message=(
+                                    f"Signal entering Band-Pass Filter '{block.name}' is at "
+                                    f"{format_frequency(stage_metric.input_freq_hz)}, outside its passband "
+                                    f"[{format_frequency(f_lo)}, {format_frequency(f_hi)}]."
+                                ),
+                                block_ids=(block.id,),
+                                blocks_simulation=False,
+                            )
+                        )
+                    bpfs_in_current_band.append(block)
+
+                elif isinstance(block, LNBBlock):
+                    if stage_metric.lo_freq_hz is not None:
+                        if stage_metric.output_freq_hz == 0.0:
+                            issues.append(
+                                DiagnosticIssue(
+                                    code="ZERO_IF_OUTPUT",
+                                    severity=Severity.WARNING,
+                                    title="Zero-IF / DC LNB Output",
+                                    message=(
+                                        f"LNB '{block.name}' converts {format_frequency(stage_metric.input_freq_hz)} "
+                                        f"with LO {format_frequency(stage_metric.lo_freq_hz)} directly to 0 Hz."
+                                    ),
+                                    block_ids=(block.id,),
+                                    blocks_simulation=False,
+                                )
+                            )
+                        elif stage_metric.output_freq_hz > stage_metric.input_freq_hz:
+                            issues.append(
+                                DiagnosticIssue(
+                                    code="UPCONVERSION_DETECTED",
+                                    severity=Severity.WARNING,
+                                    title="Upconversion in Receiver Chain",
+                                    message=(
+                                        f"LNB '{block.name}' increases frequency from "
+                                        f"{format_frequency(stage_metric.input_freq_hz)} to "
+                                        f"{format_frequency(stage_metric.output_freq_hz)} instead of downconverting."
+                                    ),
+                                    block_ids=(block.id,),
+                                    blocks_simulation=False,
+                                )
+                            )
+                    bpfs_in_current_band = []
+
+                elif isinstance(block, MixerBlock) and stage_metric.lo_freq_hz is not None:
                     if stage_metric.output_freq_hz == 0.0:
                         issues.append(
                             DiagnosticIssue(
@@ -652,6 +1075,45 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                 blocks_simulation=False,
                             )
                         )
+
+                    if stage_metric.image_freq_hz is not None:
+                        if not bpfs_in_current_band:
+                            issues.append(
+                                DiagnosticIssue(
+                                    code="MIXER_NO_IMAGE_FILTER",
+                                    severity=Severity.INFO,
+                                    title="No Pre-Mixer Image-Reject Filter",
+                                    message=(
+                                        f"Mixer '{block.name}' has no preceding Band-Pass Filter in its input band "
+                                        f"to suppress image-band noise at {format_frequency(stage_metric.image_freq_hz)}."
+                                    ),
+                                    block_ids=(block.id,),
+                                    blocks_simulation=False,
+                                )
+                            )
+                        elif all(
+                            bpf.contains_frequency(stage_metric.image_freq_hz)
+                            for bpf in bpfs_in_current_band
+                        ):
+                            issues.append(
+                                DiagnosticIssue(
+                                    code="BPF_PASSES_IMAGE_FREQ",
+                                    severity=Severity.WARNING,
+                                    title="Image Frequency Inside Filter Passband",
+                                    message=(
+                                        f"Mixer '{block.name}' image response at "
+                                        f"{format_frequency(stage_metric.image_freq_hz)} passes through the "
+                                        "preceding Band-Pass Filter(s), causing ~3 dB image-band noise degradation."
+                                    ),
+                                    block_ids=(block.id,) + tuple(b.id for b in bpfs_in_current_band),
+                                    blocks_simulation=False,
+                                )
+                            )
+                    bpfs_in_current_band = []
+
+                elif isinstance(block, MixerBlock):
+                    # Mixer without LO still resets current frequency band boundary
+                    bpfs_in_current_band = []
 
             if result.mixer_count > 2:
                 issues.append(

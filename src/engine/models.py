@@ -20,6 +20,7 @@ from .constants import (
     factor_to_nf_db,
     nf_db_to_factor,
     nf_db_to_temp,
+    polarization_mismatch_loss_db,
     temp_to_factor,
     temp_to_nf_db,
 )
@@ -30,7 +31,10 @@ class BlockType(str, Enum):
 
     RX_ANTENNA = "rx_antenna"
     CABLE = "cable"
+    BANDPASS_FILTER = "bandpass_filter"
+    DIPLEXER_OMT = "diplexer_omt"
     LNA = "lna"
+    LNB = "lnb"
     MIXER = "mixer"
     LOCAL_OSCILLATOR = "local_oscillator"
     IF_AMPLIFIER = "if_amplifier"
@@ -60,6 +64,31 @@ class ConnectionKind(str, Enum):
 
 def _is_valid_non_negative(value: Optional[float]) -> bool:
     return value is not None and math.isfinite(value) and value >= 0.0
+
+
+def convert_mixer_frequency(
+    input_freq_hz: float,
+    lo_freq_hz: float,
+    sideband: MixerSideband,
+) -> tuple[float, Optional[float]]:
+    """Compute (output_freq_hz, image_freq_hz) for a frequency conversion stage."""
+    if not math.isfinite(input_freq_hz) or input_freq_hz < 0.0:
+        raise ValueError(f"Input frequency must be >= 0 Hz, got {input_freq_hz}.")
+    if not math.isfinite(lo_freq_hz) or lo_freq_hz <= 0.0:
+        raise ValueError(f"LO frequency must be > 0 Hz, got {lo_freq_hz}.")
+
+    if sideband == MixerSideband.SUM:
+        return (input_freq_hz + lo_freq_hz, None)
+
+    if sideband == MixerSideband.HIGH_SIDE:
+        f_out = abs(lo_freq_hz - input_freq_hz)
+    else:
+        # LOW_SIDE: |f_in - f_LO|
+        f_out = abs(input_freq_hz - lo_freq_hz)
+
+    # For difference mixing, image response sits at |2 * f_LO - f_in|
+    image_freq = abs(2.0 * lo_freq_hz - input_freq_hz)
+    return (f_out, image_freq)
 
 
 @dataclass
@@ -219,15 +248,11 @@ class RxAntennaBlock(ReceiverBlock):
 
 
 @dataclass
-class CableBlock(ReceiverBlock):
-    """Passive transmission line / feeder / waveguide with attenuation loss_db."""
+class PassiveStageBlock(ReceiverBlock):
+    """Base class for passive two-port RF/IF elements with insertion loss and T_phys."""
 
     loss_db: float = 1.0  # Positive attenuation in dB (L >= 1 linear)
     physical_temp_k: float = T0_KELVIN  # Thermodynamic temperature T_att (K)
-
-    @property
-    def block_type(self) -> BlockType:
-        return BlockType.CABLE
 
     @property
     def gain_db(self) -> float:
@@ -237,7 +262,10 @@ class CableBlock(ReceiverBlock):
     def get_loss_linear(self) -> float:
         """Return linear loss factor L >= 1."""
         if not math.isfinite(self.loss_db) or self.loss_db < 0.0:
-            raise ValueError(f"Cable '{self.name}' loss_db must be >= 0 dB, got {self.loss_db}.")
+            raise ValueError(
+                f"{self.__class__.__name__.replace('Block', '')} '{self.name}' "
+                f"loss_db must be >= 0 dB, got {self.loss_db}."
+            )
         return db_to_linear(self.loss_db)
 
     def get_gain_linear(self) -> float:
@@ -262,6 +290,95 @@ class CableBlock(ReceiverBlock):
 
 
 @dataclass
+class CableBlock(PassiveStageBlock):
+    """Passive transmission line / feeder / waveguide with attenuation loss_db."""
+
+    loss_db: float = 1.0  # Positive attenuation in dB (L >= 1 linear)
+    physical_temp_k: float = T0_KELVIN  # Thermodynamic temperature T_att (K)
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.CABLE
+
+
+@dataclass
+class BandPassFilterBlock(PassiveStageBlock):
+    """Passive RF or IF band-pass filter with passband, image rejection, and IL."""
+
+    loss_db: float = 1.0
+    physical_temp_k: float = T0_KELVIN
+    center_freq_hz: float = 12.0e9
+    bandwidth_hz: float = 500.0e6
+    image_rejection_db: float = 40.0
+    constrain_noise_bandwidth: bool = True
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.BANDPASS_FILTER
+
+    def passband_edges_hz(self) -> tuple[float, float]:
+        """Return (f_low_hz, f_high_hz) 3-dB passband bounds."""
+        if not math.isfinite(self.center_freq_hz) or self.center_freq_hz <= 0.0:
+            raise ValueError(
+                f"Filter '{self.name}' center_freq_hz must be > 0 Hz, got {self.center_freq_hz}."
+            )
+        if not math.isfinite(self.bandwidth_hz) or self.bandwidth_hz <= 0.0:
+            raise ValueError(
+                f"Filter '{self.name}' bandwidth_hz must be > 0 Hz, got {self.bandwidth_hz}."
+            )
+        half_bw = 0.5 * float(self.bandwidth_hz)
+        f_low = max(0.0, float(self.center_freq_hz) - half_bw)
+        f_high = float(self.center_freq_hz) + half_bw
+        return (f_low, f_high)
+
+    def contains_frequency(self, freq_hz: float) -> bool:
+        """Return True when freq_hz lies inside the filter passband [f_low, f_high]."""
+        if not math.isfinite(freq_hz) or freq_hz < 0.0:
+            return False
+        f_low, f_high = self.passband_edges_hz()
+        tol = max(1.0, float(self.center_freq_hz)) * 1e-9
+        return (f_low - tol) <= freq_hz <= (f_high + tol)
+
+    def fractional_bandwidth(self) -> float:
+        """Return fractional bandwidth B / f_c."""
+        if not math.isfinite(self.center_freq_hz) or self.center_freq_hz <= 0.0:
+            raise ValueError(
+                f"Filter '{self.name}' center_freq_hz must be > 0 Hz, got {self.center_freq_hz}."
+            )
+        if not math.isfinite(self.bandwidth_hz) or self.bandwidth_hz <= 0.0:
+            raise ValueError(
+                f"Filter '{self.name}' bandwidth_hz must be > 0 Hz, got {self.bandwidth_hz}."
+            )
+        return float(self.bandwidth_hz) / float(self.center_freq_hz)
+
+
+@dataclass
+class DiplexerOMTBlock(PassiveStageBlock):
+    """Antenna feed Diplexer / Orthomode Transducer (OMT) with polarization mismatch."""
+
+    loss_db: float = 0.35
+    physical_temp_k: float = T0_KELVIN
+    polarization_mismatch_deg: float = 0.0
+    tx_rx_isolation_db: float = 80.0
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.DIPLEXER_OMT
+
+    def get_polarization_loss_db(self) -> float:
+        """Return geometric polarization mismatch loss L_pol (dB >= 0)."""
+        return polarization_mismatch_loss_db(self.polarization_mismatch_deg)
+
+    def get_polarization_loss_linear(self) -> float:
+        """Return linear polarization mismatch attenuation factor (>= 1)."""
+        return db_to_linear(self.get_polarization_loss_db())
+
+    def get_total_signal_loss_db(self) -> float:
+        """Return combined ohmic insertion loss + polarization mismatch loss (dB)."""
+        return float(self.loss_db) + self.get_polarization_loss_db()
+
+
+@dataclass
 class LNABlock(ActiveStageBlock):
     """Low Noise Amplifier placed at the RF front-end."""
 
@@ -272,6 +389,27 @@ class LNABlock(ActiveStageBlock):
     @property
     def block_type(self) -> BlockType:
         return BlockType.LNA
+
+
+@dataclass
+class LNBBlock(ActiveStageBlock):
+    """Integrated Low-Noise Block downconverter (LNA + Mixer + internal LO + IF)."""
+
+    gain_db: float = 55.0
+    noise_figure_db: Optional[float] = 0.7
+    lo_freq_hz: float = 10.6e9
+    sideband: MixerSideband = MixerSideband.LOW_SIDE
+    max_input_power_dbm: Optional[float] = -25.0
+
+    @property
+    def block_type(self) -> BlockType:
+        return BlockType.LNB
+
+    def convert_frequency(
+        self, input_freq_hz: float
+    ) -> tuple[float, Optional[float]]:
+        """Compute (output_freq_hz, image_freq_hz) using the integrated LO."""
+        return convert_mixer_frequency(input_freq_hz, self.lo_freq_hz, self.sideband)
 
 
 @dataclass
@@ -290,23 +428,7 @@ class MixerBlock(ActiveStageBlock):
         self, input_freq_hz: float, lo_freq_hz: float
     ) -> tuple[float, Optional[float]]:
         """Compute (output_freq_hz, image_freq_hz) for the configured mixing rule."""
-        if not math.isfinite(input_freq_hz) or input_freq_hz < 0.0:
-            raise ValueError(f"Input frequency must be >= 0 Hz, got {input_freq_hz}.")
-        if not math.isfinite(lo_freq_hz) or lo_freq_hz <= 0.0:
-            raise ValueError(f"LO frequency must be > 0 Hz, got {lo_freq_hz}.")
-
-        if self.sideband == MixerSideband.SUM:
-            return (input_freq_hz + lo_freq_hz, None)
-
-        if self.sideband == MixerSideband.HIGH_SIDE:
-            f_out = abs(lo_freq_hz - input_freq_hz)
-        else:
-            # LOW_SIDE: |f_in - f_LO|
-            f_out = abs(input_freq_hz - lo_freq_hz)
-
-        # For difference mixing, image response sits at |2 * f_LO - f_in|
-        image_freq = abs(2.0 * lo_freq_hz - input_freq_hz)
-        return (f_out, image_freq)
+        return convert_mixer_frequency(input_freq_hz, lo_freq_hz, self.sideband)
 
 
 @dataclass

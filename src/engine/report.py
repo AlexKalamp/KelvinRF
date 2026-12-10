@@ -43,7 +43,10 @@ def _png_data_uri(png_bytes: bytes) -> str:
 def _stage_type_label(raw_value: str) -> str:
     labels = {
         "rx_antenna": "Rx Antenna",
+        "diplexer_omt": "Diplexer / OMT",
         "lna": "LNA",
+        "lnb": "LNB",
+        "bandpass_filter": "Band-Pass Filter",
         "cable": "Cable / Lossy Line",
         "mixer": "Mixer",
         "local_oscillator": "Local Oscillator",
@@ -261,6 +264,7 @@ def _build_equations_appendix_html() -> str:
         ("Friis Composite Noise Temp", "T_comp = T_e1 + T_e2/G_1 + T_e3/(G_1·G_2) + …,   F_comp = 1 + T_comp / T₀"),
         ("System Noise Temp & Figure of Merit", "T_sys = T_A,eff + T_comp,   G/T [dB/K] = G_rx,eff [dBi] − 10·log₁₀(T_sys)"),
         ("Noise Power & Output SNR", "N₀ = k_B · T_sys · G_tot,   N = N₀ · B,   SNR_out = S_out / N_out,   ΔSNR = SNR_out − SNR_in"),
+        ("Polarization Mismatch & BPF Selectivity", "L_pol [dB] = −20·log₁₀(cos ψ_p),   B_eff = min(B_ant, B_BPF),   f_img = |2·f_LO − f_in|"),
     ]
     rows = "".join(
         f"<tr><td><strong>{_esc(name)}</strong></td><td><code>{_esc(eq)}</code></td></tr>"

@@ -114,7 +114,7 @@ class MetricsPanel(QWidget):
     _COLUMN_TOOLTIPS = [
         "Stage index along active signal chain (0 = Rx Antenna)",
         "Block name in the receiver schematic",
-        "RF block category (Antenna, LNA, Cable, Mixer, IF Amp)",
+        "RF block category (Antenna, Diplexer/OMT, LNA, LNB, BPF, Cable, Mixer, IF Amp)",
         "Stage power gain G_k in dB (negative for passive loss or conversion loss)",
         "Equivalent input noise temperature Te_k (K); for cables Te = (L - 1) * T_phys",
         "Stage Noise Figure NF_k = 10 * log10(1 + Te_k / T0) in dB (T0 = 290 K)",

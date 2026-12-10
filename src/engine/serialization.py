@@ -11,11 +11,14 @@ from typing import Any, Optional
 from .calculator import ChainAnalysisResult
 
 from .models import (
+    BandPassFilterBlock,
     BlockType,
     CableBlock,
     ConnectionKind,
+    DiplexerOMTBlock,
     IFAmplifierBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     MixerSideband,
@@ -56,6 +59,26 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                 "physical_temp_k": float(block.physical_temp_k),
             }
         )
+    elif isinstance(block, BandPassFilterBlock):
+        base.update(
+            {
+                "loss_db": float(block.loss_db),
+                "physical_temp_k": float(block.physical_temp_k),
+                "center_freq_hz": float(block.center_freq_hz),
+                "bandwidth_hz": float(block.bandwidth_hz),
+                "image_rejection_db": float(block.image_rejection_db),
+                "constrain_noise_bandwidth": bool(block.constrain_noise_bandwidth),
+            }
+        )
+    elif isinstance(block, DiplexerOMTBlock):
+        base.update(
+            {
+                "loss_db": float(block.loss_db),
+                "physical_temp_k": float(block.physical_temp_k),
+                "polarization_mismatch_deg": float(block.polarization_mismatch_deg),
+                "tx_rx_isolation_db": float(block.tx_rx_isolation_db),
+            }
+        )
     elif isinstance(block, LNABlock):
         base.update(
             {
@@ -63,6 +86,22 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                 "noise_figure_db": block.noise_figure_db,
                 "noise_temp_k": block.noise_temp_k,
                 "noise_input_mode": block.noise_input_mode.value,
+                "max_input_power_dbm": (
+                    float(block.max_input_power_dbm)
+                    if block.max_input_power_dbm is not None
+                    else None
+                ),
+            }
+        )
+    elif isinstance(block, LNBBlock):
+        base.update(
+            {
+                "gain_db": float(block.gain_db),
+                "noise_figure_db": block.noise_figure_db,
+                "noise_temp_k": block.noise_temp_k,
+                "noise_input_mode": block.noise_input_mode.value,
+                "lo_freq_hz": float(block.lo_freq_hz),
+                "sideband": block.sideband.value,
                 "max_input_power_dbm": (
                     float(block.max_input_power_dbm)
                     if block.max_input_power_dbm is not None
@@ -151,6 +190,32 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             physical_temp_k=float(raw.get("physical_temp_k", 290.0)),
         )
 
+    if block_type == BlockType.BANDPASS_FILTER:
+        return BandPassFilterBlock(
+            id=block_id,
+            name=name,
+            position=position,
+            enabled=enabled,
+            loss_db=float(raw.get("loss_db", 1.0)),
+            physical_temp_k=float(raw.get("physical_temp_k", 290.0)),
+            center_freq_hz=float(raw.get("center_freq_hz", 12.0e9)),
+            bandwidth_hz=float(raw.get("bandwidth_hz", 500.0e6)),
+            image_rejection_db=float(raw.get("image_rejection_db", 40.0)),
+            constrain_noise_bandwidth=bool(raw.get("constrain_noise_bandwidth", True)),
+        )
+
+    if block_type == BlockType.DIPLEXER_OMT:
+        return DiplexerOMTBlock(
+            id=block_id,
+            name=name,
+            position=position,
+            enabled=enabled,
+            loss_db=float(raw.get("loss_db", 0.35)),
+            physical_temp_k=float(raw.get("physical_temp_k", 290.0)),
+            polarization_mismatch_deg=float(raw.get("polarization_mismatch_deg", 0.0)),
+            tx_rx_isolation_db=float(raw.get("tx_rx_isolation_db", 80.0)),
+        )
+
     if block_type == BlockType.LOCAL_OSCILLATOR:
         return LocalOscillatorBlock(
             id=block_id,
@@ -184,6 +249,28 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
+            max_input_power_dbm=max_pin,
+        )
+
+    if block_type == BlockType.LNB:
+        raw_sb = raw.get("sideband", MixerSideband.LOW_SIDE.value)
+        try:
+            sideband = MixerSideband(raw_sb)
+        except ValueError as exc:
+            raise ValueError(f"Invalid sideband {raw_sb!r} in block '{block_id}'.") from exc
+        raw_max_pin = raw.get("max_input_power_dbm", -25.0)
+        max_pin = None if ("max_input_power_dbm" in raw and raw_max_pin is None) else float(raw_max_pin)
+        return LNBBlock(
+            id=block_id,
+            name=name,
+            position=position,
+            enabled=enabled,
+            gain_db=float(raw.get("gain_db", 55.0)),
+            noise_figure_db=nf_val,
+            noise_temp_k=te_val,
+            noise_input_mode=noise_mode,
+            lo_freq_hz=float(raw.get("lo_freq_hz", 10.6e9)),
+            sideband=sideband,
             max_input_power_dbm=max_pin,
         )
 

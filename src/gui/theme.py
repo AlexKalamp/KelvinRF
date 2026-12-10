@@ -37,7 +37,10 @@ COLORS: dict[str, str] = {
 
 BLOCK_COLORS: dict[BlockType, str] = {
     BlockType.RX_ANTENNA: "#38BDF8",
+    BlockType.DIPLEXER_OMT: "#FB923C",
     BlockType.LNA: "#10B981",
+    BlockType.LNB: "#34D399",
+    BlockType.BANDPASS_FILTER: "#2DD4BF",
     BlockType.CABLE: "#F59E0B",
     BlockType.MIXER: "#A78BFA",
     BlockType.LOCAL_OSCILLATOR: "#F472B6",
@@ -47,7 +50,10 @@ BLOCK_COLORS: dict[BlockType, str] = {
 
 BLOCK_LABELS: dict[BlockType, str] = {
     BlockType.RX_ANTENNA: "Rx Antenna",
+    BlockType.DIPLEXER_OMT: "Diplexer / OMT",
     BlockType.LNA: "LNA",
+    BlockType.LNB: "LNB",
+    BlockType.BANDPASS_FILTER: "Band-Pass Filter",
     BlockType.CABLE: "Cable / Lossy Line",
     BlockType.MIXER: "Mixer",
     BlockType.LOCAL_OSCILLATOR: "Local Oscillator",
