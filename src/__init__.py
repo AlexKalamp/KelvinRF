@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 APP_NAME = "KelvinRF"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_CREATORS: tuple[str, ...] = (
     "Alex Kalampoukas",
     "Ioannis Arsenios Nikolaou",
@@ -18,12 +18,14 @@ APP_REPO_URL = "https://github.com/AlexKalamp/KelvinRF"
 
 
 def get_asset_path(filename: str) -> Path:
-    """Resolve an asset file path across source checkouts and PyInstaller bundles."""
+    """Resolve an asset file path across source checkouts, wheels, and PyInstaller bundles."""
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        base_dir = Path(sys._MEIPASS)  # type: ignore[attr-defined]
-    else:
-        base_dir = Path(__file__).resolve().parent.parent
-    return base_dir / "assets" / filename
+        return Path(sys._MEIPASS) / "assets" / filename  # type: ignore[attr-defined]
+    pkg_dir = Path(__file__).resolve().parent
+    root_candidate = pkg_dir.parent / "assets" / filename
+    if root_candidate.exists():
+        return root_candidate
+    return pkg_dir / "assets" / filename
 
 
 __all__ = [

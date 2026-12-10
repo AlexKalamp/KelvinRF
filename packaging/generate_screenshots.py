@@ -75,6 +75,14 @@ def main() -> int:
         win.bottom_tabs.setCurrentIndex(3)
         win.scenarios_panel.scenario_tabs.setCurrentIndex(2)
         _capture(win, app, out_dir / "theory_scenarios.png")
+
+        # 5. Ku-Band GEO Downlink Link Budget & Cascaded Linearity showcase
+        win.outer_splitter.setSizes([430, 410])
+        win.load_preset("geo_ku_link_margin")
+        win.scene.focus_block("ant")
+        win.bottom_tabs.setCurrentIndex(2)
+        win.charts_panel.chart_combo.setCurrentIndex(5)
+        _capture(win, app, out_dir / "link_budget_linearity.png")
     finally:
         win.close()
 

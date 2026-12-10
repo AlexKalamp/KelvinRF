@@ -192,6 +192,16 @@ _REPORT_EQUATIONS: tuple[tuple[str, str, str], ...] = (
         "Ασυμφωνία Πόλωσης & Επιλεκτικότητα BPF",
         r"L_{\mathrm{pol}} = -20\log_{10}(\cos\psi_p)\ [\mathrm{dB}],\quad B_{\mathrm{eff}} = \min(B_{\mathrm{ant}},\, B_{\mathrm{BPF}}),\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|",
     ),
+    (
+        "Cascaded Linearity (IIP3, P1dB) & SFDR",
+        "Αθροιστική Γραμμικότητα (IIP3, P1dB) & SFDR",
+        r"\frac{1}{\mathrm{IIP}_{3,\mathrm{cas}}} = \sum_k \frac{G_{\mathrm{prev},k}}{\mathrm{IIP}_{3,k}},\quad \mathrm{MDS} = 10\log_{10}(k_B T_{\mathrm{sys}} B) + 30,\quad \mathrm{SFDR} = \frac{2}{3}\left(\mathrm{IIP}_{3,\mathrm{cas}} - \mathrm{MDS}\right)",
+    ),
+    (
+        "Free-Space Path Loss & Downlink Eb/N0 Margin",
+        "Απώλεια FSPL & Περιθώριο Ζεύξης Eb/N0",
+        r"\mathrm{FSPL} = 20\log_{10}\!\left(\frac{4\pi d f}{c}\right),\quad \frac{E_b}{N_0} = \frac{C}{N_0} - 10\log_{10}(R_b),\quad M_{\mathrm{link}} = \frac{E_b}{N_0} - \left(\frac{E_b}{N_0}\right)_{\mathrm{req}}",
+    ),
 )
 
 

@@ -321,6 +321,58 @@ class MetricsPanel(QWidget):
         lna_layout.addWidget(self.lna_details_lbl)
         layout.addWidget(self.lna_comparison_card)
 
+        # Cascaded Linearity & Dynamic Range Card (shown when any stage defines IIP3/P1dB)
+        self.linearity_card = QFrame()
+        self.linearity_card.setObjectName("elevatedCard")
+        bind_glossary(self.linearity_card, "sfdr")
+        lin_layout = QVBoxLayout(self.linearity_card)
+        lin_layout.setContentsMargins(12, 9, 12, 9)
+        lin_layout.setSpacing(6)
+
+        lin_top = QHBoxLayout()
+        self._lin_badge = QLabel(
+            L("CASCADED LINEARITY & DYNAMIC RANGE", "ΑΘΡΟΙΣΤΙΚΗ ΓΡΑΜΜΙΚΟΤΗΤΑ & ΔΥΝΑΜΙΚΗ ΠΕΡΙΟΧΗ")
+        )
+        self.lin_sfdr_lbl = QLabel("SFDR = —")
+        self.lin_sfdr_lbl.setObjectName("monoTelemetry")
+        lin_top.addWidget(self._lin_badge)
+        lin_top.addStretch()
+        lin_top.addWidget(self.lin_sfdr_lbl)
+        lin_layout.addLayout(lin_top)
+
+        self.lin_details_lbl = QLabel("")
+        self.lin_details_lbl.setObjectName("monoTelemetry")
+        self.lin_details_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.lin_details_lbl.setWordWrap(True)
+        lin_layout.addWidget(self.lin_details_lbl)
+        layout.addWidget(self.linearity_card)
+
+        # Downlink Link Budget & Closure Margin Card (shown when antenna link budget enabled)
+        self.link_budget_card = QFrame()
+        self.link_budget_card.setObjectName("elevatedCard")
+        bind_glossary(self.link_budget_card, "link_margin")
+        lb_layout = QVBoxLayout(self.link_budget_card)
+        lb_layout.setContentsMargins(12, 9, 12, 9)
+        lb_layout.setSpacing(6)
+
+        lb_top = QHBoxLayout()
+        self._lb_badge = QLabel(
+            L("DOWNLINK LINK BUDGET & MARGIN", "ΙΣΟΖΥΓΙΟ ΣΥΝΔΕΣΗΣ ΚΑΘΟΔΟΥ & ΠΕΡΙΘΩΡΙΟ")
+        )
+        self.lb_margin_lbl = QLabel("Margin = —")
+        self.lb_margin_lbl.setObjectName("monoTelemetry")
+        lb_top.addWidget(self._lb_badge)
+        lb_top.addStretch()
+        lb_top.addWidget(self.lb_margin_lbl)
+        lb_layout.addLayout(lb_top)
+
+        self.lb_details_lbl = QLabel("")
+        self.lb_details_lbl.setObjectName("monoTelemetry")
+        self.lb_details_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.lb_details_lbl.setWordWrap(True)
+        lb_layout.addWidget(self.lb_details_lbl)
+        layout.addWidget(self.link_budget_card)
+
         # Stage-by-Stage Table
         table_header_row = QHBoxLayout()
         self._table_title = QLabel(
@@ -380,6 +432,30 @@ class MetricsPanel(QWidget):
         self.lna_details_lbl.setStyleSheet(
             f"color: {COLORS['text_primary']}; font-size: 12px;"
         )
+        self.linearity_card.setStyleSheet(
+            f"QFrame#elevatedCard {{ "
+            f"background-color: {COLORS['bg_card_alt']}; "
+            f"border: 1px solid {COLORS['info']}; "
+            f"border-radius: 8px; }}"
+        )
+        self._lin_badge.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.6px; color: {COLORS['info']};"
+        )
+        self.lin_details_lbl.setStyleSheet(
+            f"color: {COLORS['text_primary']}; font-size: 12px;"
+        )
+        self.link_budget_card.setStyleSheet(
+            f"QFrame#elevatedCard {{ "
+            f"background-color: {COLORS['bg_card_alt']}; "
+            f"border: 1px solid {COLORS['accent']}; "
+            f"border-radius: 8px; }}"
+        )
+        self._lb_badge.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.6px; color: {COLORS['accent']};"
+        )
+        self.lb_details_lbl.setStyleSheet(
+            f"color: {COLORS['text_primary']}; font-size: 12px;"
+        )
         for card in self._kpi_cards:
             card.refresh_theme()
         for col_idx, glossary_key in enumerate(self._COLUMN_GLOSSARY_KEYS):
@@ -427,6 +503,12 @@ class MetricsPanel(QWidget):
         self._lna_badge.setText(
             L("WITH LNA vs. WITHOUT LNA IMPACT", "ΕΠΙΔΡΑΣΗ LNA: ΜΕ LNA vs. ΧΩΡΙΣ LNA")
         )
+        self._lin_badge.setText(
+            L("CASCADED LINEARITY & DYNAMIC RANGE", "ΑΘΡΟΙΣΤΙΚΗ ΓΡΑΜΜΙΚΟΤΗΤΑ & ΔΥΝΑΜΙΚΗ ΠΕΡΙΟΧΗ")
+        )
+        self._lb_badge.setText(
+            L("DOWNLINK LINK BUDGET & MARGIN", "ΙΣΟΖΥΓΙΟ ΣΥΝΔΕΣΗΣ ΚΑΘΟΔΟΥ & ΠΕΡΙΘΩΡΙΟ")
+        )
         self._table_title.setText(
             L("STAGE-BY-STAGE FRIIS BREAKDOWN", "ΑΝΑΛΥΣΗ FRIIS ΑΝΑ ΒΑΘΜΙΔΑ")
         )
@@ -458,6 +540,8 @@ class MetricsPanel(QWidget):
             for card in self._kpi_cards:
                 card.set_values("—", L("No valid chain result", "Χωρίς έγκυρη αλυσίδα"))
             self.lna_comparison_card.setVisible(False)
+            self.linearity_card.setVisible(False)
+            self.link_budget_card.setVisible(False)
             self.stage_table.setRowCount(0)
             return
 
@@ -545,6 +629,52 @@ class MetricsPanel(QWidget):
                 f"[Δ = {_fmt(comp.delta_tsys_k, signed=True)} K] &nbsp;|&nbsp; "
                 f"<b>SNR<sub>out</sub>:</b> {_fmt(comp.with_lna_snr_out_db)} dB {vs_txt} {_fmt(comp.without_lna_snr_out_db)} dB &nbsp;|&nbsp; "
                 f"<b>G/T:</b> {_fmt(comp.with_lna_g_over_t_db_k)} {vs_txt} {_fmt(comp.without_lna_g_over_t_db_k)} dB/K"
+            )
+
+        # Cascaded Linearity Card
+        lin = result.linearity
+        if lin is None:
+            self.linearity_card.setVisible(False)
+        else:
+            self.linearity_card.setVisible(True)
+            self.lin_sfdr_lbl.setStyleSheet(
+                f"font-size: 13px; font-weight: 700; color: {COLORS['info']};"
+            )
+            self.lin_sfdr_lbl.setText(f"SFDR = {_fmt(lin.sfdr_db)} dB")
+            lim_name = lin.limiting_stage_name or "—"
+            self.lin_details_lbl.setText(
+                f"<b>IIP<sub>3</sub>:</b> {_fmt(lin.iip3_dbm, signed=True)} dBm &nbsp;|&nbsp; "
+                f"<b>OIP<sub>3</sub>:</b> {_fmt(lin.oip3_dbm, signed=True)} dBm &nbsp;|&nbsp; "
+                f"<b>P<sub>1dB,in</sub>:</b> {_fmt(lin.p1db_in_dbm, signed=True)} dBm &nbsp;|&nbsp; "
+                f"<b>P<sub>1dB,out</sub>:</b> {_fmt(lin.p1db_out_dbm, signed=True)} dBm<br>"
+                f"<b>MDS:</b> {_fmt(lin.mds_dbm, signed=True)} dBm &nbsp;|&nbsp; "
+                f"<b>{L('1-dB Margin:', 'Περιθώριο 1 dB:')}</b> {_fmt(lin.compression_margin_db, signed=True)} dB &nbsp;|&nbsp; "
+                f"<b>{L('Limiting Stage:', 'Περιοριστική Βαθμίδα:')}</b> {lim_name}"
+            )
+
+        # Downlink Link Budget Card
+        lb = result.link_budget
+        if lb is None:
+            self.link_budget_card.setVisible(False)
+        else:
+            self.link_budget_card.setVisible(True)
+            m_color = COLORS["ok"] if lb.is_link_closed else COLORS["error"]
+            m_tag = L("CLOSED", "ΕΠΙΤΥΧΗΣ") if lb.is_link_closed else L("OPEN / NEGATIVE", "ΑΡΝΗΤΙΚΟ")
+            self.lb_margin_lbl.setStyleSheet(
+                f"font-size: 13px; font-weight: 700; color: {m_color};"
+            )
+            self.lb_margin_lbl.setText(
+                f"{L('Link Margin:', 'Περιθώριο Ζεύξης:')} {_fmt(lb.link_margin_db, signed=True)} dB ({m_tag})"
+            )
+            self.lb_details_lbl.setText(
+                f"<b>MODCOD:</b> {lb.modcod_name} &nbsp;|&nbsp; "
+                f"<b>EIRP:</b> {_fmt(lb.eirp_dbw, signed=True)} dBW &nbsp;|&nbsp; "
+                f"<b>FSPL:</b> {_fmt(lb.fspl_db)} dB &nbsp;|&nbsp; "
+                f"<b>S<sub>i</sub>:</b> {_fmt(lb.signal_in_dbw, signed=True)} dBW<br>"
+                f"<b>C/N<sub>0</sub>:</b> {_fmt(lb.c_n0_db_hz)} dB-Hz &nbsp;|&nbsp; "
+                f"<b>E<sub>b</sub>/N<sub>0</sub>:</b> {_fmt(lb.eb_n0_db)} dB "
+                f"({L('Req:', 'Απαιτ.:')} {_fmt(lb.required_eb_n0_db)} dB) &nbsp;|&nbsp; "
+                f"<b>R<sub>b</sub>:</b> {_fmt(lb.bit_rate_bps / 1e6)} Mbps"
             )
 
         # Stage-by-Stage Table

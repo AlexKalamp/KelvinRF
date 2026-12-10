@@ -50,6 +50,18 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                 "bandwidth_hz": float(block.bandwidth_hz),
                 "antenna_loss_db": float(block.antenna_loss_db),
                 "antenna_phys_temp_k": float(block.antenna_phys_temp_k),
+                "link_budget_enabled": bool(block.link_budget_enabled),
+                "eirp_dbw": float(block.eirp_dbw),
+                "slant_range_km": float(block.slant_range_km),
+                "atm_loss_db": float(block.atm_loss_db),
+                "rain_fade_db": float(block.rain_fade_db),
+                "rain_temp_k": float(block.rain_temp_k),
+                "misc_loss_db": float(block.misc_loss_db),
+                "sky_temp_k": float(block.sky_temp_k),
+                "ground_temp_k": float(block.ground_temp_k),
+                "bit_rate_bps": float(block.bit_rate_bps),
+                "required_eb_n0_db": float(block.required_eb_n0_db),
+                "modcod_name": str(block.modcod_name),
             }
         )
     elif isinstance(block, CableBlock):
@@ -91,6 +103,8 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                     if block.max_input_power_dbm is not None
                     else None
                 ),
+                "iip3_dbm": float(block.iip3_dbm) if block.iip3_dbm is not None else None,
+                "p1db_in_dbm": float(block.p1db_in_dbm) if block.p1db_in_dbm is not None else None,
             }
         )
     elif isinstance(block, LNBBlock):
@@ -107,6 +121,8 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                     if block.max_input_power_dbm is not None
                     else None
                 ),
+                "iip3_dbm": float(block.iip3_dbm) if block.iip3_dbm is not None else None,
+                "p1db_in_dbm": float(block.p1db_in_dbm) if block.p1db_in_dbm is not None else None,
             }
         )
     elif isinstance(block, MixerBlock):
@@ -117,6 +133,8 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                 "noise_temp_k": block.noise_temp_k,
                 "noise_input_mode": block.noise_input_mode.value,
                 "sideband": block.sideband.value,
+                "iip3_dbm": float(block.iip3_dbm) if block.iip3_dbm is not None else None,
+                "p1db_in_dbm": float(block.p1db_in_dbm) if block.p1db_in_dbm is not None else None,
             }
         )
     elif isinstance(block, LocalOscillatorBlock):
@@ -128,6 +146,8 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                 "noise_figure_db": block.noise_figure_db,
                 "noise_temp_k": block.noise_temp_k,
                 "noise_input_mode": block.noise_input_mode.value,
+                "iip3_dbm": float(block.iip3_dbm) if block.iip3_dbm is not None else None,
+                "p1db_in_dbm": float(block.p1db_in_dbm) if block.p1db_in_dbm is not None else None,
             }
         )
     else:
@@ -178,6 +198,18 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             bandwidth_hz=float(raw.get("bandwidth_hz", 36.0e6)),
             antenna_loss_db=float(raw.get("antenna_loss_db", 0.0)),
             antenna_phys_temp_k=float(raw.get("antenna_phys_temp_k", 290.0)),
+            link_budget_enabled=bool(raw.get("link_budget_enabled", False)),
+            eirp_dbw=float(raw.get("eirp_dbw", 52.0)),
+            slant_range_km=float(raw.get("slant_range_km", 37_500.0)),
+            atm_loss_db=float(raw.get("atm_loss_db", 0.3)),
+            rain_fade_db=float(raw.get("rain_fade_db", 0.0)),
+            rain_temp_k=float(raw.get("rain_temp_k", 275.0)),
+            misc_loss_db=float(raw.get("misc_loss_db", 0.5)),
+            sky_temp_k=float(raw.get("sky_temp_k", 25.0)),
+            ground_temp_k=float(raw.get("ground_temp_k", 25.0)),
+            bit_rate_bps=float(raw.get("bit_rate_bps", 20.0e6)),
+            required_eb_n0_db=float(raw.get("required_eb_n0_db", 5.5)),
+            modcod_name=str(raw.get("modcod_name", "QPSK 3/4 (DVB-S2)")),
         )
 
     if block_type == BlockType.CABLE:
@@ -236,6 +268,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
 
     nf_val = float(raw["noise_figure_db"]) if raw.get("noise_figure_db") is not None else None
     te_val = float(raw["noise_temp_k"]) if raw.get("noise_temp_k") is not None else None
+    iip3_val = float(raw["iip3_dbm"]) if raw.get("iip3_dbm") is not None else None
+    p1db_val = float(raw["p1db_in_dbm"]) if raw.get("p1db_in_dbm") is not None else None
 
     if block_type == BlockType.LNA:
         raw_max_pin = raw.get("max_input_power_dbm", -20.0)
@@ -250,6 +284,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
             max_input_power_dbm=max_pin,
+            iip3_dbm=iip3_val,
+            p1db_in_dbm=p1db_val,
         )
 
     if block_type == BlockType.LNB:
@@ -272,6 +308,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             lo_freq_hz=float(raw.get("lo_freq_hz", 10.6e9)),
             sideband=sideband,
             max_input_power_dbm=max_pin,
+            iip3_dbm=iip3_val,
+            p1db_in_dbm=p1db_val,
         )
 
     if block_type == BlockType.MIXER:
@@ -290,6 +328,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
             sideband=sideband,
+            iip3_dbm=iip3_val,
+            p1db_in_dbm=p1db_val,
         )
 
     if block_type == BlockType.IF_AMPLIFIER:
@@ -302,6 +342,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
+            iip3_dbm=iip3_val,
+            p1db_in_dbm=p1db_val,
         )
 
     raise ValueError(f"Unhandled block type {block_type!r}.")
@@ -480,6 +522,48 @@ def export_analysis_csv(analysis: ChainAnalysisResult, path: str | Path) -> None
                         _fmt_csv_float(c.delta_g_over_t_db),
                         "dB/K",
                     ),
+                ]
+            )
+            writer.writerow([])
+
+        # Section 2b: Optional Cascaded Linearity & Dynamic Range
+        if analysis.linearity is not None:
+            lin = analysis.linearity
+            writer.writerow(["[Linearity & Dynamic Range]"])
+            writer.writerow(["Metric", "Value", "Unit"])
+            writer.writerows(
+                [
+                    ("Cascaded IIP3", _fmt_csv_float(lin.iip3_dbm), "dBm"),
+                    ("Cascaded OIP3", _fmt_csv_float(lin.oip3_dbm), "dBm"),
+                    ("Cascaded P1dB_in", _fmt_csv_float(lin.p1db_in_dbm), "dBm"),
+                    ("Cascaded P1dB_out", _fmt_csv_float(lin.p1db_out_dbm), "dBm"),
+                    ("Minimum Detectable Signal MDS", _fmt_csv_float(lin.mds_dbm), "dBm"),
+                    ("Spurious-Free Dynamic Range SFDR", _fmt_csv_float(lin.sfdr_db), "dB"),
+                    ("Compression Headroom", _fmt_csv_float(lin.compression_margin_db), "dB"),
+                    ("Limiting Stage", lin.limiting_stage_name or "", ""),
+                ]
+            )
+            writer.writerow([])
+
+        # Section 2c: Optional Downlink Link Margin
+        if analysis.link_budget is not None:
+            lb = analysis.link_budget
+            writer.writerow(["[Downlink Link Margin]"])
+            writer.writerow(["Metric", "Value", "Unit"])
+            writer.writerows(
+                [
+                    ("Satellite EIRP", _fmt_csv_float(lb.eirp_dbw), "dBW"),
+                    ("Slant Range", _fmt_csv_float(lb.slant_range_km), "km"),
+                    ("Free-Space Path Loss FSPL", _fmt_csv_float(lb.fspl_db), "dB"),
+                    ("Atmospheric Loss", _fmt_csv_float(lb.atm_loss_db), "dB"),
+                    ("Rain Fade A_rain", _fmt_csv_float(lb.rain_fade_db), "dB"),
+                    ("Misc Losses", _fmt_csv_float(lb.misc_loss_db), "dB"),
+                    ("Bit Rate Rb", _fmt_csv_float(lb.bit_rate_bps), "bps"),
+                    ("MODCOD", lb.modcod_name, ""),
+                    ("Received Eb/N0", _fmt_csv_float(lb.eb_n0_db), "dB"),
+                    ("Required Eb/N0", _fmt_csv_float(lb.required_eb_n0_db), "dB"),
+                    ("Link Margin", _fmt_csv_float(lb.link_margin_db), "dB"),
+                    ("Link Closed", "YES" if lb.is_link_closed else "NO", ""),
                 ]
             )
             writer.writerow([])

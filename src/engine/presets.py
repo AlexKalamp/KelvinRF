@@ -87,6 +87,8 @@ def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
                 gain_db=25.0,
                 noise_figure_db=0.8,
                 noise_input_mode=NoiseInputMode.NF_DB,
+                iip3_dbm=0.0,
+                p1db_in_dbm=-10.0,
             )
         )
         x += step
@@ -109,6 +111,8 @@ def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
         gain_db=-7.0,
         noise_figure_db=7.0,
         sideband=MixerSideband.LOW_SIDE,
+        iip3_dbm=12.0,
+        p1db_in_dbm=2.0,
     )
     lo = LocalOscillatorBlock(
         id="lo1",
@@ -127,6 +131,8 @@ def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
             gain_db=30.0,
             noise_figure_db=6.0,
             noise_input_mode=NoiseInputMode.NF_DB,
+            iip3_dbm=15.0,
+            p1db_in_dbm=5.0,
         )
     )
 
@@ -173,6 +179,8 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
                 gain_db=25.0,
                 noise_figure_db=0.8,
                 noise_input_mode=NoiseInputMode.NF_DB,
+                iip3_dbm=0.0,
+                p1db_in_dbm=-10.0,
             )
         )
         x += step
@@ -195,6 +203,8 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
         gain_db=-6.0,
         noise_figure_db=7.0,
         sideband=MixerSideband.LOW_SIDE,
+        iip3_dbm=12.0,
+        p1db_in_dbm=2.0,
     )
     lo1 = LocalOscillatorBlock(
         id="lo1",
@@ -213,6 +223,8 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
             gain_db=20.0,
             noise_figure_db=4.0,
             noise_input_mode=NoiseInputMode.NF_DB,
+            iip3_dbm=15.0,
+            p1db_in_dbm=5.0,
         )
     )
     x += step
@@ -224,6 +236,8 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
         gain_db=-6.0,
         noise_figure_db=8.0,
         sideband=MixerSideband.HIGH_SIDE,
+        iip3_dbm=14.0,
+        p1db_in_dbm=4.0,
     )
     lo2 = LocalOscillatorBlock(
         id="lo2",
@@ -242,6 +256,8 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
             gain_db=25.0,
             noise_figure_db=6.0,
             noise_input_mode=NoiseInputMode.NF_DB,
+            iip3_dbm=18.0,
+            p1db_in_dbm=8.0,
         )
     )
 
@@ -510,6 +526,8 @@ def _build_ku_vsat_odu_lnb() -> ReceiverTopology:
         lo_freq_hz=10.6e9,
         sideband=MixerSideband.LOW_SIDE,
         max_input_power_dbm=-25.0,
+        iip3_dbm=-20.0,
+        p1db_in_dbm=-30.0,
     )
     ifl = CableBlock(
         id="ifl",
@@ -536,6 +554,8 @@ def _build_ku_vsat_odu_lnb() -> ReceiverTopology:
         gain_db=20.0,
         noise_figure_db=6.0,
         noise_input_mode=NoiseInputMode.NF_DB,
+        iip3_dbm=18.0,
+        p1db_in_dbm=8.0,
     )
     _wire_chain(topo, [ant, omt, lnb, ifl, if_bpf, idu_amp])
     return topo
@@ -579,6 +599,8 @@ def _build_superhet_fig_8_18() -> ReceiverTopology:
         gain_db=25.0,
         noise_figure_db=0.8,
         noise_input_mode=NoiseInputMode.NF_DB,
+        iip3_dbm=0.0,
+        p1db_in_dbm=-10.0,
     )
     rf_bpf = BandPassFilterBlock(
         id="rf_bpf",
@@ -598,6 +620,8 @@ def _build_superhet_fig_8_18() -> ReceiverTopology:
         gain_db=-7.0,
         noise_figure_db=7.0,
         sideband=MixerSideband.LOW_SIDE,
+        iip3_dbm=14.0,
+        p1db_in_dbm=4.0,
     )
     lo = LocalOscillatorBlock(
         id="lo1",
@@ -623,6 +647,115 @@ def _build_superhet_fig_8_18() -> ReceiverTopology:
         gain_db=30.0,
         noise_figure_db=6.0,
         noise_input_mode=NoiseInputMode.NF_DB,
+        iip3_dbm=16.0,
+        p1db_in_dbm=6.0,
+    )
+    _wire_chain(topo, [ant, omt, lna, rf_bpf, mix, if_bpf, if_amp])
+    topo.add_block(lo)
+    topo.connect(lo.id, mix.id, ConnectionKind.LO)
+    return topo
+
+
+def _build_geo_ku_link_margin() -> ReceiverTopology:
+    topo = ReceiverTopology(
+        name="GEO Ku-Band Downlink Link Margin & Linearity",
+        description=(
+            "End-to-end 12 GHz GEO Ku-band downlink budget (EIRP = 52 dBW, slant range = 37,500 km, "
+            "1.5 dB rain fade, 20 Mbps QPSK 3/4) coupled with cascaded IIP3/SFDR linearity analysis."
+        ),
+    )
+    x = 80.0
+    y = 200.0
+    step = 220.0
+    ant = RxAntennaBlock(
+        id="ant",
+        name="1.2m Ku-Band Dish",
+        position=(x, y),
+        noise_temp_k=50.0,
+        gain_dbi=42.0,
+        signal_power_dbw=-113.82,
+        rf_freq_hz=12.0e9,
+        bandwidth_hz=25.0e6,
+        antenna_loss_db=0.1,
+        link_budget_enabled=True,
+        eirp_dbw=52.0,
+        slant_range_km=37_500.0,
+        atm_loss_db=0.3,
+        rain_fade_db=1.5,
+        misc_loss_db=0.5,
+        sky_temp_k=25.0,
+        ground_temp_k=25.0,
+        bit_rate_bps=20.0e6,
+        required_eb_n0_db=5.5,
+        modcod_name="QPSK 3/4 (DVB-S2)",
+    )
+    omt = DiplexerOMTBlock(
+        id="omt",
+        name="Feed Diplexer / OMT",
+        position=(x + step, y),
+        loss_db=0.3,
+        physical_temp_k=T0_KELVIN,
+        polarization_mismatch_deg=0.0,
+        tx_rx_isolation_db=80.0,
+    )
+    lna = LNABlock(
+        id="lna",
+        name="HEMT LNA",
+        position=(x + 2 * step, y),
+        gain_db=25.0,
+        noise_figure_db=0.8,
+        noise_input_mode=NoiseInputMode.NF_DB,
+        max_input_power_dbm=-20.0,
+        iip3_dbm=2.0,
+        p1db_in_dbm=-8.0,
+    )
+    rf_bpf = BandPassFilterBlock(
+        id="rf_bpf",
+        name="RF Image-Reject BPF",
+        position=(x + 3 * step, y),
+        loss_db=1.0,
+        physical_temp_k=T0_KELVIN,
+        center_freq_hz=12.0e9,
+        bandwidth_hz=500.0e6,
+        image_rejection_db=50.0,
+        constrain_noise_bandwidth=False,
+    )
+    mix = MixerBlock(
+        id="mix1",
+        name="Downconverter",
+        position=(x + 4 * step, y),
+        gain_db=-7.0,
+        noise_figure_db=7.0,
+        sideband=MixerSideband.LOW_SIDE,
+        iip3_dbm=15.0,
+        p1db_in_dbm=5.0,
+    )
+    lo = LocalOscillatorBlock(
+        id="lo1",
+        name="LO (10.6 GHz)",
+        position=(x + 4 * step, y + 160.0),
+        lo_freq_hz=10.6e9,
+    )
+    if_bpf = BandPassFilterBlock(
+        id="if_bpf",
+        name="IF Channel BPF",
+        position=(x + 5 * step, y),
+        loss_db=1.2,
+        physical_temp_k=T0_KELVIN,
+        center_freq_hz=1.4e9,
+        bandwidth_hz=25.0e6,
+        image_rejection_db=45.0,
+        constrain_noise_bandwidth=True,
+    )
+    if_amp = IFAmplifierBlock(
+        id="if_amp",
+        name="IF Amplifier",
+        position=(x + 6 * step, y),
+        gain_db=30.0,
+        noise_figure_db=6.0,
+        noise_input_mode=NoiseInputMode.NF_DB,
+        iip3_dbm=18.0,
+        p1db_in_dbm=8.0,
     )
     _wire_chain(topo, [ant, omt, lna, rf_bpf, mix, if_bpf, if_amp])
     topo.add_block(lo)
@@ -722,6 +855,13 @@ _PRESET_REGISTRY: list[PresetInfo] = [
         description="Complete textbook superheterodyne chain with OMT, LNA, RF Image-Reject BPF, Mixer + LO, IF Channel BPF, and IF Amplifier.",
         builder=_build_superhet_fig_8_18,
     ),
+    PresetInfo(
+        id="geo_ku_link_margin",
+        name="GEO Ku-Band Downlink Link Margin & Linearity",
+        category="Link Budget & Linearity",
+        description="Complete 12 GHz GEO Ku-band downlink (EIRP=52 dBW, FSPL, 1.5 dB rain fade, QPSK 3/4) + cascaded IIP3/SFDR linearity.",
+        builder=_build_geo_ku_link_margin,
+    ),
 ]
 
 
@@ -790,6 +930,11 @@ _PRESET_TRANSLATIONS_EL: dict[str, tuple[str, str, str]] = {
         "Superhet Σχ. 8.18 (Φίλτρα RF & IF BPF)",
         "Αναφορά Μαθήματος",
         "Πλήρης υπερετερόδυνη αλυσίδα βιβλίου με OMT, LNA, φίλτρο απόρριψης ειδώλου RF, Μείκτη + LO, φίλτρο IF και Ενισχυτή IF.",
+    ),
+    "geo_ku_link_margin": (
+        "Γεωσύγχρονη Ζεύξη Ku-Band (Link Margin & Γραμμικότητα)",
+        "Ισολογισμός Ζεύξης & Γραμμικότητα",
+        "Πλήρης δορυφορική ζεύξη Ku-Band 12 GHz (EIRP=52 dBW, FSPL, 1.5 dB βροχή, QPSK 3/4) με ανάλυση IIP3/SFDR.",
     ),
 }
 

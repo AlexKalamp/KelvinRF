@@ -836,6 +836,159 @@ def _build_system_and_snr_sections(
     return sections
 
 
+def _build_linearity_section(
+    analysis: ChainAnalysisResult,
+    section_num: int,
+) -> Optional[DerivationSection]:
+    """Build step-by-step cascaded IIP3, OIP3, P1dB, MDS, and SFDR derivation."""
+    lin = analysis.linearity
+    if lin is None:
+        return None
+    lim_txt = _esc_latex = (lin.limiting_stage_name or "—").replace("_", r"\_")
+    steps = (
+        DerivationStep(
+            subtitle=L(
+                "Cascaded Third-Order Intercept & Compression",
+                "Αθροιστικό Σημείο Αποκοπής 3ης Τάξης & Συμπίεση",
+            ),
+            equations=(
+                (
+                    r"\frac{1}{\mathrm{IIP}_{3,\mathrm{cas}}} = \sum_{k} \frac{G_{\mathrm{prev},k}}{\mathrm{IIP}_{3,k}}",
+                    "1/IIP3_cas = sum(G_prev,k / IIP3_k)",
+                ),
+                (
+                    rf"\mathrm{{IIP}}_{{3,\mathrm{{cas}}}} = {_lnum(lin.iip3_dbm, signed=True)}\;\mathrm{{dBm}}, \quad "
+                    rf"\mathrm{{OIP}}_{{3,\mathrm{{cas}}}} = {_lnum(lin.oip3_dbm, signed=True)}\;\mathrm{{dBm}}",
+                    f"IIP3_cas = {lin.iip3_dbm:.2f} dBm, OIP3_cas = {lin.oip3_dbm:.2f} dBm",
+                ),
+                (
+                    rf"\mathrm{{P}}_{{1\mathrm{{dB,in}}}} = {_lnum(lin.p1db_in_dbm, signed=True)}\;\mathrm{{dBm}}, \quad "
+                    rf"\mathrm{{P}}_{{1\mathrm{{dB,out}}}} = {_lnum(lin.p1db_out_dbm, signed=True)}\;\mathrm{{dBm}}",
+                    f"P1dB_in = {lin.p1db_in_dbm:.2f} dBm, P1dB_out = {lin.p1db_out_dbm:.2f} dBm",
+                ),
+                (
+                    rf"\Delta P_{{1\mathrm{{dB}}}} = \mathrm{{P}}_{{1\mathrm{{dB,in}}}} - S_{{i,\mathrm{{dBm}}}} = "
+                    rf"{_lnum(lin.compression_margin_db, signed=True)}\;\mathrm{{dB}}",
+                    f"Compression margin = {lin.compression_margin_db:+.2f} dB",
+                ),
+            ),
+            explanation=L(
+                f"Harmonic reciprocal power summation across nonlinear stages (limiting stage: {lim_txt}). "
+                "Upstream gain amplifies downstream distortion requirements.",
+                f"Αρμονική άθροιση αντίστροφων ισχύων στις μη γραμμικές βαθμίδες (περιοριστική βαθμίδα: {lim_txt}). "
+                "Το προηγούμενο κέρδος εντείνει την επίδραση των επόμενων βαθμίδων.",
+            ),
+        ),
+        DerivationStep(
+            subtitle=L(
+                "Minimum Detectable Signal & SFDR",
+                "Ελάχιστο Ανιχνεύσιμο Σήμα & Δυναμική Περιοχή SFDR",
+            ),
+            equations=(
+                (
+                    rf"\mathrm{{MDS}} = 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}} B\right) + 30 = "
+                    rf"{_lnum(lin.mds_dbm, signed=True)}\;\mathrm{{dBm}}",
+                    f"MDS = {lin.mds_dbm:.2f} dBm",
+                ),
+                (
+                    rf"\mathrm{{SFDR}} = \frac{{2}}{{3}}\left(\mathrm{{IIP}}_{{3,\mathrm{{cas}}}} - \mathrm{{MDS}}\right) = "
+                    rf"{_lnum(lin.sfdr_db)}\;\mathrm{{dB}}",
+                    f"SFDR = (2/3) * (IIP3_cas - MDS) = {lin.sfdr_db:.2f} dB",
+                ),
+            ),
+            explanation=L(
+                "SFDR defines the usable dynamic range between the thermal noise floor (MDS) and third-order "
+                "intermodulation products reaching the noise floor.",
+                "Η SFDR ορίζει τη διαθέσιμη δυναμική περιοχή μεταξύ του κατωφλίου θορύβου (MDS) και των "
+                "παραμορφώσεων ενδοδιαμόρφωσης 3ης τάξης.",
+            ),
+        ),
+    )
+    return DerivationSection(
+        title=L(
+            f"{section_num}. Cascaded Linearity & Dynamic Range",
+            f"{section_num}. Αθροιστική Γραμμικότητα & Δυναμική Περιοχή",
+        ),
+        summary=L(
+            "IIP3, OIP3, 1-dB compression margin, MDS, and spurious-free dynamic range.",
+            "IIP3, OIP3, περιθώριο συμπίεσης 1 dB, MDS και δυναμική περιοχή SFDR.",
+        ),
+        steps=steps,
+    )
+
+
+def _build_link_budget_section(
+    analysis: ChainAnalysisResult,
+    section_num: int,
+) -> Optional[DerivationSection]:
+    """Build step-by-step Friis free-space path loss and Eb/N0 link margin derivation."""
+    lb = analysis.link_budget
+    if lb is None:
+        return None
+    steps = (
+        DerivationStep(
+            subtitle=L(
+                "Free-Space Path Loss & Received Power",
+                "Απώλεια Ελεύθερου Χώρου & Ισχύς Λήψης",
+            ),
+            equations=(
+                (
+                    rf"\mathrm{{FSPL}} = 20\log_{{10}}\left(\frac{{4\pi d f}}{{c}}\right) = "
+                    rf"{_lnum(lb.fspl_db)}\;\mathrm{{dB}}",
+                    f"FSPL = {lb.fspl_db:.2f} dB",
+                ),
+                (
+                    rf"S_i = \mathrm{{EIRP}} - \mathrm{{FSPL}} - A_{{\mathrm{{atm}}}} - A_{{\mathrm{{rain}}}} - "
+                    rf"A_{{\mathrm{{misc}}}} + G_{{\mathrm{{Rx}}}} = {_lnum(lb.signal_in_dbw, signed=True)}\;\mathrm{{dBW}}",
+                    f"Si = {lb.signal_in_dbw:.2f} dBW",
+                ),
+            ),
+            explanation=L(
+                f"Computed at RF = {format_frequency(analysis.rf_freq_hz)} over slant range d = {lb.slant_range_km:.1f} km.",
+                f"Υπολογισμός στα RF = {format_frequency(analysis.rf_freq_hz)} για απόσταση d = {lb.slant_range_km:.1f} km.",
+            ),
+        ),
+        DerivationStep(
+            subtitle=L(
+                "Carrier-to-Noise Density, Eb/N0 & Link Margin",
+                "Λόγος C/N0, Eb/N0 & Περιθώριο Σύνδεσης",
+            ),
+            equations=(
+                (
+                    rf"\frac{{C}}{{N_0}} = S_i - 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}}\right) = "
+                    rf"{_lnum(lb.c_n0_db_hz)}\;\mathrm{{dB}}\mathrm{{-}}\mathrm{{Hz}}",
+                    f"C/N0 = {lb.c_n0_db_hz:.2f} dB-Hz",
+                ),
+                (
+                    rf"\frac{{E_b}}{{N_0}} = \frac{{C}}{{N_0}} - 10\log_{{10}}\left(R_b\right) = "
+                    rf"{_lnum(lb.eb_n0_db)}\;\mathrm{{dB}}",
+                    f"Eb/N0 = {lb.eb_n0_db:.2f} dB",
+                ),
+                (
+                    rf"M_{{\mathrm{{link}}}} = \frac{{E_b}}{{N_0}} - \left(\frac{{E_b}}{{N_0}}\right)_{{\mathrm{{req}}}} = "
+                    rf"{_lnum(lb.link_margin_db, signed=True)}\;\mathrm{{dB}}",
+                    f"Link Margin = {lb.link_margin_db:+.2f} dB",
+                ),
+            ),
+            explanation=L(
+                f"MODCOD preset: {lb.modcod_name} at bit rate Rb = {lb.bit_rate_bps / 1e6:.2f} Mbps.",
+                f"Διαμόρφωση MODCOD: {lb.modcod_name} με ρυθμό Rb = {lb.bit_rate_bps / 1e6:.2f} Mbps.",
+            ),
+        ),
+    )
+    return DerivationSection(
+        title=L(
+            f"{section_num}. Downlink Link Budget & Margin",
+            f"{section_num}. Ισοζύγιο Σύνδεσης Καθόδου & Περιθώριο",
+        ),
+        summary=L(
+            "Orbital geometry path loss, rain fade, G/T-linked C/N0, Eb/N0, and closure margin.",
+            "Απώλεια διαδρομής, εξασθένηση βροχής, C/N0, Eb/N0 και περιθώριο κλεισίματος σύνδεσης.",
+        ),
+        steps=steps,
+    )
+
+
 def _build_raw_latex(
     topology_name: str,
     architecture_type: str,
@@ -903,6 +1056,14 @@ def build_circuit_derivation(
         next_num += 1
 
     sections.extend(_build_system_and_snr_sections(stage_blocks, analysis, next_num))
+
+    lin_sec = _build_linearity_section(analysis, len(sections) + 1)
+    if lin_sec is not None:
+        sections.append(lin_sec)
+
+    lb_sec = _build_link_budget_section(analysis, len(sections) + 1)
+    if lb_sec is not None:
+        sections.append(lb_sec)
 
     sec_tuple = tuple(sections)
     raw_latex = _build_raw_latex(

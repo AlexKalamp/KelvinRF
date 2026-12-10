@@ -132,7 +132,7 @@ class TestMathRendererAndGlossary:
 
     def test_report_equations_prerender(self) -> None:
         eqs = render_report_equations_pngs()
-        assert len(eqs) == 7
+        assert len(eqs) == 9
         for title, png_bytes, lw, lh in eqs:
             assert title
             assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"

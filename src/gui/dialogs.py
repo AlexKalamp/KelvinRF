@@ -248,6 +248,13 @@ class FormulaReferenceDialog(QDialog):
               {eq(r"T_{A,\mathrm{eff}} = \frac{T_A}{L_A} + T_{\mathrm{phys},A}\!\left(1 - \frac{1}{L_A}\right)", "T_A,eff = T_A/L_A + T_phys*(1 - 1/L_A)")}
               {eq(r"G_{\mathrm{rx,eff}}\ [\mathrm{dBi}] = G_{\mathrm{rx}}\ [\mathrm{dBi}] - L_A\ [\mathrm{dB}]", "G_rx,eff = G_rx - L_A [dBi]")}
             </div>
+
+            <h3>{L("Cascaded Linearity &amp; Dynamic Range (IIP₃, P₁dB, MDS, SFDR)", "Αθροιστική Γραμμικότητα &amp; Δυναμική Περιοχή (IIP₃, P₁dB, MDS, SFDR)")}</h3>
+            <div class="eq-card">
+              {eq(r"\frac{1}{\mathrm{IIP}_{3,\mathrm{cas}}} = \sum_{k} \frac{G_{\mathrm{prev},k}}{\mathrm{IIP}_{3,k}},\quad \mathrm{OIP}_{3,\mathrm{cas}}\ [\mathrm{dBm}] = \mathrm{IIP}_{3,\mathrm{cas}}\ [\mathrm{dBm}] + G_{\mathrm{tot}}\ [\mathrm{dB}]", "1/IIP3_cas = sum(G_prev,k / IIP3_k)")}
+              {eq(r"\frac{1}{\mathrm{P}_{1\mathrm{dB,in}}} = \sum_{k} \frac{G_{\mathrm{prev},k}}{\mathrm{P}_{1\mathrm{dB,in},k}},\quad \mathrm{MDS}\ [\mathrm{dBm}] = 10\log_{10}(k_B T_{\mathrm{sys}} B_{\mathrm{eff}}) + 30", "1/P1dB = sum(G_prev,k / P1dB_k)")}
+              {eq(r"\mathrm{SFDR}\ [\mathrm{dB}] = \frac{2}{3}\left(\mathrm{IIP}_{3,\mathrm{cas}} - \mathrm{MDS}\right)", "SFDR = 2/3 * (IIP3_cas - MDS)")}
+            </div>
             """
         )
 
@@ -290,6 +297,12 @@ class FormulaReferenceDialog(QDialog):
             <h3>{L("With-LNA vs. Without-LNA Impact", "Επίδραση Με LNA vs. Χωρίς LNA")}</h3>
             <div class="eq-card">
               {eq(r"\Delta\mathrm{SNR}_{\mathrm{LNA}} = \mathrm{SNR}_{\mathrm{out,LNA}} - \mathrm{SNR}_{\mathrm{out,noLNA}} = 10\log_{10}\!\left(\frac{T_{\mathrm{sys,noLNA}}}{T_{\mathrm{sys,LNA}}}\right)\ [\mathrm{dB}]", "dSNR_LNA = 10*log10(T_sys,noLNA / T_sys,LNA)")}
+            </div>
+
+            <h3>{L("Downlink Free-Space Path Loss &amp; Eb/N₀ Link Margin", "Απώλεια Ελεύθερου Χώρου &amp; Περιθώριο Ζεύξης Eb/N₀")}</h3>
+            <div class="eq-card">
+              {eq(r"\mathrm{FSPL} = 20\log_{10}\!\left(\frac{4\pi d f}{c}\right)\ [\mathrm{dB}],\quad S_i = \mathrm{EIRP} - \mathrm{FSPL} - A_{\mathrm{atm}} - A_{\mathrm{rain}} - A_{\mathrm{misc}} + G_{\mathrm{rx,eff}}", "FSPL = 20*log10(4*pi*d*f/c)")}
+              {eq(r"\frac{E_b}{N_0} = \frac{C}{N_0} - 10\log_{10}(R_b)\ [\mathrm{dB}],\quad M_{\mathrm{link}} = \frac{E_b}{N_0} - \left(\frac{E_b}{N_0}\right)_{\mathrm{req}}", "Eb/N0 = C/N0 - 10*log10(Rb)")}
             </div>
             """
         )

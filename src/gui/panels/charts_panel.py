@@ -29,13 +29,20 @@ from PySide6.QtWidgets import (
 )
 
 from src.engine.calculator import ChainAnalysisResult, analyze_topology
+from src.engine.constants import format_frequency
 from src.engine.models import (
+    BandPassFilterBlock,
+    BlockType,
     ConnectionKind,
     LNABlock,
     LNBBlock,
     NoiseInputMode,
     ReceiverTopology,
     RxAntennaBlock,
+)
+from src.engine.scenarios import (
+    sweep_lna_noise_linearity_tradeoff,
+    sweep_rain_fade,
 )
 from src.gui.glossary import bind_glossary, make_glossary_label, refresh_glossary_widgets
 from src.gui.theme import BLOCK_COLORS, COLORS
@@ -157,6 +164,18 @@ class ChartsPanel(QWidget):
             L(
                 "With LNA vs. Without LNA Performance Comparison",
                 "Σύγκριση Απόδοσης: Με LNA vs. Χωρίς LNA",
+            ),
+            L(
+                "Noise vs. Linearity Trade-off (Tsys vs. IIP3 & SFDR)",
+                "Συμβιβασμός Θορύβου vs. Γραμμικότητας (Tsys vs. IIP3 & SFDR)",
+            ),
+            L(
+                "Rain-Fade Link Degradation Sweep (TA, G/T, SNR & Margin)",
+                "Σάρωση Υποβάθμισης Βροχής (TA, G/T, SNR & Περιθώριο)",
+            ),
+            L(
+                "RF / Image / LO / IF Frequency Plan & BPF Passband",
+                "Πλάνο Συχνοτήτων RF / Ειδώλου / LO / IF & Ζώνη BPF",
             ),
         ]
 
@@ -318,8 +337,14 @@ class ChartsPanel(QWidget):
             self._plot_snr_cascade(self._analysis)
         elif view_idx == 2:
             self._plot_lna_sweep(self._topology, self._analysis)
-        else:
+        elif view_idx == 3:
             self._plot_lna_comparison(self._analysis)
+        elif view_idx == 4:
+            self._plot_noise_linearity_tradeoff(self._topology, self._analysis)
+        elif view_idx == 5:
+            self._plot_rain_fade_sweep(self._topology, self._analysis)
+        else:
+            self._plot_frequency_plan(self._topology, self._analysis)
 
         self.canvas.draw_idle()
 
@@ -912,3 +937,237 @@ class ChartsPanel(QWidget):
             )
 
         self._style_legend(ax2, loc="best")
+
+    # ------------------------------------------------------------------
+    # View 4: Noise vs. Linearity Trade-off (T_sys vs. IIP3 & SFDR)
+    # ------------------------------------------------------------------
+
+    def _plot_noise_linearity_tradeoff(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: ChainAnalysisResult,
+    ) -> None:
+        if topology is None:
+            self._draw_centered_message(L("No active topology.", "Δεν υπάρχει ενεργή τοπολογία."))
+            return
+        rows = sweep_lna_noise_linearity_tradeoff(topology)
+        valid_rows = [
+            r for r in rows
+            if math.isfinite(r["t_sys_k"]) and math.isfinite(r["iip3_dbm"]) and math.isfinite(r["sfdr_db"])
+        ]
+        if not valid_rows or analysis.linearity is None:
+            self._draw_centered_message(
+                L(
+                    "Requires an active LNA/LNB and nonlinear stage ratings (IIP3 defined).",
+                    "Απαιτείται ενεργός LNA/LNB και βαθμίδα με ορισμένο IIP3.",
+                )
+            )
+            return
+
+        gains = [r["gain_db"] for r in valid_rows]
+        tsys = [r["t_sys_k"] for r in valid_rows]
+        iip3 = [r["iip3_dbm"] for r in valid_rows]
+        sfdr = [r["sfdr_db"] for r in valid_rows]
+
+        ax1 = self.figure.add_subplot(1, 2, 1)
+        ax2 = self.figure.add_subplot(1, 2, 2)
+        self._style_axes(ax1)
+        self._style_axes(ax2)
+
+        l1 = ax1.plot(gains, tsys, color=COLORS["accent"], linewidth=2.2, label=r"$T_{\mathrm{sys}}$ (K)")
+        ax1.set_xlabel(L("LNA / LNB Gain (dB)", "Απολαβή LNA / LNB (dB)"))
+        ax1.set_ylabel(r"$T_{\mathrm{sys}}$ (K)", color=COLORS["accent"])
+        ax1.tick_params(axis="y", labelcolor=COLORS["accent"])
+
+        ax1_r = ax1.twinx()
+        ax1_r.spines["top"].set_visible(False)
+        ax1_r.spines["right"].set_color(COLORS["border_strong"])
+        ax1_r.tick_params(colors=COLORS["warning"], labelsize=8.5)
+        l2 = ax1_r.plot(gains, iip3, color=COLORS["warning"], linestyle="--", linewidth=2.0, label=r"$\mathrm{IIP}_3$ (dBm)")
+        ax1_r.set_ylabel(r"$\mathrm{IIP}_3$ (dBm)", color=COLORS["warning"])
+
+        chain = topology.ordered_signal_chain(include_disabled=False)
+        cur_lna = next((b for b in chain if isinstance(b, (LNABlock, LNBBlock))), None)
+        if cur_lna is not None:
+            ax1.axvline(cur_lna.gain_db, color=COLORS["ok"], linestyle=":", linewidth=1.4, label=L("Operating G", "Τρέχον G"))
+
+        lines = l1 + l2
+        labels = [ln.get_label() for ln in lines]
+        leg = ax1.legend(lines, labels, loc="best", fontsize=8.0, frameon=True)
+        leg.get_frame().set_facecolor(COLORS["bg_card"])
+        leg.get_frame().set_edgecolor(COLORS["border_strong"])
+        for t in leg.get_texts():
+            t.set_color(COLORS["text_primary"])
+        ax1.set_title(L("Noise vs. Linearity Trade-off", "Συμβιβασμός Θορύβου vs. Γραμμικότητας"))
+
+        ax2.plot(gains, sfdr, color=COLORS["ok"], linewidth=2.2, label=r"$\mathrm{SFDR}$ (dB)")
+        peak_idx = max(range(len(valid_rows)), key=lambda i: sfdr[i])
+        ax2.scatter([gains[peak_idx]], [sfdr[peak_idx]], color=COLORS["accent"], s=45, zorder=5)
+        ax2.annotate(
+            f"{L('Peak', 'Μέγ.')}: {sfdr[peak_idx]:.1f} dB @ {gains[peak_idx]:.0f} dB",
+            xy=(gains[peak_idx], sfdr[peak_idx]),
+            xytext=(0, 8),
+            textcoords="offset points",
+            ha="center",
+            fontsize=8.0,
+            color=COLORS["text_primary"],
+        )
+        if cur_lna is not None:
+            ax2.axvline(cur_lna.gain_db, color=COLORS["warning"], linestyle=":", linewidth=1.4, label=L("Current Gain", "Τρέχουσα Απολαβή"))
+        ax2.set_xlabel(L("LNA / LNB Gain (dB)", "Απολαβή LNA / LNB (dB)"))
+        ax2.set_ylabel(r"$\mathrm{SFDR}$ (dB)")
+        ax2.set_title(L("SFDR vs. LNA Gain", "SFDR συναρτήσει Απολαβής LNA"))
+        self._style_legend(ax2, loc="lower left")
+
+    # ------------------------------------------------------------------
+    # View 5: Rain-Fade Link Degradation Sweep
+    # ------------------------------------------------------------------
+
+    def _plot_rain_fade_sweep(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: ChainAnalysisResult,
+    ) -> None:
+        if topology is None:
+            self._draw_centered_message(L("No active topology.", "Δεν υπάρχει ενεργή τοπολογία."))
+            return
+        rows = sweep_rain_fade(topology)
+        if not rows:
+            self._draw_centered_message(L("No sweep data available.", "Δεν υπάρχουν δεδομένα σάρωσης."))
+            return
+
+        rain_vals = [r["rain_fade_db"] for r in rows]
+        ta_vals = [r["t_a_k"] for r in rows]
+        gt_vals = [r["g_over_t_db_k"] for r in rows]
+        snr_vals = [r["snr_out_db"] for r in rows]
+        margin_vals = [r["link_margin_db"] for r in rows]
+
+        ax1 = self.figure.add_subplot(1, 2, 1)
+        ax2 = self.figure.add_subplot(1, 2, 2)
+        self._style_axes(ax1)
+        self._style_axes(ax2)
+
+        l1 = ax1.plot(rain_vals, ta_vals, color=COLORS["warning"], marker="o", markersize=4, linewidth=2.0, label=r"$T_{A,\mathrm{eff}}$ (K)")
+        ax1.set_xlabel(L("Rain Attenuation $A_{\\mathrm{rain}}$ (dB)", "Εξασθένηση Βροχής $A_{\\mathrm{rain}}$ (dB)"))
+        ax1.set_ylabel(r"$T_{A,\mathrm{eff}}$ (K)", color=COLORS["warning"])
+        ax1.tick_params(axis="y", labelcolor=COLORS["warning"])
+
+        l2: list = []
+        if all(math.isfinite(v) for v in gt_vals):
+            ax1_r = ax1.twinx()
+            ax1_r.spines["top"].set_visible(False)
+            ax1_r.spines["right"].set_color(COLORS["border_strong"])
+            ax1_r.tick_params(colors=COLORS["accent"], labelsize=8.5)
+            l2 = ax1_r.plot(rain_vals, gt_vals, color=COLORS["accent"], linestyle="--", marker="s", markersize=4, linewidth=2.0, label=r"$G/T$ (dB/K)")
+            ax1_r.set_ylabel(r"$G/T$ (dB/K)", color=COLORS["accent"])
+        all_lines = l1 + l2
+        leg = ax1.legend(all_lines, [ln.get_label() for ln in all_lines], loc="best", fontsize=8.0, frameon=True)
+        leg.get_frame().set_facecolor(COLORS["bg_card"])
+        leg.get_frame().set_edgecolor(COLORS["border_strong"])
+        for t in leg.get_texts():
+            t.set_color(COLORS["text_primary"])
+        ax1.set_title(L("Rain-Fade Noise Temp & G/T Degradation", "Επίδραση Βροχής σε TA,eff & G/T"))
+
+        if all(math.isfinite(v) for v in margin_vals):
+            ax2.plot(rain_vals, margin_vals, color=COLORS["ok"], marker="o", markersize=4, linewidth=2.2, label=L("Link Margin (dB)", "Περιθώριο Ζεύξης (dB)"))
+            ax2.axhline(0.0, color=COLORS["error"], linestyle=":", linewidth=1.3, label=L("0 dB Closure Threshold", "Κατώφλι Κλεισίματος 0 dB"))
+            ax2.set_ylabel(L("Link Margin (dB)", "Περιθώριο Ζεύξης (dB)"))
+            ax2.set_title(L("Downlink Margin vs. Rain Fade", "Περιθώριο Ζεύξης συναρτήσει Βροχής"))
+        else:
+            ax2.plot(rain_vals, snr_vals, color=COLORS["info"], marker="o", markersize=4, linewidth=2.2, label=r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)")
+            ax2.set_ylabel(r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)")
+            ax2.set_title(L("Output SNR vs. Rain Fade", "SNR Εξόδου συναρτήσει Βροχής"))
+        ax2.set_xlabel(L("Rain Attenuation $A_{\\mathrm{rain}}$ (dB)", "Εξασθένηση Βροχής $A_{\\mathrm{rain}}$ (dB)"))
+        self._style_legend(ax2, loc="best")
+
+    # ------------------------------------------------------------------
+    # View 6: RF / Image / LO / IF Frequency Plan & BPF Passband Mask
+    # ------------------------------------------------------------------
+
+    def _plot_frequency_plan(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: ChainAnalysisResult,
+    ) -> None:
+        if topology is None:
+            self._draw_centered_message(L("No active topology.", "Δεν υπάρχει ενεργή τοπολογία."))
+            return
+
+        chain = topology.ordered_signal_chain(include_disabled=False)
+        bpfs = [b for b in chain if isinstance(b, BandPassFilterBlock)]
+        freqs_to_scale: list[float] = [analysis.rf_freq_hz, analysis.final_freq_hz]
+        lo_freqs: list[tuple[str, float]] = []
+        img_freqs: list[tuple[str, float]] = []
+        if_freqs: list[tuple[str, float]] = []
+
+        for st in analysis.stages:
+            if st.output_freq_hz is not None:
+                freqs_to_scale.append(st.output_freq_hz)
+                if st.block_type in (BlockType.MIXER, BlockType.LNB):
+                    if_freqs.append((st.block_name, st.output_freq_hz))
+            if st.lo_freq_hz is not None:
+                freqs_to_scale.append(st.lo_freq_hz)
+                lo_freqs.append((st.block_name, st.lo_freq_hz))
+            if st.image_freq_hz is not None:
+                freqs_to_scale.append(st.image_freq_hz)
+                img_freqs.append((st.block_name, st.image_freq_hz))
+        for bpf in bpfs:
+            freqs_to_scale.append(bpf.center_freq_hz + 0.5 * bpf.bandwidth_hz)
+
+        max_f = max((f for f in freqs_to_scale if math.isfinite(f) and f > 0.0), default=1e9)
+        if max_f >= 1e9:
+            scale, unit_lbl = 1e9, "GHz"
+        elif max_f >= 1e6:
+            scale, unit_lbl = 1e6, "MHz"
+        else:
+            scale, unit_lbl = 1e3, "kHz"
+
+        ax = self.figure.add_subplot(111)
+        self._style_axes(ax)
+
+        # Shaded BPF passbands
+        for idx, bpf in enumerate(bpfs):
+            fc = bpf.center_freq_hz / scale
+            half_bw = 0.5 * bpf.bandwidth_hz / scale
+            ax.axvspan(
+                fc - half_bw,
+                fc + half_bw,
+                color=COLORS["info"],
+                alpha=0.16,
+                label=f"{bpf.name} ({format_frequency(bpf.center_freq_hz)}, rej={bpf.image_rejection_db:.0f} dB)" if idx < 3 else None,
+            )
+
+        # Spectral stems
+        rf_u = analysis.rf_freq_hz / scale
+        ax.vlines(rf_u, 0.0, 1.0, colors=COLORS["accent"], linewidth=3.0, label=f"RF: {format_frequency(analysis.rf_freq_hz)}")
+        ax.scatter([rf_u], [1.0], color=COLORS["accent"], s=45, zorder=5)
+
+        for idx, (name, f_hz) in enumerate(if_freqs):
+            f_u = f_hz / scale
+            lbl = f"IF ({name}): {format_frequency(f_hz)}" if idx < 3 else None
+            ax.vlines(f_u, 0.0, 0.85, colors=COLORS["ok"], linewidth=2.6, label=lbl)
+            ax.scatter([f_u], [0.85], color=COLORS["ok"], s=40, zorder=5)
+
+        for idx, (name, f_hz) in enumerate(lo_freqs):
+            f_u = f_hz / scale
+            lbl = f"LO ({name}): {format_frequency(f_hz)}" if idx < 3 else None
+            ax.vlines(f_u, 0.0, 0.92, colors=COLORS["warning"], linestyles="--", linewidth=2.0, label=lbl)
+
+        for idx, (name, f_hz) in enumerate(img_freqs):
+            f_u = f_hz / scale
+            lbl = f"{L('Image', 'Είδωλο')} ({name}): {format_frequency(f_hz)}" if idx < 3 else None
+            ax.vlines(f_u, 0.0, 0.72, colors=COLORS["error"], linestyles=":", linewidth=2.2, label=lbl)
+            ax.scatter([f_u], [0.72], color=COLORS["error"], marker="x", s=48, zorder=5)
+
+        ax.set_ylim(0.0, 1.18)
+        ax.set_xlim(left=0.0)
+        ax.set_xlabel(L(f"Frequency ({unit_lbl})", f"Συχνότητα ({unit_lbl})"))
+        ax.set_ylabel(L("Normalized Spectral Marker", "Κανονικοποιημένος Φασματικός Δείκτης"))
+        ax.set_yticks([])
+        ax.set_title(
+            L(
+                "Receiver RF / Image / LO / IF Frequency Plan & BPF Selectivity",
+                "Πλάνο Συχνοτήτων RF / Ειδώλου / LO / IF & Επιλεκτικότητα BPF",
+            )
+        )
+        self._style_legend(ax, loc="upper right")

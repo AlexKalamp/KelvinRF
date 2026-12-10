@@ -40,7 +40,7 @@ class TestMainWindowAndPresets:
     def test_loading_all_presets(self, qapp: QApplication) -> None:
         win = MainWindow()
         presets = list_presets()
-        assert len(presets) == 13
+        assert len(presets) == 14
 
         for info in presets:
             win.load_preset(info.id)

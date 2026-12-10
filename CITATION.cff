@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+title: "KelvinRF: RF Receiver Noise, Linearity & Satellite Link Margin Workbench"
+message: "If you use KelvinRF in coursework, laboratory assignments, or research, please cite it using the metadata below."
+type: software
+authors:
+  - family-names: "Kalampoukas"
+    given-names: "Alex"
+    affiliation: "Satellite Communications Lab, Hellenic Mediterranean University (HMU)"
+  - family-names: "Vardiambasis"
+    given-names: "Ioannis"
+    affiliation: "Satellite Communications Lab, Hellenic Mediterranean University (HMU)"
+repository-code: "https://github.com/AlexKalamp/KelvinRF"
+url: "https://github.com/AlexKalamp/KelvinRF"
+license: "MIT"
+version: "1.1.0"
+date-released: "2026-12-10"
+keywords:
+  - "RF receiver cascade"
+  - "Friis noise formula"
+  - "G/T figure of merit"
+  - "IIP3 and SFDR"
+  - "Satellite downlink budget"
+  - "Rain fade"

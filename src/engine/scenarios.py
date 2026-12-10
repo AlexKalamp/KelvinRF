@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 import math
 from typing import Literal, Optional, Sequence
@@ -12,6 +13,7 @@ from .calculator import ChainAnalysisResult, analyze_topology, calculate_friis_c
 from .constants import (
     K_BOLTZMANN,
     T0_KELVIN,
+    antenna_temp_with_rain,
     attenuator_input_noise_temp,
     db_to_linear,
     linear_to_db,
@@ -25,6 +27,7 @@ from .models import (
     ConnectionKind,
     IFAmplifierBlock,
     LNABlock,
+    LNBBlock,
     NoiseInputMode,
     ReceiverTopology,
     RxAntennaBlock,
@@ -782,3 +785,161 @@ def sweep_lna_gain_vs_snr(
         sweep.append((float(gain_db), t_sys_k, snr_out_db, delta_snr_db))
 
     return sweep
+
+
+def sweep_rain_fade(
+    topology: ReceiverTopology,
+    rain_fade_db_values: Sequence[float] = (
+        0.0,
+        0.5,
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0,
+        12.0,
+        15.0,
+    ),
+) -> list[dict[str, float]]:
+    """Sweep rain attenuation (dB) on a topology without mutating the original.
+
+    Models the dual penalty of rain fade: signal attenuation (-A_rain) paired
+    with sky noise elevation via ITU-R thermal emission at ``rain_temp_k``.
+    """
+    chain = topology.ordered_signal_chain(include_disabled=False)
+    if not chain or not isinstance(chain[0], RxAntennaBlock):
+        return []
+
+    clone = copy.deepcopy(topology)
+    ant = clone.ordered_signal_chain(include_disabled=False)[0]
+    assert isinstance(ant, RxAntennaBlock)
+    base_ta = float(ant.noise_temp_k)
+    base_si_dbw = float(ant.signal_power_dbw)
+    use_link_budget = bool(ant.link_budget_enabled)
+
+    results: list[dict[str, float]] = []
+    for raw_fade in rain_fade_db_values:
+        fade_db = float(raw_fade)
+        if not math.isfinite(fade_db) or fade_db < 0.0:
+            raise ValueError(f"rain_fade_db must be finite and >= 0, got {raw_fade}.")
+
+        if use_link_budget:
+            ant.rain_fade_db = fade_db
+        else:
+            ant.noise_temp_k = antenna_temp_with_rain(
+                base_ta, 0.0, fade_db, ant.rain_temp_k
+            )
+            ant.signal_power_dbw = base_si_dbw - fade_db
+
+        try:
+            res = analyze_topology(clone, compute_lna_comparison=True)
+        except ValueError:
+            continue
+
+        comp = res.lna_comparison
+        lb = res.link_budget
+        results.append(
+            {
+                "rain_fade_db": fade_db,
+                "t_a_k": res.antenna_temp_k,
+                "t_sys_k": res.t_sys_k,
+                "g_over_t_db_k": res.g_over_t_db_k,
+                "snr_out_db": res.snr_out_db,
+                "eb_n0_db": lb.eb_n0_db if lb is not None else math.nan,
+                "link_margin_db": lb.link_margin_db if lb is not None else math.nan,
+                "without_lna_tsys_k": comp.without_lna_t_sys_k if comp is not None else math.nan,
+                "without_lna_snr_out_db": (
+                    comp.without_lna_snr_out_db if comp is not None else math.nan
+                ),
+            }
+        )
+    return results
+
+
+def sweep_lna_noise_linearity_tradeoff(
+    topology: ReceiverTopology,
+    gain_db_values: Optional[Sequence[float]] = None,
+) -> list[dict[str, float]]:
+    """Sweep front-end LNA/LNB gain to evaluate T_sys vs. IIP3/SFDR trade-off."""
+    chain = topology.ordered_signal_chain(include_disabled=False)
+    if not chain or not isinstance(chain[0], RxAntennaBlock):
+        return []
+
+    clone = copy.deepcopy(topology)
+    clone_chain = clone.ordered_signal_chain(include_disabled=False)
+    ant = clone_chain[0]
+    target = next(
+        (b for b in clone_chain[1:] if isinstance(b, (LNABlock, LNBBlock))), None
+    )
+
+    if target is None:
+        target = LNABlock(
+            id="__sweep_tradeoff_lna__",
+            name="Hypothetical LNA",
+            gain_db=20.0,
+            noise_figure_db=1.0,
+            iip3_dbm=0.0,
+            p1db_in_dbm=-10.0,
+        )
+        outgoing = [
+            c
+            for c in clone.connections
+            if c.kind == ConnectionKind.SIGNAL and c.source_id == ant.id
+        ]
+        clone.add_block(target)
+        if outgoing:
+            orig_conn = outgoing[0]
+            dst_id = orig_conn.target_id
+            clone.disconnect(orig_conn.id)
+            clone.connect(ant.id, target.id, ConnectionKind.SIGNAL)
+            clone.connect(target.id, dst_id, ConnectionKind.SIGNAL)
+        else:
+            clone.connect(ant.id, target.id, ConnectionKind.SIGNAL)
+    else:
+        if target.iip3_dbm is None:
+            target.iip3_dbm = 0.0
+        if target.p1db_in_dbm is None:
+            target.p1db_in_dbm = -10.0
+
+    if gain_db_values is None:
+        max_g = 40.0
+        if math.isfinite(target.gain_db) and target.gain_db > 35.0:
+            max_g = min(80.0, math.ceil((target.gain_db + 10.0) / 5.0) * 5.0)
+        n_pts = int(round(max_g / 2.5)) + 1
+        sweep_gains = [i * (max_g / max(1, n_pts - 1)) for i in range(n_pts)]
+    else:
+        sweep_gains = [float(g) for g in gain_db_values]
+
+    results: list[dict[str, float]] = []
+    for g_db in sweep_gains:
+        target.gain_db = float(g_db)
+        try:
+            res = analyze_topology(clone, compute_lna_comparison=False)
+        except ValueError:
+            continue
+        lin = res.linearity
+        results.append(
+            {
+                "gain_db": float(g_db),
+                "t_sys_k": res.t_sys_k,
+                "nf_comp_db": res.nf_comp_db,
+                "iip3_dbm": (
+                    lin.iip3_dbm
+                    if (lin is not None and lin.iip3_dbm is not None)
+                    else math.nan
+                ),
+                "p1db_in_dbm": (
+                    lin.p1db_in_dbm
+                    if (lin is not None and lin.p1db_in_dbm is not None)
+                    else math.nan
+                ),
+                "mds_dbm": lin.mds_dbm if lin is not None else math.nan,
+                "sfdr_db": (
+                    lin.sfdr_db
+                    if (lin is not None and lin.sfdr_db is not None)
+                    else math.nan
+                ),
+            }
+        )
+    return results

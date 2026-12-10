@@ -9,8 +9,15 @@ from typing import Optional, Sequence
 from .constants import (
     K_BOLTZMANN,
     T0_KELVIN,
+    calculate_cascaded_iip3_dbm,
+    calculate_cascaded_p1db_dbm,
+    calculate_mds_dbm,
+    calculate_sfdr_db,
+    compute_eb_n0_db,
     db_to_linear,
     dbw_to_dbm,
+    dbw_to_watts,
+    free_space_path_loss_db,
     linear_to_db,
     temp_to_factor,
     temp_to_nf_db,
@@ -119,6 +126,46 @@ class StageMetrics:
     output_freq_hz: float
     lo_freq_hz: Optional[float] = None
     image_freq_hz: Optional[float] = None
+    stage_iip3_dbm: Optional[float] = None
+    stage_p1db_in_dbm: Optional[float] = None
+    iip3_contribution_pct: float = 0.0
+
+
+@dataclass(frozen=True)
+class LinearityResult:
+    """Cascaded third-order intercept, compression, noise floor, and SFDR metrics."""
+
+    iip3_dbm: Optional[float]
+    oip3_dbm: Optional[float]
+    p1db_in_dbm: Optional[float]
+    p1db_out_dbm: Optional[float]
+    mds_dbm: float
+    sfdr_db: Optional[float]
+    compression_margin_db: Optional[float]
+    limiting_stage_id: Optional[str]
+    limiting_stage_name: Optional[str]
+
+
+@dataclass(frozen=True)
+class LinkBudgetResult:
+    """End-to-end satellite downlink path-loss and Eb/N0 link margin summary."""
+
+    enabled: bool
+    eirp_dbw: float
+    slant_range_km: float
+    fspl_db: float
+    atm_loss_db: float
+    rain_fade_db: float
+    misc_loss_db: float
+    received_isotropic_power_dbw: float
+    signal_in_dbw: float
+    c_n0_db_hz: float
+    bit_rate_bps: float
+    eb_n0_db: float
+    required_eb_n0_db: float
+    link_margin_db: float
+    modcod_name: str
+    is_link_closed: bool
 
 
 @dataclass(frozen=True)
@@ -191,6 +238,8 @@ class ChainAnalysisResult:
     total_gain_linear: float
     stages: list[StageMetrics]
     lna_comparison: Optional[LNAComparisonResult] = None
+    linearity: Optional[LinearityResult] = None
+    link_budget: Optional[LinkBudgetResult] = None
 
 
 def _classify_architecture(mixer_count: int, lnb_count: int = 0) -> str:
@@ -304,8 +353,8 @@ def _analyze_chain(
         )
 
     bandwidth_hz = float(antenna.bandwidth_hz)
-    signal_in_w = antenna.signal_power_w
-    signal_in_dbw = float(antenna.signal_power_dbw)
+    signal_in_dbw = antenna.effective_signal_power_dbw
+    signal_in_w = dbw_to_watts(signal_in_dbw)
     signal_in_dbm = dbw_to_dbm(signal_in_dbw)
     antenna_gain_dbi = antenna.effective_gain_dbi
 
@@ -458,6 +507,36 @@ def _analyze_chain(
     prev_snr_db = snr_in_db
     current_freq_hz = float(antenna.rf_freq_hz)
 
+    # Pre-scan cascaded IIP3/P1dB contributions across active stages
+    stage_iip3s: list[Optional[float]] = [
+        b.iip3_dbm if isinstance(b, ActiveStageBlock) else None
+        for b, *_ in extracted
+    ]
+    stage_p1dbs: list[Optional[float]] = [
+        b.p1db_in_dbm if isinstance(b, ActiveStageBlock) else None
+        for b, *_ in extracted
+    ]
+    iip3_terms_mw: list[float] = []
+    p1db_terms_mw: list[float] = []
+    scan_gain = 1.0
+    for (_, _, g_lin, _, _, _), st_iip3, st_p1db in zip(
+        extracted, stage_iip3s, stage_p1dbs
+    ):
+        if st_iip3 is not None:
+            if not math.isfinite(st_iip3):
+                raise ValueError(f"Stage IIP3 must be finite, got {st_iip3}.")
+            iip3_terms_mw.append(scan_gain / (10.0 ** (float(st_iip3) / 10.0)))
+        else:
+            iip3_terms_mw.append(0.0)
+        if st_p1db is not None:
+            if not math.isfinite(st_p1db):
+                raise ValueError(f"Stage P1dB must be finite, got {st_p1db}.")
+            p1db_terms_mw.append(scan_gain / (10.0 ** (float(st_p1db) / 10.0)))
+        else:
+            p1db_terms_mw.append(0.0)
+        scan_gain *= g_lin
+    total_iip3_inv_mw = sum(iip3_terms_mw)
+
     for idx, (block, gain_db, gain_lin, te_k, f_lin, nf_db) in enumerate(
         extracted, start=1
     ):
@@ -517,6 +596,14 @@ def _analyze_chain(
             lo_freq = float(block.lo_freq_hz)
             out_freq, image_freq = block.convert_frequency(in_freq)
 
+        st_iip3_val = stage_iip3s[idx - 1]
+        st_p1db_val = stage_p1dbs[idx - 1]
+        iip3_pct = (
+            (100.0 * iip3_terms_mw[idx - 1] / total_iip3_inv_mw)
+            if (total_iip3_inv_mw > 0.0 and st_iip3_val is not None)
+            else 0.0
+        )
+
         stages.append(
             StageMetrics(
                 stage_index=idx,
@@ -554,6 +641,9 @@ def _analyze_chain(
                 output_freq_hz=out_freq,
                 lo_freq_hz=lo_freq,
                 image_freq_hz=image_freq,
+                stage_iip3_dbm=st_iip3_val,
+                stage_p1db_in_dbm=st_p1db_val,
+                iip3_contribution_pct=iip3_pct,
             )
         )
 
@@ -593,6 +683,81 @@ def _analyze_chain(
             delta_g_over_t_db=_safe_delta_db(
                 g_over_t_db_k, no_lna_result.g_over_t_db_k
             ),
+        )
+
+    # Optional cascaded linearity & dynamic range summary
+    linearity_res: Optional[LinearityResult] = None
+    casc_iip3 = calculate_cascaded_iip3_dbm(gains_linear, stage_iip3s)
+    casc_p1db = calculate_cascaded_p1db_dbm(gains_linear, stage_p1dbs)
+    if casc_iip3 is not None or casc_p1db is not None:
+        mds_dbm = calculate_mds_dbm(t_sys_k, bandwidth_hz, snr_min_db=0.0)
+        oip3_dbm = (casc_iip3 + total_gain_db) if casc_iip3 is not None else None
+        p1db_out_dbm = (casc_p1db + total_gain_db - 1.0) if casc_p1db is not None else None
+        sfdr_db = calculate_sfdr_db(casc_iip3, mds_dbm) if casc_iip3 is not None else None
+        comp_margin_db = (casc_p1db - signal_in_dbm) if casc_p1db is not None else None
+
+        terms_for_limit = iip3_terms_mw if casc_iip3 is not None else p1db_terms_mw
+        limit_id: Optional[str] = None
+        limit_name: Optional[str] = None
+        if terms_for_limit and max(terms_for_limit) > 0.0:
+            lim_pos = max(range(len(terms_for_limit)), key=lambda i: terms_for_limit[i])
+            lim_blk = extracted[lim_pos][0]
+            limit_id = lim_blk.id
+            limit_name = lim_blk.name
+
+        linearity_res = LinearityResult(
+            iip3_dbm=casc_iip3,
+            oip3_dbm=oip3_dbm,
+            p1db_in_dbm=casc_p1db,
+            p1db_out_dbm=p1db_out_dbm,
+            mds_dbm=mds_dbm,
+            sfdr_db=sfdr_db,
+            compression_margin_db=comp_margin_db,
+            limiting_stage_id=limit_id,
+            limiting_stage_name=limit_name,
+        )
+
+    # Optional downlink link budget summary
+    link_budget_res: Optional[LinkBudgetResult] = None
+    if antenna.link_budget_enabled:
+        fspl_db = free_space_path_loss_db(antenna.rf_freq_hz, antenna.slant_range_km)
+        if (
+            not math.isfinite(antenna.atm_loss_db)
+            or antenna.atm_loss_db < 0.0
+            or not math.isfinite(antenna.rain_fade_db)
+            or antenna.rain_fade_db < 0.0
+            or not math.isfinite(antenna.misc_loss_db)
+            or antenna.misc_loss_db < 0.0
+        ):
+            raise ValueError("Link budget attenuation losses must be >= 0 dB.")
+        if not math.isfinite(antenna.required_eb_n0_db):
+            raise ValueError("Required Eb/N0 must be finite.")
+        rip_dbw = (
+            float(antenna.eirp_dbw)
+            - fspl_db
+            - float(antenna.atm_loss_db)
+            - float(antenna.rain_fade_db)
+            - float(antenna.misc_loss_db)
+        )
+        eb_n0_db = compute_eb_n0_db(c_n0_out_db_hz, antenna.bit_rate_bps)
+        link_margin_db = eb_n0_db - float(antenna.required_eb_n0_db)
+        link_budget_res = LinkBudgetResult(
+            enabled=True,
+            eirp_dbw=float(antenna.eirp_dbw),
+            slant_range_km=float(antenna.slant_range_km),
+            fspl_db=fspl_db,
+            atm_loss_db=float(antenna.atm_loss_db),
+            rain_fade_db=float(antenna.rain_fade_db),
+            misc_loss_db=float(antenna.misc_loss_db),
+            received_isotropic_power_dbw=rip_dbw,
+            signal_in_dbw=signal_in_dbw,
+            c_n0_db_hz=c_n0_out_db_hz,
+            bit_rate_bps=float(antenna.bit_rate_bps),
+            eb_n0_db=eb_n0_db,
+            required_eb_n0_db=float(antenna.required_eb_n0_db),
+            link_margin_db=link_margin_db,
+            modcod_name=str(antenna.modcod_name),
+            is_link_closed=bool(link_margin_db >= 0.0),
         )
 
     total_conv_count = mixer_count + lnb_count
@@ -638,6 +803,8 @@ def _analyze_chain(
         total_gain_linear=total_gain_linear,
         stages=stages,
         lna_comparison=lna_comparison,
+        linearity=linearity_res,
+        link_budget=link_budget_res,
     )
 
 

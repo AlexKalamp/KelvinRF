@@ -1021,6 +1021,50 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
+            if block.link_budget_enabled:
+                lb_bad_fields: list[str] = []
+                if not math.isfinite(block.eirp_dbw):
+                    lb_bad_fields.append("EIRP")
+                if not math.isfinite(block.slant_range_km) or block.slant_range_km <= 0.0:
+                    lb_bad_fields.append("Slant Range")
+                if not math.isfinite(block.bit_rate_bps) or block.bit_rate_bps <= 0.0:
+                    lb_bad_fields.append("Bit Rate")
+                if not math.isfinite(block.required_eb_n0_db):
+                    lb_bad_fields.append("Required Eb/N0")
+                for loss_name, loss_val in (
+                    ("Atm Loss", block.atm_loss_db),
+                    ("Rain Fade", block.rain_fade_db),
+                    ("Misc Loss", block.misc_loss_db),
+                    ("Sky Temp", block.sky_temp_k),
+                    ("Ground Temp", block.ground_temp_k),
+                    ("Rain Temp", block.rain_temp_k),
+                ):
+                    if not math.isfinite(loss_val) or loss_val < 0.0:
+                        lb_bad_fields.append(loss_name)
+                if lb_bad_fields:
+                    fields_txt = ", ".join(lb_bad_fields)
+                    issues.append(
+                        DiagnosticIssue(
+                            code="INVALID_LINK_BUDGET_PARAMS",
+                            severity=Severity.ERROR,
+                            title=L("Invalid Downlink Link Budget Parameter", "Μη Έγκυρη Παράμετρος Ισολογισμού Ζεύξης"),
+                            message=L(
+                                f"Antenna '{block.name}' has invalid downlink link budget field(s): {fields_txt}.",
+                                f"Η κεραία '{block.name}' έχει μη έγκυρες παραμέτρους ισολογισμού ζεύξης: {fields_txt}.",
+                            ),
+                            block_ids=(block.id,),
+                            blocks_simulation=True,
+                            location=L(
+                                f"Block '{block.name}' — Downlink Link Budget",
+                                f"Μπλοκ '{block.name}' — Ισολογισμός Ζεύξης",
+                            ),
+                            suggestion=L(
+                                f"Select '{block.name}' and verify Slant Range > 0 km, Bit Rate > 0 bps, and non-negative atmospheric/rain losses & sky temperatures.",
+                                f"Επιλέξτε '{block.name}' και ελέγξτε Απόσταση > 0 km, Ρυθμό Bit > 0 bps και μη αρνητικές απώλειες/θερμοκρασίες.",
+                            ),
+                        )
+                    )
+
             if not math.isfinite(block.gain_dbi) or not math.isfinite(block.signal_power_dbw):
                 issues.append(
                     DiagnosticIssue(
@@ -1358,6 +1402,59 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         suggestion=L(
                             f"Select '{block.name}' and set Noise Figure >= 0 dB (or Noise Temp >= 0 K).",
                             f"Επιλέξτε '{block.name}' και ορίστε NF >= 0 dB (ή θερμοκρασία θορύβου Te >= 0 K).",
+                        ),
+                    )
+                )
+
+            if (block.iip3_dbm is not None and not math.isfinite(block.iip3_dbm)) or (
+                block.p1db_in_dbm is not None and not math.isfinite(block.p1db_in_dbm)
+            ):
+                issues.append(
+                    DiagnosticIssue(
+                        code="NON_FINITE_LINEARITY",
+                        severity=Severity.ERROR,
+                        title=L("Non-Finite Linearity Parameter", "Μη Πεπερασμένη Παράμετρος Γραμμικότητας"),
+                        message=L(
+                            f"Stage '{block.name}' IIP3 and P1dB thresholds must be finite numbers when enabled.",
+                            f"Τα όρια IIP3 και P1dB της βαθμίδας '{block.name}' πρέπει να είναι πεπερασμένοι αριθμοί.",
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=True,
+                        location=L(
+                            f"Block '{block.name}' — IIP3 / P1dB",
+                            f"Μπλοκ '{block.name}' — IIP3 / P1dB",
+                        ),
+                        suggestion=L(
+                            f"Select '{block.name}' in the Inspector and enter finite dBm values for IIP3 / P1dB.",
+                            f"Επιλέξτε '{block.name}' στον Επιθεωρητή και εισαγάγετε πεπερασμένες τιμές dBm για IIP3 / P1dB.",
+                        ),
+                    )
+                )
+            elif (
+                block.iip3_dbm is not None
+                and block.p1db_in_dbm is not None
+                and block.p1db_in_dbm > block.iip3_dbm
+            ):
+                issues.append(
+                    DiagnosticIssue(
+                        code="P1DB_EXCEEDS_IIP3",
+                        severity=Severity.WARNING,
+                        title=L("Input P1dB Exceeds IIP3", "Το P1dB Εισόδου Υπερβαίνει το IIP3"),
+                        message=L(
+                            f"Stage '{block.name}' has P1dB,in = {block.p1db_in_dbm:.2f} dBm > IIP3 = {block.iip3_dbm:.2f} dBm. "
+                            "For typical RF devices, IIP3 lies ~9–11 dB above P1dB,in.",
+                            f"Η βαθμίδα '{block.name}' έχει P1dB,in = {block.p1db_in_dbm:.2f} dBm > IIP3 = {block.iip3_dbm:.2f} dBm. "
+                            "Τυπικά στα κυκλώματα RF ισχύει IIP3 ≈ P1dB,in + 10 dB.",
+                        ),
+                        block_ids=(block.id,),
+                        blocks_simulation=False,
+                        location=L(
+                            f"Block '{block.name}' — IIP3 / P1dB",
+                            f"Μπλοκ '{block.name}' — IIP3 / P1dB",
+                        ),
+                        suggestion=L(
+                            f"Check '{block.name}' datasheet specs in the Inspector and ensure IIP3 > P1dB,in (typically IIP3 ≈ P1dB + 9.6 dB).",
+                            f"Ελέγξτε τις προδιαγραφές του '{block.name}' στον Επιθεωρητή ώστε IIP3 > P1dB,in (τυπικά IIP3 ≈ P1dB + 9.6 dB).",
                         ),
                     )
                 )
@@ -2134,6 +2231,76 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                 elif isinstance(block, MixerBlock):
                     # Mixer without LO still resets current frequency band boundary
                     bpfs_in_current_band = []
+
+            if result.linearity is not None:
+                lin = result.linearity
+                if (
+                    lin.compression_margin_db is not None
+                    and lin.compression_margin_db < 0.0
+                ):
+                    excess = -lin.compression_margin_db
+                    lim_name = lin.limiting_stage_name or L("downstream stage", "επόμενη βαθμίδα")
+                    lim_id_tuple = (lin.limiting_stage_id,) if lin.limiting_stage_id else ()
+                    issues.append(
+                        DiagnosticIssue(
+                            code="CHAIN_COMPRESSION_OVERDRIVE",
+                            severity=Severity.WARNING,
+                            title=L(
+                                "Receiver Chain Input Compression Overdrive",
+                                "Υπέρβαση Ορίου Συμπίεσης 1-dB στην Αλυσίδα",
+                            ),
+                            message=L(
+                                f"Incoming antenna power ({result.signal_in_dbm:.2f} dBm) exceeds the cascaded "
+                                f"1-dB compression threshold (P1dB,in = {lin.p1db_in_dbm:.2f} dBm) by {excess:.2f} dB "
+                                f"(limiting stage: '{lim_name}').",
+                                f"Η ισχύς εισόδου ({result.signal_in_dbm:.2f} dBm) υπερβαίνει το συνολικό σημείο "
+                                f"συμπίεσης P1dB,in = {lin.p1db_in_dbm:.2f} dBm κατά {excess:.2f} dB "
+                                f"(περιοριστική βαθμίδα: '{lim_name}').",
+                            ),
+                            block_ids=lim_id_tuple,
+                            blocks_simulation=False,
+                            location=L(
+                                f"Cascade Linearity (limiting: '{lim_name}')",
+                                f"Γραμμικότητα Αλυσίδας (όριο: '{lim_name}')",
+                            ),
+                            suggestion=L(
+                                f"Lower front-end LNA gain, choose a higher-IIP3/P1dB '{lim_name}', or add >= {excess:.2f} dB attenuation ahead of compression.",
+                                f"Μειώστε το κέρδος του LNA, επιλέξτε βαθμίδα '{lim_name}' με υψηλότερο IIP3/P1dB ή προσθέστε >= {excess:.2f} dB εξασθένηση.",
+                            ),
+                        )
+                    )
+
+            if result.link_budget is not None and not result.link_budget.is_link_closed:
+                lb = result.link_budget
+                deficit = -lb.link_margin_db
+                issues.append(
+                    DiagnosticIssue(
+                        code="NEGATIVE_LINK_MARGIN",
+                        severity=Severity.WARNING,
+                        title=L(
+                            "Negative Downlink Link Margin (Link Not Closed)",
+                            "Αρνητικό Περιθώριο Ζεύξης (Η Ζεύξη Δεν Κλείνει)",
+                        ),
+                        message=L(
+                            f"Received Eb/N0 ({lb.eb_n0_db:.2f} dB) falls {deficit:.2f} dB below the required "
+                            f"{lb.required_eb_n0_db:.2f} dB threshold for {lb.modcod_name}.",
+                            f"Το λαμβανόμενο Eb/N0 ({lb.eb_n0_db:.2f} dB) υπολείπεται κατά {deficit:.2f} dB "
+                            f"από το απαιτούμενο όριο {lb.required_eb_n0_db:.2f} dB για {lb.modcod_name}.",
+                        ),
+                        block_ids=(enabled_antennas[0].id,),
+                        blocks_simulation=False,
+                        location=L(
+                            f"Downlink Link Margin ({lb.link_margin_db:+.2f} dB)",
+                            f"Περιθώριο Ζεύξης ({lb.link_margin_db:+.2f} dB)",
+                        ),
+                        suggestion=L(
+                            f"Recover >= {deficit:.2f} dB by increasing Rx antenna diameter/gain, increasing satellite EIRP, "
+                            "lowering front-end T_sys (add/improve LNA), reducing bit rate, or selecting a more robust MODCOD.",
+                            f"Ανακτήστε >= {deficit:.2f} dB αυξάνοντας το κέρδος κεραίας Rx ή το EIRP, μειώνοντας το T_sys (καλύτερος LNA), "
+                            "μειώνοντας τον ρυθμό bit ή επιλέγοντας ανθεκτικότερο MODCOD.",
+                        ),
+                    )
+                )
 
             if result.mixer_count > 2:
                 issues.append(

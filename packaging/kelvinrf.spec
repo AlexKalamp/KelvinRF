@@ -21,6 +21,8 @@ a = Analysis(
         "PySide6.QtSvg",
         "PySide6.QtPrintSupport",
         "matplotlib.backends.backend_qtagg",
+        "src.i18n",
+        "src.app",
     ],
     hookspath=[],
     hooksconfig={},
@@ -78,8 +80,8 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "KelvinRF",
             "CFBundleDisplayName": "KelvinRF",
-            "CFBundleShortVersionString": "1.0.0",
-            "CFBundleVersion": "1.0.0",
+            "CFBundleShortVersionString": "1.1.0",
+            "CFBundleVersion": "1.1.0",
             "NSHighResolutionCapable": True,
         },
     )

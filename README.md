@@ -2,12 +2,12 @@
 
 # KelvinRF — RF Receiver Noise & Link Margin Workbench
 
-[![Version](https://img.shields.io/badge/version-v1.0.0-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.0-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-10B981)](https://github.com/AlexKalamp/KelvinRF/actions)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-10B981)](https://github.com/AlexKalamp/KelvinRF/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-A78BFA)](LICENSE)
 
-A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pure-Python scientific engine for modeling **cascode satellite receiver topologies**, computing electronic and thermal noise along the receive chain, tracking frequency downconversion, diagnosing RF design flaws, exporting publication-ready lab reports, and solving worked theory & inverse LNA sizing problems in real time.
+A cross-platform (**macOS**, **Windows**, & **Linux**) desktop RF workbench and reusable pure-Python scientific engine for modeling **cascode satellite receiver topologies**, computing electronic/thermal noise, **cascaded nonlinearity ($\text{IIP}_3$, $P_{1\mathrm{dB}}$, $\text{MDS}$, $\text{SFDR}$)**, and **downlink link margins ($\text{FSPL}$, $C/N_0$, $E_b/N_0$, $\text{MODCOD}$)**, diagnosing RF design flaws, exporting publication-ready lab reports, and solving worked theory & inverse LNA sizing problems in real time.
 
 > **Scope note:** KelvinRF focuses strictly on the **receiver chain** (Single Downconversion and Dual Downconversion architectures, with or without a front-end LNA). Transmitter High-Power Amplifier (HPA / TWTA / SSPA, Saleh/Rapp, IBO/OBO) models are intentionally out of scope.
 
@@ -23,6 +23,10 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
 | :---: | :---: |
 | ![Diagnostics Faulty LNA](docs/screenshots/diagnostics_faulty_lna.png) | ![Theory Scenarios](docs/screenshots/theory_scenarios.png) |
 
+| Ku-Band Downlink Margin, Rain-Fade Sweep & Cascaded Linearity |
+| :---: |
+| ![Downlink Link Budget & Linearity](docs/screenshots/link_budget_linearity.png) |
+
 ---
 
 ## Key Features
@@ -31,30 +35,34 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
   - Snap-to-grid schematic editor supporting `Rx Antenna`, `Diplexer / OMT`, `LNA`, `LNB`, `Band-Pass Filter`, `Cable / Lossy Line`, `Mixer`, `Local Oscillator (LO)`, and `IF Amplifier`.
   - Drag-and-drop block placement, live compatible-port highlighting & non-invasive wiring rejection tips (e.g., explaining internal LNB LO vs. Mixer LO ports), wire error/warning highlighting, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, block duplication (`Ctrl/Cmd+D`), zoom/pan, and auto-layout.
   - Full snapshot **Undo / Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z`) with parameter-edit coalescing and an **unsaved-changes confirmation guard** when closing or switching projects.
-- **Pure-Python Friis & Link Noise Engine (`src/engine/`):**
-  - Zero-GUI scientific core reusable directly in headless Python scripts and future laboratory coursework.
-  - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), effective BPF noise bandwidth ($B_{\text{eff}}$), polarization mismatch loss ($L_{\text{pol}}$), and stage-by-stage metrics including frequency tracking & image frequency—plus live step-by-step LaTeX derivation generation (`build_circuit_derivation`).
+- **Pure-Python Friis, Linearity & Downlink Engine (`src/engine/`):**
+  - Zero-GUI scientific core reusable directly in headless Python scripts, automated test benches, and Jupyter coursework (`docs/notebooks/`).
+  - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), effective BPF noise bandwidth ($B_{\text{eff}}$), polarization mismatch loss ($L_{\text{pol}}$), **cascaded linearity ($\text{IIP}_3$, $\text{OIP}_3$, $P_{1\mathrm{dB,in}}$, $P_{1\mathrm{dB,out}}$, $\text{MDS}$, $\text{SFDR}$, 1-dB compression margin, limiting nonlinear stage)**, and **downlink link budget ($\text{EIRP}$, $\text{FSPL}$, atmospheric/rain/misc attenuation, $C/N_0$, $E_b/N_0$, $\text{MODCOD}$ margin closure)**—plus live step-by-step LaTeX derivation generation (`build_circuit_derivation`).
   - Automatic With-LNA/LNB vs. Without comparison ($\Delta\text{SNR}$, $\Delta T_{\text{sys}}$, $\Delta\text{NF}$, $\Delta(G/T)$).
+  - Analytical benchmarks & validation tables documented in [`docs/verification_benchmarks.md`](docs/verification_benchmarks.md).
 - **Topology & Sanity Diagnostics with Pinpoint Guidance:**
-  - Real-time detection of bypassed Rx Antennas (`ANTENNA_BYPASSED`), broken/split signal chains (`SPLIT_SIGNAL_CHAIN`), misplaced LNAs/LNBs (after an IF Amplifier, Mixer, or lossy feed line), LNA/LNB input saturation/overdrive risk (`Pin,max`), IF amplifiers placed before Mixers/LNBs, BPF passband mismatches, pre-Mixer image-frequency pass-through, narrow fractional RF bandwidths ($B/f_c < 1\%$), IF aliasing/foldover risk ($0 < f_{\text{IF}} < B_{\text{eff}}/2$), multiple active LNAs, Diplexer/OMT high insertion loss / polarization mismatch / low isolation, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters.
+  - Real-time detection of bypassed Rx Antennas (`ANTENNA_BYPASSED`), broken/split signal chains (`SPLIT_SIGNAL_CHAIN`), misplaced LNAs/LNBs (after an IF Amplifier, Mixer, or lossy feed line), LNA/LNB input saturation/overdrive risk (`Pin,max`), **cascaded compression overdrive (`CHAIN_COMPRESSION_OVERDRIVE`), $P_{1\mathrm{dB}} > \text{IIP}_3$ rating warnings, negative downlink margins (`NEGATIVE_LINK_MARGIN`)**, IF amplifiers placed before Mixers/LNBs, BPF passband mismatches, pre-Mixer image-frequency pass-through, narrow fractional RF bandwidths ($B/f_c < 1\%$), IF aliasing/foldover risk ($0 < f_{\text{IF}} < B_{\text{eff}}/2$), multiple active LNAs, Diplexer/OMT high insertion loss / polarization mismatch / low isolation, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters.
   - Pinpoints exact **Location**, explains why and gives a concrete **Suggested Fix** (with computed RF values, letting students apply corrections themselves), highlights faulty blocks and wires on the canvas with multi-item **Locate on Canvas**, and provides a clickable toolbar status badge plus a slim, dismissible non-invasive **Canvas Guidance Bar**.
 - **Live LaTeX Circuit Math, Formula Reference & Educational Glossary:**
   - Top-level **`Math`** menu and 1-click toolbar **`Math`** button open **`Active Circuit Math (LaTeX)` (`Ctrl/Cmd+Shift+M`)**, displaying every step-by-step calculation, numerical substitution, result, and explanation for the active circuit, with a **`Copy LaTeX`** button for Overleaf and lab write-ups.
   - Offline HiDPI STIX LaTeX equation rendering across `Active Circuit Math`, the 3-tab **`Formula Reference` (`F2`, under `Math`)**, `Theory Scenarios` step derivations, exported lab reports, and 45+ educational **hover glossary tooltips** across Inspector inputs, KPI cards, stage-table headers, and Scenario controls (plus `Settings → Light Mode` (`Cmd/Ctrl+Shift+T`) with persistent preference—Dark Mode by default—`Settings → Language → English / Ελληνικά (Greek)` for live instant language switching persisted between sessions with English default, and `Settings → About KelvinRF` for creator, lab, license, and runtime details).
 - **Parameter Inspector & Live KPI Dashboard:**
-  - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, BPF passband & $B_{\text{eff}}$ controls, Diplexer/OMT polarization mismatch & AR $\to$ XPD helper, integrated LNB quick LO presets (`9.75`/`10.6`/`5.15 GHz`), 4×2 KPI cards, LNA/LNB comparison card, and 15-column interactive stage breakdown table.
-- **Embedded Matplotlib Analytics (`Charts` tab):**
+  - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), **toggleable Downlink Link Budget card on `Rx Antenna` (`GEO`/`MEO`/`LEO` orbit range presets, $\text{EIRP}$, $\text{FSPL}$, rain fade, bit rate $R_b$, DVB-S2/CCSDS `MODCOD` selector)**, **optional $\text{IIP}_3$ / $P_{1\mathrm{dB,in}}$ linearity inputs on active stages**, Sky/Ground/Rain $T_A$ calculator, BPF passband & $B_{\text{eff}}$ controls, Diplexer/OMT polarization mismatch & AR $\to$ XPD helper, integrated LNB quick LO presets (`9.75`/`10.6`/`5.15 GHz`), 4×2 KPI cards, LNA/LNB comparison card, **Cascaded Linearity & Downlink Link Margin cards**, and 15-column interactive stage breakdown table.
+- **Embedded Matplotlib Analytics (`Charts` tab — 7 interactive views):**
   - Per-stage Friis noise contribution & cumulative $T_{\text{comp}}/T_{\text{sys}}$ cascade.
   - SNR & Signal/Noise power progression.
   - Non-mutating LNA/LNB Gain Sweep (auto-scaled range) with hypothetical-LNA mode when no LNA/LNB is in the chain.
   - With-LNA vs. Without-LNA comparative bar charts.
+  - **Noise vs. Linearity Trade-off ($T_{\text{sys}}$ vs. cascaded $\text{IIP}_3$ and $\text{SFDR}$ peak across LNA gain).**
+  - **Rain-Fade Degradation Sweep ($T_{A,\text{eff}}$, $G/T$, $\text{SNR}_{\text{out}}$, and $E_b/N_0$ Link Margin across $A_{\text{rain}}$).**
+  - **RF / Image / LO / IF Frequency Plan & BPF Passband Mask diagram.**
 - **Interactive Theory Scenarios & Inverse Solvers (`Theory Scenarios` tab):**
   1. Cascaded Amplifier Stages ($T_{\text{comp}}$ and inverse Stage-1 gain $G_1$ sizing).
   2. Preamplifier (LNA) vs. Lossy Transmission Line 3-way comparison.
   3. $\text{SNR}_{\text{out}}$ & Inverse LNA Gain Sizing (with physical feasibility ceiling check) and one-click canvas loading.
-- **13 Built-in Presets & Publication-Grade Exports:**
-  - Single & Dual Downconversion presets (with/without LNA), Ku-Band VSAT/DTH (OMT + LNB + IFL), Textbook Problem 8.1, Textbook Fig. 8.18 Superhet (RF & IF BPFs), Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
-  - Schema-versioned **JSON** project Save/Open, structured **CSV** breakdown export, **high-DPI PNG** chart export, **PNG & Vector SVG** schematic export, and self-contained **HTML / multi-page A4 PDF Lab Report** export (embedding schematic, KPIs, stage table, diagnostics with `Location` & `Suggested fix`, charts, and offline-rendered LaTeX appendix equations).
+- **14 Built-in Presets & Publication-Grade Exports:**
+  - Single & Dual Downconversion presets (with/without LNA), Ku-Band VSAT/DTH (OMT + LNB + IFL), **Ku-Band GEO Downlink + Linearity (`geo_ku_link_margin`)**, Textbook Problem 8.1, Textbook Fig. 8.18 Superhet (RF & IF BPFs), Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
+  - Schema-versioned **JSON** project Save/Open, structured **CSV** breakdown export, **high-DPI PNG** chart export, **PNG & Vector SVG** schematic export, and self-contained **HTML / multi-page A4 PDF Lab Report** export (embedding schematic, KPIs, linearity & link-budget tables, stage table, diagnostics with `Location` & `Suggested fix`, dynamic charts, and offline-rendered LaTeX appendix equations).
 
 ---
 
@@ -63,28 +71,34 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
 ```text
 KelvinRF/
 ├── LICENSE                       # MIT License
-├── main.py                       # Cross-platform HiDPI launcher
+├── CITATION.cff                  # Academic citation metadata (CFF 1.2.0)
+├── pyproject.toml                # PEP 517/621 Python package (`kelvinrf` CLI)
+├── main.py                       # Thin launcher delegating to `src.app:main`
 ├── requirements.txt              # Runtime dependencies
 ├── requirements-dev.txt          # Development & PyInstaller build dependencies
 ├── assets/icon.svg               # Application vector icon
-├── docs/screenshots/             # Workbench showcase screenshots
+├── docs/
+│   ├── verification_benchmarks.md # Analytical & Monte Carlo verification tables
+│   ├── notebooks/                # Executed pure-Python verification notebooks
+│   └── screenshots/              # Workbench showcase screenshots
 ├── packaging/
-│   ├── kelvinrf.spec             # PyInstaller spec (macOS .app & Windows .exe)
+│   ├── kelvinrf.spec             # PyInstaller spec (macOS .app, Windows .exe, Linux)
 │   ├── build.py                  # Cross-platform preflight & bundler CLI
 │   └── generate_screenshots.py   # Offscreen screenshot generator
 ├── .github/workflows/
-│   └── ci-release.yml            # Cross-platform pytest CI & GitHub Release builds
+│   └── ci-release.yml            # Multi-OS pytest CI, wheels & GitHub Releases
 ├── src/
-│   ├── __init__.py               # App metadata (v1.0.0) & frozen-bundle asset resolver
+│   ├── __init__.py               # App metadata (v1.1.0) & wheel/frozen asset resolver
+│   ├── app.py                    # Cross-platform HiDPI PySide6 entry point (`kelvinrf`)
 │   ├── i18n.py                   # Pure-Python EN/EL bilingual localization & block/arch helpers
 │   ├── engine/                   # 100% GUI-free scientific calculation core
-│   │   ├── constants.py          # Physical constants, dB/power/NF/Te/rain conversions
+│   │   ├── constants.py          # Physical constants, FSPL, IIP3/P1dB/SFDR, dB/rain helpers
 │   │   ├── models.py             # Receiver block dataclasses & cascode topology graph
-│   │   ├── calculator.py         # Friis cascade, SNR, G/T, LNA comparison, freq tracking
+│   │   ├── calculator.py         # Friis cascade, linearity, link budget, SNR, G/T, freq tracking
 │   │   ├── derivations.py        # Pure-Python step-by-step LaTeX circuit derivation builder
-│   │   ├── validator.py          # Structural, parametric, RF placement, location & fix tips
-│   │   ├── scenarios.py          # Course theory & inverse-problem solvers
-│   │   ├── presets.py            # 13 built-in receiver architectures & textbook examples
+│   │   ├── validator.py          # Structural, parametric, RF placement, linearity & link checks
+│   │   ├── scenarios.py          # Course theory, inverse solvers, rain-fade & IIP3 sweeps
+│   │   ├── presets.py            # 14 built-in receiver architectures & textbook examples
 │   │   ├── serialization.py      # Schema-versioned JSON project I/O & CSV export
 │   │   └── report.py             # Pure-Python academic HTML lab report generator
 │   └── gui/                      # PySide6 + Matplotlib desktop interface
@@ -103,15 +117,21 @@ KelvinRF/
 
 ## Installation, Releases & Packaging
 
-### Option A — Prebuilt Desktop Releases (macOS & Windows)
+### Option A — Prebuilt Desktop Releases (macOS, Windows & Linux)
 
-Download the latest packaged release from the [GitHub Releases](https://github.com/AlexKalamp/KelvinRF/releases) page (built automatically via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) for `v*` tags):
+Download the latest packaged release (and `SHA256SUMS.txt` checksums) from the [GitHub Releases](https://github.com/AlexKalamp/KelvinRF/releases) page (built automatically via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) for `v*` tags):
 - **macOS:** Extract `KelvinRF-<version>-macOS.zip` and launch `KelvinRF.app`.
 - **Windows:** Extract `KelvinRF-<version>-Windows.zip` and run `KelvinRF.exe`.
+- **Linux:** Extract `KelvinRF-<version>-Linux.tar.gz` and run `./KelvinRF/KelvinRF`.
 
-### Option B — Running from Source
+### Option B — Install as a Python Package or Run from Source
 
 **Requirements:** Python **3.10+** (tested on Python 3.12).
+
+```bash
+pip install .      # Installs runtime dependencies and the `kelvinrf` launcher command
+kelvinrf
+```
 
 #### macOS
 
@@ -252,13 +272,13 @@ export_lab_report_html(Path("lab_report.html"), topo, result, report)
 
 Released under the **MIT License** — see [LICENSE](LICENSE) for full terms.
 
-If you use **KelvinRF** in university coursework, laboratory assignments, or publications, please cite it as:
+If you use **KelvinRF** in university coursework, laboratory assignments, or publications, please cite it using [`CITATION.cff`](CITATION.cff) or as:
 
 ```bibtex
 @software{kalampoukas2026kelvinrf,
-  author  = {Kalampoukas, Alex},
-  title   = {KelvinRF: RF Receiver Noise \& Link Margin Workbench},
-  version = {1.0.0},
+  author  = {Kalampoukas, Alex and Vardiambasis, Ioannis},
+  title   = {KelvinRF: RF Receiver Noise, Linearity \& Satellite Link Margin Workbench},
+  version = {1.1.0},
   year    = {2026},
   url     = {https://github.com/AlexKalamp/KelvinRF}
 }

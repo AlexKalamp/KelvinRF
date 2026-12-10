@@ -9,15 +9,19 @@ from typing import Optional
 import uuid
 
 from .constants import (
+    DEFAULT_RAIN_TEMP_K,
     T0_KELVIN,
     antenna_temp_with_internal_loss,
+    antenna_temp_with_rain,
     attenuator_input_noise_temp,
     attenuator_noise_factor,
     attenuator_output_noise_temp,
+    compute_downlink_received_power_dbw,
     db_to_linear,
     dbw_to_dbm,
     dbw_to_watts,
     factor_to_nf_db,
+    free_space_path_loss_db,
     nf_db_to_factor,
     nf_db_to_temp,
     polarization_mismatch_loss_db,
@@ -118,6 +122,8 @@ class ActiveStageBlock(ReceiverBlock):
     noise_figure_db: Optional[float] = None
     noise_temp_k: Optional[float] = None
     noise_input_mode: NoiseInputMode = NoiseInputMode.NF_DB
+    iip3_dbm: Optional[float] = None  # Optional input-referred 3rd-order intercept (dBm)
+    p1db_in_dbm: Optional[float] = None  # Optional input 1-dB compression point (dBm)
 
     def __post_init__(self) -> None:
         # Synchronize NF (dB) and Te (K) according to the active input mode,
@@ -209,37 +215,77 @@ class RxAntennaBlock(ReceiverBlock):
     bandwidth_hz: float = 36.0e6  # Receiver noise bandwidth B (Hz)
     antenna_loss_db: float = 0.0  # Optional internal ohmic/feed loss L_A (dB)
     antenna_phys_temp_k: float = T0_KELVIN  # Physical temperature for L_A (K)
+    link_budget_enabled: bool = False
+    eirp_dbw: float = 52.0
+    slant_range_km: float = 37_500.0
+    atm_loss_db: float = 0.3
+    rain_fade_db: float = 0.0
+    rain_temp_k: float = DEFAULT_RAIN_TEMP_K
+    misc_loss_db: float = 0.5
+    sky_temp_k: float = 25.0
+    ground_temp_k: float = 25.0
+    bit_rate_bps: float = 20.0e6
+    required_eb_n0_db: float = 5.5
+    modcod_name: str = "QPSK 3/4 (DVB-S2)"
 
     @property
     def block_type(self) -> BlockType:
         return BlockType.RX_ANTENNA
 
     @property
+    def effective_signal_power_dbw(self) -> float:
+        """Return signal power Si (dBW) directly or computed from the downlink budget."""
+        if not self.link_budget_enabled:
+            if not math.isfinite(self.signal_power_dbw):
+                raise ValueError(
+                    f"Antenna '{self.name}' signal_power_dbw must be finite, got {self.signal_power_dbw}."
+                )
+            return float(self.signal_power_dbw)
+        fspl_db = free_space_path_loss_db(self.rf_freq_hz, self.slant_range_km)
+        return compute_downlink_received_power_dbw(
+            eirp_dbw=self.eirp_dbw,
+            fspl_db=fspl_db,
+            rx_gain_dbi=self.effective_gain_dbi,
+            atm_loss_db=self.atm_loss_db,
+            rain_loss_db=self.rain_fade_db,
+            misc_loss_db=self.misc_loss_db,
+        )
+
+    @property
     def signal_power_w(self) -> float:
         """Signal power at the antenna output in Watts."""
-        return dbw_to_watts(self.signal_power_dbw)
+        return dbw_to_watts(self.effective_signal_power_dbw)
 
     @property
     def signal_power_dbm(self) -> float:
         """Signal power at the antenna output in dBm."""
-        return dbw_to_dbm(self.signal_power_dbw)
+        return dbw_to_dbm(self.effective_signal_power_dbw)
 
     @property
     def effective_noise_temp_k(self) -> float:
-        """Effective antenna noise temperature, adjusted for internal loss L_A if > 0."""
-        if not math.isfinite(self.noise_temp_k) or self.noise_temp_k < 0.0:
-            raise ValueError(
-                f"Antenna '{self.name}' noise temperature must be >= 0 K, got {self.noise_temp_k}."
-            )
+        """Effective antenna noise temperature, adjusted for rain (if link budget) and loss L_A."""
         if not math.isfinite(self.antenna_loss_db) or self.antenna_loss_db < 0.0:
             raise ValueError(
                 f"Antenna '{self.name}' internal loss must be >= 0 dB, got {self.antenna_loss_db}."
             )
+        if self.link_budget_enabled:
+            base_ta = antenna_temp_with_rain(
+                self.sky_temp_k,
+                self.ground_temp_k,
+                self.rain_fade_db,
+                self.rain_temp_k,
+            )
+        else:
+            if not math.isfinite(self.noise_temp_k) or self.noise_temp_k < 0.0:
+                raise ValueError(
+                    f"Antenna '{self.name}' noise temperature must be >= 0 K, got {self.noise_temp_k}."
+                )
+            base_ta = float(self.noise_temp_k)
         if self.antenna_loss_db > 0.0:
             return antenna_temp_with_internal_loss(
-                self.noise_temp_k, self.antenna_loss_db, self.antenna_phys_temp_k
+                base_ta, self.antenna_loss_db, self.antenna_phys_temp_k
             )
-        return float(self.noise_temp_k)
+        return float(base_ta)
 
     @property
     def effective_gain_dbi(self) -> float:

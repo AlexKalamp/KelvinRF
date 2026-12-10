@@ -29,11 +29,14 @@ from PySide6.QtWidgets import (
 from src.engine.calculator import StageMetrics
 from src.engine.constants import (
     DEFAULT_RAIN_TEMP_K,
+    MODCOD_PRESETS,
     antenna_temp_with_rain,
+    compute_downlink_received_power_dbw,
     dbm_to_dbw,
     dbw_to_dbm,
     dbw_to_watts,
     format_frequency,
+    free_space_path_loss_db,
     nf_db_to_factor,
     nf_db_to_temp,
     polarization_mismatch_loss_db,
@@ -288,6 +291,7 @@ class InspectorPanel(QFrame):
         )
         secondary_css = f"color: {COLORS['text_secondary']};"
         self.rain_preview_lbl.setStyleSheet(secondary_css)
+        self.lb_preview_lbl.setStyleSheet(secondary_css)
         self.mixer_conv_lbl.setStyleSheet(secondary_css)
         self.dip_xpd_lbl.setStyleSheet(secondary_css)
         if self._block is not None:
@@ -573,6 +577,128 @@ class InspectorPanel(QFrame):
         rain_form.addRow(self.rain_apply_btn)
         layout.addWidget(rain_group)
 
+        # Optional Downlink Link Budget (FSPL + Rain Fade + Eb/N0)
+        self.link_budget_group = QGroupBox()
+        self.link_budget_group.setCheckable(True)
+        self.link_budget_group.setChecked(False)
+        self._reg_tr(
+            self.link_budget_group,
+            "setTitle",
+            "Downlink Link Budget (FSPL & Eb/N0)",
+            "Ισοζύγιο Σύνδεσης Καθόδου (FSPL & Eb/N0)",
+        )
+        lb_form = QFormLayout(self.link_budget_group)
+        lb_form.setSpacing(7)
+
+        orbit_row = QHBoxLayout()
+        orbit_row.setSpacing(4)
+        self.lb_geo_btn = QPushButton("GEO (37,500 km)")
+        self.lb_meo_btn = QPushButton("MEO (20,200 km)")
+        self.lb_leo_btn = QPushButton("LEO (1,200 km)")
+        self._reg_tr(self.lb_geo_btn, "setToolTip", "Geostationary slant range preset", "Προεπιλογή απόστασης τροχιάς GEO")
+        self._reg_tr(self.lb_meo_btn, "setToolTip", "Medium-Earth Orbit slant range preset", "Προεπιλογή απόστασης τροχιάς MEO")
+        self._reg_tr(self.lb_leo_btn, "setToolTip", "Low-Earth Orbit slant range preset", "Προεπιλογή απόστασης τροχιάς LEO")
+        orbit_row.addWidget(self.lb_geo_btn)
+        orbit_row.addWidget(self.lb_meo_btn)
+        orbit_row.addWidget(self.lb_leo_btn)
+
+        self.lb_eirp_spin = QDoubleSpinBox()
+        self.lb_eirp_spin.setRange(-20.0, 120.0)
+        self.lb_eirp_spin.setDecimals(2)
+        self.lb_eirp_spin.setSingleStep(0.5)
+        self.lb_eirp_spin.setSuffix(" dBW")
+        self.lb_eirp_spin.setValue(52.0)
+        bind_glossary(self.lb_eirp_spin, "eirp")
+
+        self.lb_range_spin = QDoubleSpinBox()
+        self.lb_range_spin.setRange(10.0, 500_000.0)
+        self.lb_range_spin.setDecimals(1)
+        self.lb_range_spin.setSingleStep(100.0)
+        self.lb_range_spin.setSuffix(" km")
+        self.lb_range_spin.setValue(37_500.0)
+        bind_glossary(self.lb_range_spin, "fspl")
+
+        self.lb_atm_spin = QDoubleSpinBox()
+        self.lb_atm_spin.setRange(0.0, 50.0)
+        self.lb_atm_spin.setDecimals(2)
+        self.lb_atm_spin.setSingleStep(0.1)
+        self.lb_atm_spin.setSuffix(" dB")
+        self.lb_atm_spin.setValue(0.3)
+
+        self.lb_rain_spin = QDoubleSpinBox()
+        self.lb_rain_spin.setRange(0.0, 60.0)
+        self.lb_rain_spin.setDecimals(2)
+        self.lb_rain_spin.setSingleStep(0.5)
+        self.lb_rain_spin.setSuffix(" dB")
+        self.lb_rain_spin.setValue(0.0)
+        bind_glossary(self.lb_rain_spin, "rain_atten")
+
+        self.lb_misc_spin = QDoubleSpinBox()
+        self.lb_misc_spin.setRange(0.0, 50.0)
+        self.lb_misc_spin.setDecimals(2)
+        self.lb_misc_spin.setSingleStep(0.1)
+        self.lb_misc_spin.setSuffix(" dB")
+        self.lb_misc_spin.setValue(0.5)
+
+        self.lb_sky_spin = QDoubleSpinBox()
+        self.lb_sky_spin.setRange(0.0, 5_000.0)
+        self.lb_sky_spin.setDecimals(1)
+        self.lb_sky_spin.setSuffix(" K")
+        self.lb_sky_spin.setValue(25.0)
+        bind_glossary(self.lb_sky_spin, "t_sky")
+
+        self.lb_ground_spin = QDoubleSpinBox()
+        self.lb_ground_spin.setRange(0.0, 5_000.0)
+        self.lb_ground_spin.setDecimals(1)
+        self.lb_ground_spin.setSuffix(" K")
+        self.lb_ground_spin.setValue(25.0)
+        bind_glossary(self.lb_ground_spin, "t_ground")
+
+        self.lb_bitrate_spin = QDoubleSpinBox()
+        self.lb_bitrate_spin.setRange(0.001, 10_000.0)
+        self.lb_bitrate_spin.setDecimals(3)
+        self.lb_bitrate_spin.setSingleStep(1.0)
+        self.lb_bitrate_spin.setSuffix(" Mbps")
+        self.lb_bitrate_spin.setValue(20.0)
+        bind_glossary(self.lb_bitrate_spin, "bit_rate")
+
+        self.lb_modcod_combo = QComboBox()
+        for key, (display_label, req_ebn0_db, _spec_eff) in MODCOD_PRESETS.items():
+            if key == "custom":
+                continue
+            self.lb_modcod_combo.addItem(display_label, req_ebn0_db)
+        custom_idx = self.lb_modcod_combo.count()
+        self.lb_modcod_combo.addItem(L("Custom", "Προσαρμοσμένο"), None)
+        self._tr_combo_items.append((self.lb_modcod_combo, custom_idx, "Custom", "Προσαρμοσμένο"))
+
+        self.lb_req_ebn0_spin = QDoubleSpinBox()
+        self.lb_req_ebn0_spin.setRange(-5.0, 40.0)
+        self.lb_req_ebn0_spin.setDecimals(2)
+        self.lb_req_ebn0_spin.setSingleStep(0.25)
+        self.lb_req_ebn0_spin.setSuffix(" dB")
+        self.lb_req_ebn0_spin.setValue(5.5)
+        bind_glossary(self.lb_req_ebn0_spin, "eb_n0")
+
+        self.lb_preview_lbl = QLabel("—")
+        self.lb_preview_lbl.setObjectName("monoTelemetry")
+        self.lb_preview_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.lb_preview_lbl.setWordWrap(True)
+        self.lb_preview_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+
+        self._add_tr_row(lb_form, "Orbit Preset:", "Προεπιλογή Τροχιάς:", orbit_row)
+        self._add_tr_row(lb_form, "Satellite EIRP:", "EIRP Δορυφόρου:", self.lb_eirp_spin, "eirp")
+        self._add_tr_row(lb_form, "Slant Range (d):", "Κεκλιμένη Απόσταση (d):", self.lb_range_spin, "fspl")
+        self._add_tr_row(lb_form, "Atm. Loss (A<sub>atm</sub>):", "Ατμ. Απώλειες (A<sub>atm</sub>):", self.lb_atm_spin)
+        self._add_tr_row(lb_form, "Rain Fade (A<sub>rain</sub>):", "Εξασθένηση Βροχής (A<sub>rain</sub>):", self.lb_rain_spin, "rain_atten")
+        self._add_tr_row(lb_form, "Misc / Pointing Loss:", "Λοιπές Απώλειες:", self.lb_misc_spin)
+        self._add_tr_row(lb_form, "Clear-Sky Temp (T<sub>sky</sub>):", "Θερμ. Ουρανού (T<sub>sky</sub>):", self.lb_sky_spin, "t_sky")
+        self._add_tr_row(lb_form, "Ground Temp (T<sub>ground</sub>):", "Θερμ. Εδάφους (T<sub>ground</sub>):", self.lb_ground_spin, "t_ground")
+        self._add_tr_row(lb_form, "Bit Rate (R<sub>b</sub>):", "Ρυθμός Bit (R<sub>b</sub>):", self.lb_bitrate_spin, "bit_rate")
+        self._add_tr_row(lb_form, "MODCOD Scheme:", "Σχήμα MODCOD:", self.lb_modcod_combo)
+        self._add_tr_row(lb_form, "Req. E<sub>b</sub>/N<sub>0</sub>:", "Απαιτ. E<sub>b</sub>/N<sub>0</sub>:", self.lb_req_ebn0_spin, "eb_n0")
+        self._add_tr_row(lb_form, "Link Preview:", "Προεπισκόπηση Ζεύξης:", self.lb_preview_lbl)
+        layout.addWidget(self.link_budget_group)
+
         return page
 
     def _build_cable_editor(self) -> QWidget:
@@ -687,6 +813,45 @@ class InspectorPanel(QFrame):
         self._add_tr_row(form, "Noise Temp (T<sub>e</sub>):", "Θερμ. Θορύβου (T<sub>e</sub>):", self.stage_te_spin, "stage_te")
         self._add_tr_row(form, "Noise Factor (F):", "Συντελεστής Θορύβου (F):", self.stage_factor_lbl, "stage_f")
         layout.addWidget(stage_group)
+
+        # Linearity & Dynamic Range (Optional for all Active Stages)
+        self.linearity_group = QGroupBox()
+        self._reg_tr(
+            self.linearity_group,
+            "setTitle",
+            "Linearity & Dynamic Range (Optional)",
+            "Γραμμικότητα & Δυναμική Περιοχή (Προαιρετικό)",
+        )
+        lin_form = QFormLayout(self.linearity_group)
+        lin_form.setSpacing(7)
+
+        self.stage_iip3_check = QCheckBox()
+        self._reg_tr(self.stage_iip3_check, "setText", "Specify Input IIP3", "Ορισμός IIP3 Εισόδου")
+        bind_glossary(self.stage_iip3_check, "iip3")
+        self.stage_iip3_spin = QDoubleSpinBox()
+        self.stage_iip3_spin.setRange(-100.0, 100.0)
+        self.stage_iip3_spin.setDecimals(2)
+        self.stage_iip3_spin.setSingleStep(1.0)
+        self.stage_iip3_spin.setSuffix(" dBm")
+        self.stage_iip3_spin.setValue(0.0)
+        bind_glossary(self.stage_iip3_spin, "iip3")
+
+        self.stage_p1db_check = QCheckBox()
+        self._reg_tr(self.stage_p1db_check, "setText", "Specify Input P1dB", "Ορισμός P1dB Εισόδου")
+        bind_glossary(self.stage_p1db_check, "p1db")
+        self.stage_p1db_spin = QDoubleSpinBox()
+        self.stage_p1db_spin.setRange(-100.0, 100.0)
+        self.stage_p1db_spin.setDecimals(2)
+        self.stage_p1db_spin.setSingleStep(1.0)
+        self.stage_p1db_spin.setSuffix(" dBm")
+        self.stage_p1db_spin.setValue(-10.0)
+        bind_glossary(self.stage_p1db_spin, "p1db")
+
+        lin_form.addRow(self.stage_iip3_check)
+        self._add_tr_row(lin_form, "Input IIP<sub>3</sub>:", "IIP<sub>3</sub> Εισόδου:", self.stage_iip3_spin, "iip3")
+        lin_form.addRow(self.stage_p1db_check)
+        self._add_tr_row(lin_form, "Input P<sub>1dB</sub>:", "P<sub>1dB</sub> Εισόδου:", self.stage_p1db_spin, "p1db")
+        layout.addWidget(self.linearity_group)
 
         # LNA-only sub-group
         self.lna_extra_group = QGroupBox()
@@ -1082,6 +1247,25 @@ class InspectorPanel(QFrame):
             spin.valueChanged.connect(self._update_rain_preview)
         self.rain_apply_btn.clicked.connect(self._on_apply_rain_ta)
 
+        # Link Budget
+        self.link_budget_group.toggled.connect(self._on_link_budget_toggled)
+        self.lb_geo_btn.clicked.connect(lambda: self.lb_range_spin.setValue(37500.0))
+        self.lb_meo_btn.clicked.connect(lambda: self.lb_range_spin.setValue(20200.0))
+        self.lb_leo_btn.clicked.connect(lambda: self.lb_range_spin.setValue(1200.0))
+        for spin in (
+            self.lb_eirp_spin,
+            self.lb_range_spin,
+            self.lb_atm_spin,
+            self.lb_rain_spin,
+            self.lb_misc_spin,
+            self.lb_sky_spin,
+            self.lb_ground_spin,
+            self.lb_bitrate_spin,
+        ):
+            spin.valueChanged.connect(self._on_link_budget_param_changed)
+        self.lb_modcod_combo.currentIndexChanged.connect(self._on_lb_modcod_changed)
+        self.lb_req_ebn0_spin.valueChanged.connect(self._on_lb_req_ebn0_changed)
+
         # Cable
         self.cable_loss_spin.valueChanged.connect(self._on_cable_loss_changed)
         self.cable_temp_spin.valueChanged.connect(self._on_cable_temp_changed)
@@ -1095,6 +1279,10 @@ class InspectorPanel(QFrame):
         self.stage_te_spin.valueChanged.connect(self._on_stage_te_changed)
         self.lna_max_pin_check.toggled.connect(self._on_lna_max_pin_changed)
         self.lna_max_pin_spin.valueChanged.connect(self._on_lna_max_pin_changed)
+        self.stage_iip3_check.toggled.connect(self._on_stage_linearity_changed)
+        self.stage_iip3_spin.valueChanged.connect(self._on_stage_linearity_changed)
+        self.stage_p1db_check.toggled.connect(self._on_stage_linearity_changed)
+        self.stage_p1db_spin.valueChanged.connect(self._on_stage_linearity_changed)
         self.mixer_sideband_combo.currentIndexChanged.connect(self._on_mixer_sideband_changed)
         self.lnb_lo_spin.valueChanged.connect(self._on_lnb_lo_freq_changed)
         self.lnb_lo_unit.currentIndexChanged.connect(self._on_lnb_lo_unit_changed)
@@ -1176,7 +1364,9 @@ class InspectorPanel(QFrame):
             if isinstance(block, RxAntennaBlock):
                 self._type_stack.setCurrentIndex(0)
                 self.ant_temp_spin.setValue(block.noise_temp_k)
+                self.ant_temp_spin.setEnabled(not block.link_budget_enabled)
                 self.ant_gain_spin.setValue(block.gain_dbi)
+                self.ant_power_spin.setEnabled(not block.link_budget_enabled)
                 self._sync_ant_power_display(block)
 
                 rf_idx = _best_freq_unit_index(block.rf_freq_hz)
@@ -1191,8 +1381,26 @@ class InspectorPanel(QFrame):
 
                 self.ant_loss_spin.setValue(block.antenna_loss_db)
                 self.ant_phys_temp_spin.setValue(block.antenna_phys_temp_k)
+
+                self.link_budget_group.setChecked(block.link_budget_enabled)
+                self.lb_eirp_spin.setValue(block.eirp_dbw)
+                self.lb_range_spin.setValue(block.slant_range_km)
+                self.lb_atm_spin.setValue(block.atm_loss_db)
+                self.lb_rain_spin.setValue(block.rain_fade_db)
+                self.lb_misc_spin.setValue(block.misc_loss_db)
+                self.lb_sky_spin.setValue(block.sky_temp_k)
+                self.lb_ground_spin.setValue(block.ground_temp_k)
+                self.lb_bitrate_spin.setValue(block.bit_rate_bps / 1e6)
+                self.lb_req_ebn0_spin.setValue(block.required_eb_n0_db)
+                mc_idx = self.lb_modcod_combo.findText(block.modcod_name)
+                if mc_idx >= 0:
+                    self.lb_modcod_combo.setCurrentIndex(mc_idx)
+                else:
+                    self.lb_modcod_combo.setCurrentIndex(self.lb_modcod_combo.count() - 1)
+
                 self._refresh_antenna_readout()
                 self._update_rain_preview()
+                self._refresh_link_budget_preview()
 
             elif isinstance(block, CableBlock):
                 self._type_stack.setCurrentIndex(1)
@@ -1236,6 +1444,18 @@ class InspectorPanel(QFrame):
                 else:
                     self.mode_nf_radio.setChecked(True)
                 self._sync_active_noise_widgets(block)
+
+                has_iip3 = block.iip3_dbm is not None
+                self.stage_iip3_check.setChecked(has_iip3)
+                self.stage_iip3_spin.setEnabled(has_iip3)
+                if block.iip3_dbm is not None:
+                    self.stage_iip3_spin.setValue(block.iip3_dbm)
+
+                has_p1db = block.p1db_in_dbm is not None
+                self.stage_p1db_check.setChecked(has_p1db)
+                self.stage_p1db_spin.setEnabled(has_p1db)
+                if block.p1db_in_dbm is not None:
+                    self.stage_p1db_spin.setValue(block.p1db_in_dbm)
 
                 is_lna_or_lnb = isinstance(block, (LNABlock, LNBBlock))
                 is_lnb = isinstance(block, LNBBlock)
@@ -1376,21 +1596,22 @@ class InspectorPanel(QFrame):
     def _sync_ant_power_display(self, block: RxAntennaBlock) -> None:
         unit = self.ant_power_unit.currentText()
         self._current_power_unit = unit
+        si_dbw = block.effective_signal_power_dbw
         if unit == "dBW":
             self.ant_power_spin.setDecimals(2)
             self.ant_power_spin.setRange(-300.0, 100.0)
             self.ant_power_spin.setSingleStep(1.0)
-            self.ant_power_spin.setValue(block.signal_power_dbw)
+            self.ant_power_spin.setValue(si_dbw)
         elif unit == "dBm":
             self.ant_power_spin.setDecimals(2)
             self.ant_power_spin.setRange(-270.0, 130.0)
             self.ant_power_spin.setSingleStep(1.0)
-            self.ant_power_spin.setValue(dbw_to_dbm(block.signal_power_dbw))
+            self.ant_power_spin.setValue(dbw_to_dbm(si_dbw))
         else:  # W
             self.ant_power_spin.setDecimals(15)
             self.ant_power_spin.setRange(0.0, 1e6)
             self.ant_power_spin.setSingleStep(1e-12)
-            self.ant_power_spin.setValue(dbw_to_watts(block.signal_power_dbw))
+            self.ant_power_spin.setValue(dbw_to_watts(si_dbw))
 
     def _refresh_antenna_readout(self) -> None:
         if not isinstance(self._block, RxAntennaBlock):
@@ -1399,12 +1620,13 @@ class InspectorPanel(QFrame):
         try:
             eff_ta = b.effective_noise_temp_k
             eff_g = b.effective_gain_dbi
-            dbm = b.signal_power_dbm
-            watts = b.signal_power_w
+            si_dbw = b.effective_signal_power_dbw
+            dbm = dbw_to_dbm(si_dbw)
+            watts = dbw_to_watts(si_dbw)
             self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.ant_effective_lbl.setText(
                 f"T<sub>A,eff</sub> = {eff_ta:.2f} K &nbsp;|&nbsp; G<sub>rx,eff</sub> = {eff_g:.2f} dBi<br>"
-                f"S<sub>i</sub> = {b.signal_power_dbw:.2f} dBW ({dbm:.2f} dBm, {watts:.3e} W)"
+                f"S<sub>i</sub> = {si_dbw:.2f} dBW ({dbm:.2f} dBm, {watts:.3e} W)"
             )
         except ValueError as exc:
             self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['warning']};")
@@ -1422,6 +1644,7 @@ class InspectorPanel(QFrame):
             return
         self._block.gain_dbi = value
         self._refresh_antenna_readout()
+        self._refresh_link_budget_preview()
         self._emit_modified()
 
     def _on_ant_power_changed(self, value: float) -> None:
@@ -1454,6 +1677,8 @@ class InspectorPanel(QFrame):
             return
         scale = float(self.ant_rf_unit.currentData())
         self._block.rf_freq_hz = value * scale
+        self._refresh_antenna_readout()
+        self._refresh_link_budget_preview()
         self._emit_modified()
 
     def _on_ant_rf_unit_changed(self) -> None:
@@ -1488,6 +1713,7 @@ class InspectorPanel(QFrame):
             return
         self._block.antenna_loss_db = value
         self._refresh_antenna_readout()
+        self._refresh_link_budget_preview()
         self._emit_modified()
 
     def _on_ant_phys_temp_changed(self, value: float) -> None:
@@ -1495,6 +1721,7 @@ class InspectorPanel(QFrame):
             return
         self._block.antenna_phys_temp_k = value
         self._refresh_antenna_readout()
+        self._refresh_link_budget_preview()
         self._emit_modified()
 
     def _compute_rain_ta(self) -> float:
@@ -1517,6 +1744,82 @@ class InspectorPanel(QFrame):
             return
         ta = self._compute_rain_ta()
         self.ant_temp_spin.setValue(ta)
+
+    def _refresh_link_budget_preview(self) -> None:
+        if not isinstance(self._block, RxAntennaBlock):
+            return
+        b = self._block
+        if not b.link_budget_enabled:
+            self.lb_preview_lbl.setText(
+                L("Enable box to compute S<sub>i</sub> &amp; T<sub>A</sub> from orbital path.", "Ενεργοποιήστε για υπολογισμό S<sub>i</sub> &amp; T<sub>A</sub> από τη διαδρομή.")
+            )
+            return
+        try:
+            fspl = free_space_path_loss_db(b.rf_freq_hz, b.slant_range_km)
+            si_dbw = b.effective_signal_power_dbw
+            ta_eff = b.effective_noise_temp_k
+            self.lb_preview_lbl.setText(
+                f"FSPL = {fspl:.2f} dB &nbsp;|&nbsp; S<sub>i</sub> = {si_dbw:.2f} dBW &nbsp;|&nbsp; T<sub>A,eff</sub> = {ta_eff:.1f} K"
+            )
+        except ValueError as exc:
+            self.lb_preview_lbl.setText(f"{L('Invalid:', 'Μη έγκυρο:')} {exc}")
+
+    def _on_link_budget_toggled(self, checked: bool) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._block.link_budget_enabled = checked
+        self._syncing = True
+        try:
+            self.ant_temp_spin.setEnabled(not checked)
+            self.ant_power_spin.setEnabled(not checked)
+            self._sync_ant_power_display(self._block)
+        finally:
+            self._syncing = False
+        self._refresh_antenna_readout()
+        self._refresh_link_budget_preview()
+        self._emit_modified()
+
+    def _on_link_budget_param_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        b = self._block
+        b.eirp_dbw = self.lb_eirp_spin.value()
+        b.slant_range_km = self.lb_range_spin.value()
+        b.atm_loss_db = self.lb_atm_spin.value()
+        b.rain_fade_db = self.lb_rain_spin.value()
+        b.misc_loss_db = self.lb_misc_spin.value()
+        b.sky_temp_k = self.lb_sky_spin.value()
+        b.ground_temp_k = self.lb_ground_spin.value()
+        b.bit_rate_bps = self.lb_bitrate_spin.value() * 1e6
+        if b.link_budget_enabled:
+            self._syncing = True
+            try:
+                self._sync_ant_power_display(b)
+            finally:
+                self._syncing = False
+        self._refresh_antenna_readout()
+        self._refresh_link_budget_preview()
+        self._emit_modified()
+
+    def _on_lb_modcod_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        req_val = self.lb_modcod_combo.currentData()
+        self._block.modcod_name = self.lb_modcod_combo.currentText()
+        if isinstance(req_val, (int, float)):
+            self._syncing = True
+            try:
+                self.lb_req_ebn0_spin.setValue(float(req_val))
+            finally:
+                self._syncing = False
+            self._block.required_eb_n0_db = float(req_val)
+        self._emit_modified()
+
+    def _on_lb_req_ebn0_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._block.required_eb_n0_db = value
+        self._emit_modified()
 
     # ------------------------------------------------------------------
     # Cable handlers
@@ -1648,6 +1951,17 @@ class InspectorPanel(QFrame):
         checked = self.lna_max_pin_check.isChecked()
         self.lna_max_pin_spin.setEnabled(checked)
         self._block.max_input_power_dbm = self.lna_max_pin_spin.value() if checked else None
+        self._emit_modified()
+
+    def _on_stage_linearity_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        has_iip3 = self.stage_iip3_check.isChecked()
+        has_p1db = self.stage_p1db_check.isChecked()
+        self.stage_iip3_spin.setEnabled(has_iip3)
+        self.stage_p1db_spin.setEnabled(has_p1db)
+        self._block.iip3_dbm = self.stage_iip3_spin.value() if has_iip3 else None
+        self._block.p1db_in_dbm = self.stage_p1db_spin.value() if has_p1db else None
         self._emit_modified()
 
     def _on_mixer_sideband_changed(self) -> None:

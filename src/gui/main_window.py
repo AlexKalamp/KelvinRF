@@ -956,9 +956,21 @@ class MainWindow(QMainWindow):
         return target
 
     def _report_chart_indices(self) -> tuple[int, ...]:
-        if self.last_analysis is not None and self.last_analysis.lna_comparison is not None:
-            return (0, 1, 2, 3)
-        return (0, 1, 2)
+        indices = [0, 1, 2]
+        if self.last_analysis is None:
+            return tuple(indices)
+        if self.last_analysis.lna_comparison is not None:
+            indices.append(3)
+        if self.last_analysis.linearity is not None:
+            indices.append(4)
+        if self.last_analysis.link_budget is not None:
+            indices.append(5)
+        if any(
+            st.block_type in (BlockType.MIXER, BlockType.LNB, BlockType.BANDPASS_FILTER)
+            for st in self.last_analysis.stages
+        ):
+            indices.append(6)
+        return tuple(indices)
 
     def export_lab_report_html(self, path: str | Path) -> Path:
         """Export a self-contained HTML lab report with embedded schematic & charts."""

@@ -224,6 +224,73 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
     return f"<h2>{stage_heading}</h2>\n<div class='table-wrap'>{table_html}</div>"
 
 
+def _build_linearity_html(analysis: ChainAnalysisResult) -> str:
+    lin = analysis.linearity
+    if lin is None:
+        return ""
+    heading = L(
+        "Cascaded Linearity &amp; Dynamic Range",
+        "Αθροιστική Γραμμικότητα &amp; Δυναμική Περιοχή",
+    )
+    rows_data = [
+        (L("Cascaded IIP<sub>3</sub>", "Αθροιστικό IIP<sub>3</sub>"), f"{_fmt(lin.iip3_dbm, signed=True)} dBm"),
+        (L("Cascaded OIP<sub>3</sub>", "Αθροιστικό OIP<sub>3</sub>"), f"{_fmt(lin.oip3_dbm, signed=True)} dBm"),
+        (L("Input P<sub>1dB</sub>", "P<sub>1dB</sub> Εισόδου"), f"{_fmt(lin.p1db_in_dbm, signed=True)} dBm"),
+        (L("Output P<sub>1dB</sub>", "P<sub>1dB</sub> Εξόδου"), f"{_fmt(lin.p1db_out_dbm, signed=True)} dBm"),
+        (L("Minimum Detectable Signal (MDS)", "Ελάχιστο Ανιχνεύσιμο Σήμα (MDS)"), f"{_fmt(lin.mds_dbm, signed=True)} dBm"),
+        (L("Spurious-Free Dynamic Range (SFDR)", "Δυναμική Περιοχή SFDR"), f"{_fmt(lin.sfdr_db)} dB"),
+        (L("1-dB Compression Margin", "Περιθώριο Συμπίεσης 1 dB"), f"{_fmt(lin.compression_margin_db, signed=True)} dB"),
+        (L("Limiting Nonlinear Stage", "Περιοριστική Βαθμίδα"), lin.limiting_stage_name or "—"),
+    ]
+    rows_html = "".join(
+        f"<tr><td>{k_html}</td><td class='num'><strong>{_esc(v)}</strong></td></tr>"
+        for k_html, v in rows_data
+    )
+    return f"""
+    <h2>{heading}</h2>
+    <table class="data-table">
+      <thead><tr><th>{L("Linearity Metric", "Μέγεθος Γραμμικότητας")}</th><th class="num">{L("Value", "Τιμή")}</th></tr></thead>
+      <tbody>{rows_html}</tbody>
+    </table>
+    """
+
+
+def _build_link_budget_html(analysis: ChainAnalysisResult) -> str:
+    lb = analysis.link_budget
+    if lb is None:
+        return ""
+    heading = L("Downlink Link Budget &amp; Margin", "Ισοζύγιο Σύνδεσης Καθόδου &amp; Περιθώριο")
+    status_txt = (
+        L("LINK CLOSED", "ΣΥΝΔΕΣΗ ΕΠΙΤΥΧΗΣ")
+        if lb.is_link_closed
+        else L("NEGATIVE MARGIN", "ΑΡΝΗΤΙΚΟ ΠΕΡΙΘΩΡΙΟ")
+    )
+    rows_data = [
+        ("MODCOD", lb.modcod_name),
+        ("EIRP", f"{_fmt(lb.eirp_dbw, signed=True)} dBW"),
+        (L("Slant Range", "Κεκλιμένη Απόσταση"), f"{_fmt(lb.slant_range_km, 1)} km"),
+        ("FSPL", f"{_fmt(lb.fspl_db)} dB"),
+        (L("Losses (Atm / Rain / Misc)", "Απώλειες (Ατμ. / Βροχής / Λοιπές)"), f"{_fmt(lb.atm_loss_db)} / {_fmt(lb.rain_fade_db)} / {_fmt(lb.misc_loss_db)} dB"),
+        (L("Signal at LNA Input (S<sub>i</sub>)", "Ισχύς Σήματος Εισόδου (S<sub>i</sub>)"), f"{_fmt(lb.signal_in_dbw, signed=True)} dBW"),
+        ("C / N<sub>0</sub>", f"{_fmt(lb.c_n0_db_hz)} dB-Hz"),
+        (L("Bit Rate (R<sub>b</sub>)", "Ρυθμός Δεδομένων (R<sub>b</sub>)"), f"{_fmt(lb.bit_rate_bps / 1e6)} Mbps"),
+        ("E<sub>b</sub> / N<sub>0</sub>", f"{_fmt(lb.eb_n0_db)} dB"),
+        (L("Required E<sub>b</sub> / N<sub>0</sub>", "Απαιτούμενο E<sub>b</sub> / N<sub>0</sub>"), f"{_fmt(lb.required_eb_n0_db)} dB"),
+        (L("Link Margin", "Περιθώριο Σύνδεσης"), f"{_fmt(lb.link_margin_db, signed=True)} dB ({status_txt})"),
+    ]
+    rows_html = "".join(
+        f"<tr><td>{k_html}</td><td class='num'><strong>{_esc(v)}</strong></td></tr>"
+        for k_html, v in rows_data
+    )
+    return f"""
+    <h2>{heading}</h2>
+    <table class="data-table">
+      <thead><tr><th>{L("Link Parameter", "Παράμετρος Ζεύξης")}</th><th class="num">{L("Value", "Τιμή")}</th></tr></thead>
+      <tbody>{rows_html}</tbody>
+    </table>
+    """
+
+
 def _build_diagnostics_html(report: Optional[ValidationReport]) -> str:
     if report is None:
         return ""
@@ -372,7 +439,7 @@ def build_lab_report_html(
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
     equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
-    app_version: str = "1.0.0",
+    app_version: str = "1.1.0",
     generated_at: Optional[str] = None,
     qt_pdf_mode: bool = False,
 ) -> str:
@@ -432,6 +499,8 @@ def build_lab_report_html(
         charts_html = f"<h2>{L('Analytics Charts', 'Αναλυτικά Γραφήματα')}</h2>\n{''.join(blocks)}"
 
     lna_html = _build_lna_table_html(analysis)
+    linearity_html = _build_linearity_html(analysis)
+    link_budget_html = _build_link_budget_html(analysis)
     stage_html = _build_stage_table_html(analysis, compact_pdf=qt_pdf_mode)
     diag_html = _build_diagnostics_html(report)
     eq_html = _build_equations_appendix_html(
@@ -509,6 +578,8 @@ def build_lab_report_html(
   </table>
 
   {lna_html}
+  {linearity_html}
+  {link_budget_html}
   {stage_html}
   {diag_html}
   {charts_html}
@@ -681,6 +752,8 @@ def build_lab_report_html(
     </div>
 
     {lna_html}
+    {linearity_html}
+    {link_budget_html}
     {stage_html}
     {diag_html}
     {charts_html}
@@ -701,7 +774,7 @@ def export_lab_report_html(
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
     equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
-    app_version: str = "1.0.0",
+    app_version: str = "1.1.0",
     generated_at: Optional[str] = None,
 ) -> Path:
     """Render and save a standalone HTML lab report to disk."""
