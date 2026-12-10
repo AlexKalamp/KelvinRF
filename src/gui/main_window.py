@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QScrollArea,
     QSizePolicy,
     QSplitter,
     QStatusBar,
@@ -22,23 +21,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.engine.calculator import ChainAnalysisResult, analyze_topology
-from src.engine.constants import format_frequency
+from src.engine.calculator import ChainAnalysisResult, StageMetrics, analyze_topology
 from src.engine.models import (
-    ActiveStageBlock,
     BlockType,
-    CableBlock,
     LocalOscillatorBlock,
     ReceiverBlock,
     ReceiverTopology,
     RxAntennaBlock,
 )
 from src.engine.presets import get_preset, list_presets
-from src.engine.validator import Severity, ValidationReport, validate_topology
+from src.engine.validator import ValidationReport, validate_topology
 from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
+from src.gui.panels.diagnostics_panel import DiagnosticsPanel
+from src.gui.panels.inspector_panel import InspectorPanel
+from src.gui.panels.metrics_panel import MetricsPanel
 from src.gui.panels.palette_panel import PalettePanel
-from src.gui.theme import COLORS, get_mono_font_family
+from src.gui.theme import COLORS
 
 
 class MainWindow(QMainWindow):
@@ -160,112 +159,37 @@ class MainWindow(QMainWindow):
         center_layout.addWidget(hint_bar)
         center_layout.addWidget(self.view, stretch=1)
 
-        # Right panel slot (Stage 3 live snapshot summary; Stage 4 drops InspectorPanel here)
-        self.right_panel_container = QFrame()
-        self.right_panel_container.setObjectName("panelSurface")
-        self.right_panel_container.setMinimumWidth(260)
-        self.right_panel_container.setMaximumWidth(400)
-        self._build_right_placeholder(self.right_panel_container)
+        # Right parameter inspector panel
+        self.inspector_panel = InspectorPanel(self)
 
         self.main_splitter.addWidget(self.palette_panel)
         self.main_splitter.addWidget(center_container)
-        self.main_splitter.addWidget(self.right_panel_container)
+        self.main_splitter.addWidget(self.inspector_panel)
         self.main_splitter.setStretchFactor(0, 0)
         self.main_splitter.setStretchFactor(1, 1)
         self.main_splitter.setStretchFactor(2, 0)
-        self.main_splitter.setSizes([255, 860, 300])
+        self.main_splitter.setSizes([245, 845, 330])
 
-        # Bottom collapsible tab workspace (Stage 4 & Stage 5 populate these tabs)
+        # Bottom collapsible tab workspace (Stage 4 populates Tabs 0-1; Stage 5 Tabs 2-3)
         self.bottom_tabs = QTabWidget()
-        self._build_bottom_placeholders()
+        self._build_bottom_tabs()
 
         self.outer_splitter.addWidget(self.main_splitter)
         self.outer_splitter.addWidget(self.bottom_tabs)
         self.outer_splitter.setStretchFactor(0, 3)
         self.outer_splitter.setStretchFactor(1, 1)
-        self.outer_splitter.setSizes([610, 230])
+        self.outer_splitter.setSizes([560, 280])
 
         self.setCentralWidget(self.outer_splitter)
 
-    def _build_right_placeholder(self, container: QFrame) -> None:
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
-
-        hdr = QLabel("SELECTION & LIVE SNAPSHOT")
-        hdr.setObjectName("sectionHeader")
-        layout.addWidget(hdr)
-
-        self._selection_card = QFrame()
-        self._selection_card.setObjectName("elevatedCard")
-        sel_layout = QVBoxLayout(self._selection_card)
-        sel_layout.setContentsMargins(12, 10, 12, 10)
-        sel_layout.setSpacing(4)
-        self._lbl_selected_title = QLabel("No block selected")
-        self._lbl_selected_title.setStyleSheet("font-weight: 600; font-size: 13px;")
-        self._lbl_selected_details = QLabel(
-            "Click any block on the canvas to inspect its parameters.\n"
-            "(Full interactive parameter editor arrives in Stage 4.)"
-        )
-        self._lbl_selected_details.setWordWrap(True)
-        self._lbl_selected_details.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 12px;"
-        )
-        sel_layout.addWidget(self._lbl_selected_title)
-        sel_layout.addWidget(self._lbl_selected_details)
-        layout.addWidget(self._selection_card)
-
-        sys_hdr = QLabel("SYSTEM TELEMETRY")
-        sys_hdr.setObjectName("sectionHeader")
-        layout.addWidget(sys_hdr)
-
-        self._snapshot_card = QFrame()
-        self._snapshot_card.setObjectName("elevatedCard")
-        snap_layout = QVBoxLayout(self._snapshot_card)
-        snap_layout.setContentsMargins(12, 10, 12, 10)
-        self._lbl_system_snapshot = QLabel("Waiting for valid chain...")
-        self._lbl_system_snapshot.setWordWrap(True)
-        self._lbl_system_snapshot.setObjectName("monoTelemetry")
-        self._lbl_system_snapshot.setStyleSheet(
-            f"font-family: '{get_mono_font_family()}'; font-size: 12px; color: {COLORS['text_primary']};"
-        )
-        snap_layout.addWidget(self._lbl_system_snapshot)
-        layout.addWidget(self._snapshot_card)
-
-        layout.addStretch(1)
-
-    def _build_bottom_placeholders(self) -> None:
+    def _build_bottom_tabs(self) -> None:
         # Tab 0: Metrics & KPIs
-        metrics_scroll = QScrollArea()
-        metrics_scroll.setWidgetResizable(True)
-        metrics_body = QWidget()
-        m_layout = QVBoxLayout(metrics_body)
-        m_layout.setContentsMargins(14, 12, 14, 12)
-        self._lbl_bottom_metrics = QLabel("Metrics will appear here.")
-        self._lbl_bottom_metrics.setWordWrap(True)
-        self._lbl_bottom_metrics.setStyleSheet(
-            f"font-family: '{get_mono_font_family()}'; font-size: 12px; color: {COLORS['text_primary']};"
-        )
-        m_layout.addWidget(self._lbl_bottom_metrics)
-        m_layout.addStretch(1)
-        metrics_scroll.setWidget(metrics_body)
-        self.bottom_tabs.addTab(metrics_scroll, "Metrics & KPIs")
+        self.metrics_panel = MetricsPanel(self)
+        self.bottom_tabs.addTab(self.metrics_panel, "Metrics & KPIs")
 
         # Tab 1: Diagnostics
-        diag_scroll = QScrollArea()
-        diag_scroll.setWidgetResizable(True)
-        diag_body = QWidget()
-        d_layout = QVBoxLayout(diag_body)
-        d_layout.setContentsMargins(14, 12, 14, 12)
-        self._lbl_bottom_diagnostics = QLabel("No diagnostics yet.")
-        self._lbl_bottom_diagnostics.setWordWrap(True)
-        self._lbl_bottom_diagnostics.setStyleSheet(
-            f"font-size: 12px; color: {COLORS['text_primary']};"
-        )
-        d_layout.addWidget(self._lbl_bottom_diagnostics)
-        d_layout.addStretch(1)
-        diag_scroll.setWidget(diag_body)
-        self.bottom_tabs.addTab(diag_scroll, "Diagnostics")
+        self.diagnostics_panel = DiagnosticsPanel(self)
+        self.bottom_tabs.addTab(self.diagnostics_panel, "Diagnostics")
 
         # Tab 2: Charts (Stage 5 slot)
         charts_tab = QWidget()
@@ -313,8 +237,14 @@ class MainWindow(QMainWindow):
         self.act_zoom_in.triggered.connect(self.view.zoom_in)
         self.act_zoom_out.triggered.connect(self.view.zoom_out)
 
-        self.scene.topologyChanged.connect(self._recompute_and_refresh)
+        self.scene.topologyChanged.connect(lambda: self._recompute_and_refresh(rebind_inspector=True))
         self.scene.blockSelected.connect(self._on_block_selected)
+
+        self.inspector_panel.blockModified.connect(self._on_inspector_block_modified)
+        self.inspector_panel.reorderRequested.connect(self.scene.reorder_block)
+        self.inspector_panel.deleteRequested.connect(self.scene.delete_block)
+        self.metrics_panel.stageRowClicked.connect(self._focus_canvas_block)
+        self.diagnostics_panel.issueClicked.connect(self._focus_canvas_block)
 
     def load_preset(self, preset_id: str) -> None:
         """Load a built-in preset topology onto the canvas and fit the view."""
@@ -385,7 +315,14 @@ class MainWindow(QMainWindow):
     def _on_block_selected(self, block_id: Optional[str]) -> None:
         self._selected_block_id = block_id
         self._update_toolbar_actions()
-        self._update_selection_card()
+        self._sync_inspector_selection()
+
+    def _focus_canvas_block(self, block_id: str) -> None:
+        self.scene.focus_block(block_id)
+
+    def _on_inspector_block_modified(self, block_id: str) -> None:
+        self.scene.update_wires_for_block(block_id)
+        self._recompute_and_refresh(rebind_inspector=False)
 
     def _reorder_selected(self, direction: int) -> None:
         if self._selected_block_id is not None:
@@ -409,53 +346,24 @@ class MainWindow(QMainWindow):
         self.act_move_right.setEnabled(can_reorder)
         self.act_toggle_bypass.setEnabled(has_sel)
 
-    def _update_selection_card(self) -> None:
-        if self._selected_block_id is None:
-            self._lbl_selected_title.setText("No block selected")
-            self._lbl_selected_details.setText(
-                "Click any block on the canvas to inspect its parameters.\n"
-                "(Full interactive parameter editor arrives in Stage 4.)"
-            )
-            return
+    def _find_stage_metrics(self, block_id: Optional[str]) -> Optional[StageMetrics]:
+        if block_id is None or self.last_analysis is None:
+            return None
+        for st in self.last_analysis.stages:
+            if st.block_id == block_id:
+                return st
+        return None
 
-        blk: Optional[ReceiverBlock] = self.scene.topology.get_block(self._selected_block_id)
-        if blk is None:
-            return
+    def _sync_inspector_selection(self) -> None:
+        blk: Optional[ReceiverBlock] = (
+            self.scene.topology.get_block(self._selected_block_id)
+            if self._selected_block_id is not None
+            else None
+        )
+        stage_m = self._find_stage_metrics(self._selected_block_id)
+        self.inspector_panel.set_block(blk, self.scene.topology, stage_m)
 
-        state = "Enabled" if blk.enabled else "BYPASSED"
-        self._lbl_selected_title.setText(f"{blk.name}  [{state}]")
-
-        lines = [f"Type: {blk.block_type.value}"]
-        if isinstance(blk, RxAntennaBlock):
-            lines.extend(
-                [
-                    f"TA: {blk.noise_temp_k:g} K",
-                    f"Grx: {blk.gain_dbi:g} dBi",
-                    f"Si: {blk.signal_power_dbw:g} dBW ({blk.signal_power_dbm:g} dBm)",
-                    f"RF Freq: {format_frequency(blk.rf_freq_hz)}",
-                    f"Bandwidth: {format_frequency(blk.bandwidth_hz)}",
-                ]
-            )
-        elif isinstance(blk, CableBlock):
-            lines.extend(
-                [
-                    f"Loss: {blk.loss_db:g} dB",
-                    f"Physical Temp: {blk.physical_temp_k:g} K",
-                ]
-            )
-        elif isinstance(blk, LocalOscillatorBlock):
-            lines.append(f"LO Freq: {format_frequency(blk.lo_freq_hz)}")
-        elif isinstance(blk, ActiveStageBlock):
-            lines.append(f"Gain: {blk.gain_db:+g} dB")
-            try:
-                lines.append(f"NF: {blk.get_noise_figure_db():.2f} dB")
-                lines.append(f"Te: {blk.get_noise_temp_k():.2f} K")
-            except ValueError:
-                lines.append("Noise: Non-physical / Invalid")
-
-        self._lbl_selected_details.setText("\n".join(lines))
-
-    def _recompute_and_refresh(self) -> None:
+    def _recompute_and_refresh(self, rebind_inspector: bool = True) -> None:
         report = validate_topology(self.scene.topology)
         analysis: Optional[ChainAnalysisResult] = None
         if report.can_simulate:
@@ -469,8 +377,12 @@ class MainWindow(QMainWindow):
 
         self.scene.refresh_visuals(analysis, report)
         self._update_status_badge(report, analysis)
-        self._update_selection_card()
-        self._update_snapshot_and_bottom_tabs(report, analysis)
+        if rebind_inspector:
+            self._sync_inspector_selection()
+        else:
+            stage_m = self._find_stage_metrics(self._selected_block_id)
+            self.inspector_panel.refresh_context(self.scene.topology, stage_m)
+        self._update_bottom_tabs(report, analysis)
         self._update_toolbar_actions()
 
     def _update_status_badge(
@@ -496,58 +408,9 @@ class MainWindow(QMainWindow):
             "border-radius: 12px; padding: 4px 12px; font-size: 11px; font-weight: 600;"
         )
 
-    def _update_snapshot_and_bottom_tabs(
+    def _update_bottom_tabs(
         self, report: ValidationReport, analysis: Optional[ChainAnalysisResult]
     ) -> None:
-        if analysis is None:
-            self._lbl_system_snapshot.setText(
-                "Simulation blocked due to structural or non-physical input errors.\n"
-                "Check the Diagnostics tab for details."
-            )
-            self._lbl_bottom_metrics.setText(
-                "Simulation unavailable until blocking errors are resolved."
-            )
-        else:
-            snap_lines = [
-                f"Arch     : {analysis.architecture_type}",
-                f"T_comp   : {analysis.t_comp_k:.2f} K",
-                f"F_comp   : {analysis.f_comp_linear:.3f} ({analysis.nf_comp_db:.2f} dB)",
-                f"T_sys    : {analysis.t_sys_k:.2f} K",
-                f"G / T    : {analysis.g_over_t_db_k:.2f} dB/K",
-                f"Gain (G/L): {analysis.total_gain_db:+.2f} dB",
-                f"SNR_in   : {analysis.snr_in_db:.2f} dB",
-                f"SNR_out  : {analysis.snr_out_db:.2f} dB",
-                f"ΔSNR     : {analysis.delta_snr_chain_db:+.2f} dB",
-                f"C / N0   : {analysis.c_n0_out_db_hz:.2f} dB-Hz",
-                f"Final f  : {format_frequency(analysis.final_freq_hz)}",
-            ]
-            if analysis.lna_comparison is not None:
-                snap_lines.append(
-                    f"LNA ΔSNR : {analysis.lna_comparison.delta_snr_lna_db:+.2f} dB"
-                )
-            self._lbl_system_snapshot.setText("\n".join(snap_lines))
-
-            stage_rows = [
-                f"Stage {s.stage_index}: {s.block_name:<18} | G={s.stage_gain_db:+6.2f} dB | "
-                f"Te={s.stage_noise_temp_k:7.2f} K | ΔT_in={s.input_referred_temp_contribution_k:7.2f} K "
-                f"({s.noise_contribution_pct:5.1f}%) | Out={format_frequency(s.output_freq_hz)}"
-                for s in analysis.stages
-            ]
-            self._lbl_bottom_metrics.setText(
-                f"System: T_sys = {analysis.t_sys_k:.2f} K | NF_comp = {analysis.nf_comp_db:.2f} dB | "
-                f"SNR_out = {analysis.snr_out_db:.2f} dB | G/T = {analysis.g_over_t_db_k:.2f} dB/K\n\n"
-                + "\n".join(stage_rows)
-            )
-
-        if not report.issues:
-            self._lbl_bottom_diagnostics.setText(
-                "All topology, parametric, and RF placement checks passed with 0 issues."
-            )
-            self.bottom_tabs.setTabText(1, "Diagnostics (0)")
-        else:
-            diag_lines = [
-                f"[{i.severity.value.upper()}] {i.title} ({i.code}): {i.message}"
-                for i in report.issues
-            ]
-            self._lbl_bottom_diagnostics.setText("\n\n".join(diag_lines))
-            self.bottom_tabs.setTabText(1, f"Diagnostics ({len(report.issues)})")
+        self.metrics_panel.update_metrics(analysis)
+        self.diagnostics_panel.update_report(report)
+        self.bottom_tabs.setTabText(1, f"Diagnostics ({len(report.issues)})")

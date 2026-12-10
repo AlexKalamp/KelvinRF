@@ -1,0 +1,1163 @@
+"""Right-hand parameter inspector panel for editing receiver block properties."""
+
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.engine.calculator import StageMetrics
+from src.engine.constants import (
+    DEFAULT_RAIN_TEMP_K,
+    antenna_temp_with_rain,
+    dbm_to_dbw,
+    dbw_to_dbm,
+    dbw_to_watts,
+    format_frequency,
+    nf_db_to_factor,
+    nf_db_to_temp,
+    temp_to_factor,
+    temp_to_nf_db,
+    watts_to_dbw,
+)
+from src.engine.models import (
+    ActiveStageBlock,
+    BlockType,
+    CableBlock,
+    ConnectionKind,
+    LNABlock,
+    LocalOscillatorBlock,
+    MixerBlock,
+    MixerSideband,
+    ReceiverBlock,
+    ReceiverTopology,
+    RxAntennaBlock,
+    NoiseInputMode,
+)
+from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS
+
+
+_FREQ_UNITS: list[tuple[str, float]] = [
+    ("GHz", 1e9),
+    ("MHz", 1e6),
+    ("kHz", 1e3),
+    ("Hz", 1.0),
+]
+
+
+def _best_freq_unit_index(freq_hz: float) -> int:
+    """Choose the most readable frequency unit index for a given value in Hz."""
+    abs_hz = abs(freq_hz)
+    if abs_hz >= 1e9:
+        return 0  # GHz
+    if abs_hz >= 1e6:
+        return 1  # MHz
+    if abs_hz >= 1e3:
+        return 2  # kHz
+    return 3  # Hz
+
+
+def _populate_freq_combo(combo: QComboBox) -> None:
+    """Populate a frequency unit combo box with scale factors in Hz."""
+    combo.clear()
+    for label, scale in _FREQ_UNITS:
+        combo.addItem(label, scale)
+
+
+class InspectorPanel(QFrame):
+    """Context-sensitive inspector for editing the currently selected RF block."""
+
+    blockModified = Signal(str)
+    reorderRequested = Signal(str, int)
+    deleteRequested = Signal(str)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("panelSurface")
+        self.setMinimumWidth(280)
+        self.setMaximumWidth(420)
+
+        self._block: Optional[ReceiverBlock] = None
+        self._topology: Optional[ReceiverTopology] = None
+        self._stage_metrics: Optional[StageMetrics] = None
+        self._syncing: bool = False
+        self._current_power_unit: str = "dBW"
+        self._current_rf_scale: float = 1e9
+        self._current_bw_scale: float = 1e6
+        self._current_lo_scale: float = 1e9
+
+        self._build_ui()
+        self._connect_signals()
+        self.set_block(None)
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(2, 0, 2, 0)
+        header_lbl = QLabel("PARAMETER INSPECTOR")
+        header_lbl.setObjectName("sectionHeader")
+        header_row.addWidget(header_lbl)
+        header_row.addStretch()
+        root.addLayout(header_row)
+
+        self._main_stack = QStackedWidget()
+        root.addWidget(self._main_stack, 1)
+
+        # Page 0: Empty selection + quick NF <-> Te converter
+        self._main_stack.addWidget(self._build_empty_page())
+
+        # Page 1: Scrollable block parameter editor
+        self._main_stack.addWidget(self._build_editor_page())
+
+    def _build_empty_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(2, 4, 2, 4)
+        layout.setSpacing(12)
+
+        hint_card = QFrame()
+        hint_card.setObjectName("elevatedCard")
+        hint_layout = QVBoxLayout(hint_card)
+        hint_layout.setContentsMargins(12, 12, 12, 12)
+        hint_layout.setSpacing(6)
+
+        hint_title = QLabel("No Block Selected")
+        hint_title.setStyleSheet(
+            f"font-size: 13px; font-weight: 700; color: {COLORS['text_primary']};"
+        )
+        hint_body = QLabel(
+            "Select any block on the canvas to edit its gain, noise figure, "
+            "temperature, frequency, or sideband parameters in real time.\n\n"
+            "Tip: Double-click an item in the left palette to append it, or drag "
+            "from an output port (right dot) to an input port (left/bottom dot)."
+        )
+        hint_body.setWordWrap(True)
+        hint_body.setStyleSheet(
+            f"font-size: 12px; color: {COLORS['text_secondary']};"
+        )
+        hint_layout.addWidget(hint_title)
+        hint_layout.addWidget(hint_body)
+        layout.addWidget(hint_card)
+
+        # Quick NF <-> Te engineering converter
+        conv_group = QGroupBox("Quick Converter: NF (dB) ↔ Te (K)")
+        conv_form = QFormLayout(conv_group)
+        conv_form.setSpacing(8)
+
+        self.quick_nf_spin = QDoubleSpinBox()
+        self.quick_nf_spin.setRange(0.0, 60.0)
+        self.quick_nf_spin.setDecimals(3)
+        self.quick_nf_spin.setSingleStep(0.1)
+        self.quick_nf_spin.setSuffix(" dB")
+        self.quick_nf_spin.setValue(3.0)
+
+        self.quick_te_spin = QDoubleSpinBox()
+        self.quick_te_spin.setRange(0.0, 1_000_000.0)
+        self.quick_te_spin.setDecimals(2)
+        self.quick_te_spin.setSingleStep(5.0)
+        self.quick_te_spin.setSuffix(" K")
+        self.quick_te_spin.setValue(nf_db_to_temp(3.0))
+
+        self.quick_factor_lbl = QLabel(f"F = {nf_db_to_factor(3.0):.4f}")
+        self.quick_factor_lbl.setObjectName("monoTelemetry")
+        self.quick_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+
+        conv_form.addRow("Noise Figure (NF):", self.quick_nf_spin)
+        conv_form.addRow("Noise Temp (Te):", self.quick_te_spin)
+        conv_form.addRow("Noise Factor (F):", self.quick_factor_lbl)
+
+        note = QLabel("Reference temperature T₀ = 290.0 K")
+        note.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+        conv_form.addRow(note)
+        layout.addWidget(conv_group)
+
+        layout.addStretch()
+        return page
+
+    def _build_editor_page(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(2, 2, 6, 8)
+        layout.setSpacing(10)
+
+        # Selected block badge + action bar
+        top_card = QFrame()
+        top_card.setObjectName("elevatedCard")
+        top_layout = QVBoxLayout(top_card)
+        top_layout.setContentsMargins(10, 10, 10, 10)
+        top_layout.setSpacing(8)
+
+        title_row = QHBoxLayout()
+        self.type_badge_lbl = QLabel("BLOCK")
+        self.type_badge_lbl.setStyleSheet(
+            f"background-color: {COLORS['bg_card_alt']}; "
+            f"border: 1px solid {COLORS['border_strong']}; "
+            f"border-radius: 5px; padding: 3px 8px; font-weight: 700; font-size: 11px;"
+        )
+        self.block_id_lbl = QLabel("")
+        self.block_id_lbl.setObjectName("monoTelemetry")
+        self.block_id_lbl.setStyleSheet(f"color: {COLORS['text_muted']}; font-size: 11px;")
+        title_row.addWidget(self.type_badge_lbl)
+        title_row.addStretch()
+        title_row.addWidget(self.block_id_lbl)
+        top_layout.addLayout(title_row)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(6)
+        self.move_up_btn = QPushButton("↑ Move Earlier")
+        self.move_up_btn.setToolTip("Move this stage one position closer to the antenna")
+        self.move_down_btn = QPushButton("↓ Move Later")
+        self.move_down_btn.setToolTip("Move this stage one position closer to the output")
+        self.delete_btn = QPushButton("Delete")
+        self.delete_btn.setObjectName("dangerButton")
+        self.delete_btn.setToolTip("Remove this block from the topology")
+        btn_row.addWidget(self.move_up_btn)
+        btn_row.addWidget(self.move_down_btn)
+        btn_row.addWidget(self.delete_btn)
+        top_layout.addLayout(btn_row)
+        layout.addWidget(top_card)
+
+        # Common fields: Name + Enabled
+        common_group = QGroupBox("General")
+        common_form = QFormLayout(common_group)
+        common_form.setSpacing(8)
+
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("Stage label")
+        self.enabled_check = QCheckBox("Enabled in receiver chain")
+        common_form.addRow("Name:", self.name_edit)
+        common_form.addRow("", self.enabled_check)
+        layout.addWidget(common_group)
+
+        # Type-specific editor sub-stack
+        self._type_stack = QStackedWidget()
+        self._type_stack.addWidget(self._build_antenna_editor())
+        self._type_stack.addWidget(self._build_cable_editor())
+        self._type_stack.addWidget(self._build_active_stage_editor())
+        self._type_stack.addWidget(self._build_lo_editor())
+        layout.addWidget(self._type_stack)
+
+        layout.addStretch()
+        scroll.setWidget(container)
+        return scroll
+
+    def _build_antenna_editor(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        rf_group = QGroupBox("Antenna & Input Signal")
+        form = QFormLayout(rf_group)
+        form.setSpacing(8)
+
+        self.ant_temp_spin = QDoubleSpinBox()
+        self.ant_temp_spin.setRange(-1_000.0, 100_000.0)
+        self.ant_temp_spin.setDecimals(2)
+        self.ant_temp_spin.setSingleStep(5.0)
+        self.ant_temp_spin.setSuffix(" K")
+        self.ant_temp_spin.setToolTip("Antenna noise temperature TA (Kelvin)")
+
+        self.ant_gain_spin = QDoubleSpinBox()
+        self.ant_gain_spin.setRange(-50.0, 120.0)
+        self.ant_gain_spin.setDecimals(2)
+        self.ant_gain_spin.setSingleStep(0.5)
+        self.ant_gain_spin.setSuffix(" dBi")
+        self.ant_gain_spin.setToolTip("Antenna directive gain GRX for Figure of Merit (G/T)")
+
+        # Signal power with unit selector
+        power_row = QHBoxLayout()
+        power_row.setSpacing(6)
+        self.ant_power_spin = QDoubleSpinBox()
+        self.ant_power_spin.setRange(-300.0, 130.0)
+        self.ant_power_spin.setDecimals(2)
+        self.ant_power_spin.setSingleStep(1.0)
+        self.ant_power_unit = QComboBox()
+        self.ant_power_unit.addItems(["dBW", "dBm", "W"])
+        self.ant_power_unit.setFixedWidth(72)
+        power_row.addWidget(self.ant_power_spin, 1)
+        power_row.addWidget(self.ant_power_unit)
+
+        # RF center frequency with unit selector
+        rf_row = QHBoxLayout()
+        rf_row.setSpacing(6)
+        self.ant_rf_spin = QDoubleSpinBox()
+        self.ant_rf_spin.setRange(0.0, 1e12)
+        self.ant_rf_spin.setDecimals(4)
+        self.ant_rf_spin.setSingleStep(0.1)
+        self.ant_rf_unit = QComboBox()
+        _populate_freq_combo(self.ant_rf_unit)
+        self.ant_rf_unit.setFixedWidth(72)
+        rf_row.addWidget(self.ant_rf_spin, 1)
+        rf_row.addWidget(self.ant_rf_unit)
+
+        # Receiver bandwidth with unit selector
+        bw_row = QHBoxLayout()
+        bw_row.setSpacing(6)
+        self.ant_bw_spin = QDoubleSpinBox()
+        self.ant_bw_spin.setRange(0.0, 1e12)
+        self.ant_bw_spin.setDecimals(4)
+        self.ant_bw_spin.setSingleStep(1.0)
+        self.ant_bw_unit = QComboBox()
+        _populate_freq_combo(self.ant_bw_unit)
+        self.ant_bw_unit.setCurrentIndex(1)  # MHz default
+        self.ant_bw_unit.setFixedWidth(72)
+        bw_row.addWidget(self.ant_bw_spin, 1)
+        bw_row.addWidget(self.ant_bw_unit)
+
+        self.ant_loss_spin = QDoubleSpinBox()
+        self.ant_loss_spin.setRange(-10.0, 100.0)
+        self.ant_loss_spin.setDecimals(2)
+        self.ant_loss_spin.setSingleStep(0.1)
+        self.ant_loss_spin.setSuffix(" dB")
+        self.ant_loss_spin.setToolTip("Internal feeder/ohmic antenna loss (optional)")
+
+        self.ant_phys_temp_spin = QDoubleSpinBox()
+        self.ant_phys_temp_spin.setRange(-100.0, 5_000.0)
+        self.ant_phys_temp_spin.setDecimals(1)
+        self.ant_phys_temp_spin.setSingleStep(5.0)
+        self.ant_phys_temp_spin.setSuffix(" K")
+
+        self.ant_effective_lbl = QLabel("—")
+        self.ant_effective_lbl.setObjectName("monoTelemetry")
+        self.ant_effective_lbl.setWordWrap(True)
+        self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+
+        form.addRow("Noise Temp (TA):", self.ant_temp_spin)
+        form.addRow("Antenna Gain (G):", self.ant_gain_spin)
+        form.addRow("Signal Power (Si):", power_row)
+        form.addRow("RF Frequency:", rf_row)
+        form.addRow("Bandwidth (B):", bw_row)
+        form.addRow("Internal Loss:", self.ant_loss_spin)
+        form.addRow("Physical Temp:", self.ant_phys_temp_spin)
+        form.addRow("Effective Output:", self.ant_effective_lbl)
+        layout.addWidget(rf_group)
+
+        # Sky / Ground / Rain TA helper
+        rain_group = QGroupBox("Sky / Ground / Rain TA Helper")
+        rain_form = QFormLayout(rain_group)
+        rain_form.setSpacing(7)
+
+        self.sky_temp_spin = QDoubleSpinBox()
+        self.sky_temp_spin.setRange(0.0, 5_000.0)
+        self.sky_temp_spin.setDecimals(1)
+        self.sky_temp_spin.setSuffix(" K")
+        self.sky_temp_spin.setValue(25.0)
+
+        self.ground_temp_spin = QDoubleSpinBox()
+        self.ground_temp_spin.setRange(0.0, 5_000.0)
+        self.ground_temp_spin.setDecimals(1)
+        self.ground_temp_spin.setSuffix(" K")
+        self.ground_temp_spin.setValue(25.0)
+
+        self.rain_loss_spin = QDoubleSpinBox()
+        self.rain_loss_spin.setRange(0.0, 60.0)
+        self.rain_loss_spin.setDecimals(2)
+        self.rain_loss_spin.setSingleStep(0.5)
+        self.rain_loss_spin.setSuffix(" dB")
+        self.rain_loss_spin.setValue(0.0)
+
+        self.rain_phys_spin = QDoubleSpinBox()
+        self.rain_phys_spin.setRange(1.0, 1_000.0)
+        self.rain_phys_spin.setDecimals(1)
+        self.rain_phys_spin.setSuffix(" K")
+        self.rain_phys_spin.setValue(DEFAULT_RAIN_TEMP_K)
+
+        self.rain_preview_lbl = QLabel("TA ≈ 50.00 K")
+        self.rain_preview_lbl.setObjectName("monoTelemetry")
+        self.rain_preview_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+
+        self.rain_apply_btn = QPushButton("Apply Computed TA")
+        self.rain_apply_btn.setObjectName("primaryButton")
+
+        rain_form.addRow("Sky Temp (Tsky):", self.sky_temp_spin)
+        rain_form.addRow("Ground Spillover:", self.ground_temp_spin)
+        rain_form.addRow("Rain Atten (A):", self.rain_loss_spin)
+        rain_form.addRow("Rain Temp (Tm):", self.rain_phys_spin)
+        rain_form.addRow("Preview:", self.rain_preview_lbl)
+        rain_form.addRow(self.rain_apply_btn)
+        layout.addWidget(rain_group)
+
+        return page
+
+    def _build_cable_editor(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        group = QGroupBox("Cable / Lossy Line Parameters")
+        form = QFormLayout(group)
+        form.setSpacing(8)
+
+        self.cable_loss_spin = QDoubleSpinBox()
+        self.cable_loss_spin.setRange(-50.0, 200.0)
+        self.cable_loss_spin.setDecimals(2)
+        self.cable_loss_spin.setSingleStep(0.25)
+        self.cable_loss_spin.setSuffix(" dB")
+        self.cable_loss_spin.setToolTip("Insertion attenuation L in dB (must be >= 0 dB)")
+
+        self.cable_temp_spin = QDoubleSpinBox()
+        self.cable_temp_spin.setRange(-100.0, 5_000.0)
+        self.cable_temp_spin.setDecimals(2)
+        self.cable_temp_spin.setSingleStep(5.0)
+        self.cable_temp_spin.setSuffix(" K")
+        self.cable_temp_spin.setToolTip("Physical temperature Tp of the lossy line")
+
+        preset_row = QHBoxLayout()
+        preset_row.setSpacing(6)
+        self.cable_290_btn = QPushButton("290 K (Std)")
+        self.cable_190_btn = QPushButton("190 K (Cold)")
+        preset_row.addWidget(self.cable_290_btn)
+        preset_row.addWidget(self.cable_190_btn)
+
+        self.cable_derived_lbl = QLabel("—")
+        self.cable_derived_lbl.setObjectName("monoTelemetry")
+        self.cable_derived_lbl.setWordWrap(True)
+        self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+
+        form.addRow("Loss (L):", self.cable_loss_spin)
+        form.addRow("Physical Temp:", self.cable_temp_spin)
+        form.addRow("Quick Temp:", preset_row)
+        form.addRow("Derived Noise:", self.cable_derived_lbl)
+        layout.addWidget(group)
+        return page
+
+    def _build_active_stage_editor(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        stage_group = QGroupBox("Active Stage Gain & Noise")
+        form = QFormLayout(stage_group)
+        form.setSpacing(8)
+
+        self.stage_gain_spin = QDoubleSpinBox()
+        self.stage_gain_spin.setRange(-100.0, 200.0)
+        self.stage_gain_spin.setDecimals(2)
+        self.stage_gain_spin.setSingleStep(0.5)
+        self.stage_gain_spin.setSuffix(" dB")
+
+        # Noise input mode radios + synchronized NF <-> Te fields
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(10)
+        self.mode_nf_radio = QRadioButton("Specify NF (dB)")
+        self.mode_te_radio = QRadioButton("Specify Te (K)")
+        self._noise_mode_group = QButtonGroup(self)
+        self._noise_mode_group.addButton(self.mode_nf_radio)
+        self._noise_mode_group.addButton(self.mode_te_radio)
+        mode_row.addWidget(self.mode_nf_radio)
+        mode_row.addWidget(self.mode_te_radio)
+
+        self.stage_nf_spin = QDoubleSpinBox()
+        self.stage_nf_spin.setRange(-20.0, 100.0)
+        self.stage_nf_spin.setDecimals(3)
+        self.stage_nf_spin.setSingleStep(0.1)
+        self.stage_nf_spin.setSuffix(" dB")
+
+        self.stage_te_spin = QDoubleSpinBox()
+        self.stage_te_spin.setRange(-300.0, 1_000_000.0)
+        self.stage_te_spin.setDecimals(2)
+        self.stage_te_spin.setSingleStep(5.0)
+        self.stage_te_spin.setSuffix(" K")
+
+        self.stage_factor_lbl = QLabel("F = —")
+        self.stage_factor_lbl.setObjectName("monoTelemetry")
+        self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+
+        form.addRow("Gain (G):", self.stage_gain_spin)
+        form.addRow("Input Mode:", mode_row)
+        form.addRow("Noise Figure (NF):", self.stage_nf_spin)
+        form.addRow("Noise Temp (Te):", self.stage_te_spin)
+        form.addRow("Derived Factor:", self.stage_factor_lbl)
+        layout.addWidget(stage_group)
+
+        # LNA-only sub-group
+        self.lna_extra_group = QGroupBox("LNA Overload Protection (Optional)")
+        lna_form = QFormLayout(self.lna_extra_group)
+        lna_form.setSpacing(8)
+
+        self.lna_max_pin_check = QCheckBox("Enforce Max Input Power (Pin,max)")
+        self.lna_max_pin_spin = QDoubleSpinBox()
+        self.lna_max_pin_spin.setRange(-200.0, 50.0)
+        self.lna_max_pin_spin.setDecimals(1)
+        self.lna_max_pin_spin.setSuffix(" dBm")
+        self.lna_max_pin_spin.setValue(-10.0)
+        lna_form.addRow(self.lna_max_pin_check)
+        lna_form.addRow("Max Pin:", self.lna_max_pin_spin)
+        layout.addWidget(self.lna_extra_group)
+
+        # Mixer-only sub-group
+        self.mixer_extra_group = QGroupBox("Frequency Conversion & LO")
+        mixer_form = QFormLayout(self.mixer_extra_group)
+        mixer_form.setSpacing(8)
+
+        self.mixer_sideband_combo = QComboBox()
+        self.mixer_sideband_combo.addItem("Low-Side (|f_in - f_LO|)", MixerSideband.LOW_SIDE)
+        self.mixer_sideband_combo.addItem("High-Side (f_LO - f_in)", MixerSideband.HIGH_SIDE)
+        self.mixer_sideband_combo.addItem("Sum (f_in + f_LO)", MixerSideband.SUM)
+
+        self.mixer_lo_lbl = QLabel("No LO connected")
+        self.mixer_lo_lbl.setObjectName("monoTelemetry")
+        self.mixer_lo_lbl.setWordWrap(True)
+
+        self.mixer_conv_lbl = QLabel("—")
+        self.mixer_conv_lbl.setObjectName("monoTelemetry")
+        self.mixer_conv_lbl.setWordWrap(True)
+        self.mixer_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+
+        mixer_form.addRow("Sideband:", self.mixer_sideband_combo)
+        mixer_form.addRow("Connected LO:", self.mixer_lo_lbl)
+        mixer_form.addRow("Conversion:", self.mixer_conv_lbl)
+        layout.addWidget(self.mixer_extra_group)
+
+        return page
+
+    def _build_lo_editor(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        group = QGroupBox("Local Oscillator (LO) Parameters")
+        form = QFormLayout(group)
+        form.setSpacing(8)
+
+        freq_row = QHBoxLayout()
+        freq_row.setSpacing(6)
+        self.lo_freq_spin = QDoubleSpinBox()
+        self.lo_freq_spin.setRange(0.0, 1e12)
+        self.lo_freq_spin.setDecimals(4)
+        self.lo_freq_spin.setSingleStep(0.1)
+
+        self.lo_freq_unit = QComboBox()
+        _populate_freq_combo(self.lo_freq_unit)
+        self.lo_freq_unit.setFixedWidth(72)
+        freq_row.addWidget(self.lo_freq_spin, 1)
+        freq_row.addWidget(self.lo_freq_unit)
+
+        self.lo_targets_lbl = QLabel("Not connected to any Mixer")
+        self.lo_targets_lbl.setObjectName("monoTelemetry")
+        self.lo_targets_lbl.setWordWrap(True)
+
+        form.addRow("LO Frequency:", freq_row)
+        form.addRow("Drives Mixer(s):", self.lo_targets_lbl)
+        layout.addWidget(group)
+        return page
+
+    def _connect_signals(self) -> None:
+        # Empty-page quick converter
+        self.quick_nf_spin.valueChanged.connect(self._on_quick_nf_changed)
+        self.quick_te_spin.valueChanged.connect(self._on_quick_te_changed)
+
+        # Header actions
+        self.move_up_btn.clicked.connect(self._on_move_up)
+        self.move_down_btn.clicked.connect(self._on_move_down)
+        self.delete_btn.clicked.connect(self._on_delete)
+
+        # Common
+        self.name_edit.textChanged.connect(self._on_name_changed)
+        self.enabled_check.toggled.connect(self._on_enabled_toggled)
+
+        # Rx Antenna
+        self.ant_temp_spin.valueChanged.connect(self._on_ant_temp_changed)
+        self.ant_gain_spin.valueChanged.connect(self._on_ant_gain_changed)
+        self.ant_power_spin.valueChanged.connect(self._on_ant_power_changed)
+        self.ant_power_unit.currentIndexChanged.connect(self._on_ant_power_unit_changed)
+        self.ant_rf_spin.valueChanged.connect(self._on_ant_rf_changed)
+        self.ant_rf_unit.currentIndexChanged.connect(self._on_ant_rf_unit_changed)
+        self.ant_bw_spin.valueChanged.connect(self._on_ant_bw_changed)
+        self.ant_bw_unit.currentIndexChanged.connect(self._on_ant_bw_unit_changed)
+        self.ant_loss_spin.valueChanged.connect(self._on_ant_loss_changed)
+        self.ant_phys_temp_spin.valueChanged.connect(self._on_ant_phys_temp_changed)
+
+        for spin in (self.sky_temp_spin, self.ground_temp_spin, self.rain_loss_spin, self.rain_phys_spin):
+            spin.valueChanged.connect(self._update_rain_preview)
+        self.rain_apply_btn.clicked.connect(self._on_apply_rain_ta)
+
+        # Cable
+        self.cable_loss_spin.valueChanged.connect(self._on_cable_loss_changed)
+        self.cable_temp_spin.valueChanged.connect(self._on_cable_temp_changed)
+        self.cable_290_btn.clicked.connect(lambda: self.cable_temp_spin.setValue(290.0))
+        self.cable_190_btn.clicked.connect(lambda: self.cable_temp_spin.setValue(190.0))
+
+        # Active stage
+        self.stage_gain_spin.valueChanged.connect(self._on_stage_gain_changed)
+        self.mode_nf_radio.toggled.connect(self._on_noise_mode_toggled)
+        self.stage_nf_spin.valueChanged.connect(self._on_stage_nf_changed)
+        self.stage_te_spin.valueChanged.connect(self._on_stage_te_changed)
+        self.lna_max_pin_check.toggled.connect(self._on_lna_max_pin_changed)
+        self.lna_max_pin_spin.valueChanged.connect(self._on_lna_max_pin_changed)
+        self.mixer_sideband_combo.currentIndexChanged.connect(self._on_mixer_sideband_changed)
+
+        # LO
+        self.lo_freq_spin.valueChanged.connect(self._on_lo_freq_changed)
+        self.lo_freq_unit.currentIndexChanged.connect(self._on_lo_unit_changed)
+
+    def set_block(
+        self,
+        block: Optional[ReceiverBlock],
+        topology: Optional[ReceiverTopology] = None,
+        stage_metrics: Optional[StageMetrics] = None,
+    ) -> None:
+        """Bind a block (or None to show empty state) into the inspector controls."""
+        self._block = block
+        self._topology = topology
+        self._stage_metrics = stage_metrics
+
+        if block is None:
+            self._main_stack.setCurrentIndex(0)
+            return
+
+        self._main_stack.setCurrentIndex(1)
+        self._syncing = True
+        try:
+            accent = BLOCK_COLORS.get(block.block_type, COLORS["accent"])
+            type_label = BLOCK_LABELS.get(block.block_type, block.block_type.value)
+            self.type_badge_lbl.setText(type_label.upper())
+            self.type_badge_lbl.setStyleSheet(
+                f"background-color: {COLORS['bg_card_alt']}; "
+                f"color: {accent}; "
+                f"border: 1px solid {accent}; "
+                f"border-radius: 5px; padding: 3px 8px; font-weight: 700; font-size: 11px;"
+            )
+            self.block_id_lbl.setText(f"id: {block.id}")
+
+            is_fixed = block.block_type in (
+                BlockType.RX_ANTENNA,
+                BlockType.LOCAL_OSCILLATOR,
+            )
+            self.move_up_btn.setEnabled(not is_fixed)
+            self.move_down_btn.setEnabled(not is_fixed)
+
+            self.name_edit.setText(block.name)
+            self.enabled_check.setChecked(block.enabled)
+
+            if isinstance(block, RxAntennaBlock):
+                self._type_stack.setCurrentIndex(0)
+                self.ant_temp_spin.setValue(block.noise_temp_k)
+                self.ant_gain_spin.setValue(block.gain_dbi)
+                self._sync_ant_power_display(block)
+
+                rf_idx = _best_freq_unit_index(block.rf_freq_hz)
+                self.ant_rf_unit.setCurrentIndex(rf_idx)
+                self._current_rf_scale = float(self.ant_rf_unit.currentData())
+                self.ant_rf_spin.setValue(block.rf_freq_hz / self._current_rf_scale)
+
+                bw_idx = _best_freq_unit_index(block.bandwidth_hz)
+                self.ant_bw_unit.setCurrentIndex(bw_idx)
+                self._current_bw_scale = float(self.ant_bw_unit.currentData())
+                self.ant_bw_spin.setValue(block.bandwidth_hz / self._current_bw_scale)
+
+                self.ant_loss_spin.setValue(block.antenna_loss_db)
+                self.ant_phys_temp_spin.setValue(block.antenna_phys_temp_k)
+                self._refresh_antenna_readout()
+                self._update_rain_preview()
+
+            elif isinstance(block, CableBlock):
+                self._type_stack.setCurrentIndex(1)
+                self.cable_loss_spin.setValue(block.loss_db)
+                self.cable_temp_spin.setValue(block.physical_temp_k)
+                self._refresh_cable_readout()
+
+            elif isinstance(block, ActiveStageBlock):
+                self._type_stack.setCurrentIndex(2)
+                self.stage_gain_spin.setValue(block.gain_db)
+                if block.noise_input_mode == NoiseInputMode.TEMP_K:
+                    self.mode_te_radio.setChecked(True)
+                else:
+                    self.mode_nf_radio.setChecked(True)
+                self._sync_active_noise_widgets(block)
+
+                is_lna = isinstance(block, LNABlock)
+                self.lna_extra_group.setVisible(is_lna)
+                if is_lna:
+                    has_limit = block.max_input_power_dbm is not None
+                    self.lna_max_pin_check.setChecked(has_limit)
+                    self.lna_max_pin_spin.setEnabled(has_limit)
+                    if block.max_input_power_dbm is not None:
+                        self.lna_max_pin_spin.setValue(block.max_input_power_dbm)
+
+                is_mixer = isinstance(block, MixerBlock)
+                self.mixer_extra_group.setVisible(is_mixer)
+                if is_mixer:
+                    sb_idx = self.mixer_sideband_combo.findData(block.sideband.value)
+                    if sb_idx >= 0:
+                        self.mixer_sideband_combo.setCurrentIndex(sb_idx)
+                    self._refresh_mixer_readout(block)
+
+            elif isinstance(block, LocalOscillatorBlock):
+                self._type_stack.setCurrentIndex(3)
+                lo_idx = _best_freq_unit_index(block.lo_freq_hz)
+                self.lo_freq_unit.setCurrentIndex(lo_idx)
+                self._current_lo_scale = float(self.lo_freq_unit.currentData())
+                self.lo_freq_spin.setValue(block.lo_freq_hz / self._current_lo_scale)
+                self._refresh_lo_readout(block)
+
+        finally:
+            self._syncing = False
+
+    def refresh_context(
+        self,
+        topology: Optional[ReceiverTopology],
+        stage_metrics: Optional[StageMetrics] = None,
+    ) -> None:
+        """Update topology-dependent readouts without clobbering active widget focus."""
+        self._topology = topology
+        self._stage_metrics = stage_metrics
+        if isinstance(self._block, MixerBlock):
+            self._refresh_mixer_readout(self._block)
+        elif isinstance(self._block, LocalOscillatorBlock):
+            self._refresh_lo_readout(self._block)
+
+    # ------------------------------------------------------------------
+    # Quick NF <-> Te converter handlers
+    # ------------------------------------------------------------------
+
+    def _on_quick_nf_changed(self, nf_db: float) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            te_k = nf_db_to_temp(nf_db)
+            factor = nf_db_to_factor(nf_db)
+            self.quick_te_spin.setValue(te_k)
+            self.quick_factor_lbl.setText(f"F = {factor:.4f}")
+        except ValueError:
+            self.quick_factor_lbl.setText("F = invalid")
+        finally:
+            self._syncing = False
+
+    def _on_quick_te_changed(self, te_k: float) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            nf_db = temp_to_nf_db(te_k)
+            factor = temp_to_factor(te_k)
+            self.quick_nf_spin.setValue(nf_db)
+            self.quick_factor_lbl.setText(f"F = {factor:.4f}")
+        except ValueError:
+            self.quick_factor_lbl.setText("F = invalid")
+        finally:
+            self._syncing = False
+
+    # ------------------------------------------------------------------
+    # Header actions & common fields
+    # ------------------------------------------------------------------
+
+    def _emit_modified(self) -> None:
+        if self._block is not None:
+            self.blockModified.emit(self._block.id)
+
+    def _on_move_up(self) -> None:
+        if self._block is not None:
+            self.reorderRequested.emit(self._block.id, -1)
+
+    def _on_move_down(self) -> None:
+        if self._block is not None:
+            self.reorderRequested.emit(self._block.id, 1)
+
+    def _on_delete(self) -> None:
+        if self._block is not None:
+            self.deleteRequested.emit(self._block.id)
+
+    def _on_name_changed(self, text: str) -> None:
+        if self._syncing or self._block is None:
+            return
+        self._block.name = text.strip() or self._block.id
+        self._emit_modified()
+
+    def _on_enabled_toggled(self, checked: bool) -> None:
+        if self._syncing or self._block is None:
+            return
+        self._block.enabled = checked
+        self._emit_modified()
+
+    # ------------------------------------------------------------------
+    # Rx Antenna handlers
+    # ------------------------------------------------------------------
+
+    def _sync_ant_power_display(self, block: RxAntennaBlock) -> None:
+        unit = self.ant_power_unit.currentText()
+        self._current_power_unit = unit
+        if unit == "dBW":
+            self.ant_power_spin.setDecimals(2)
+            self.ant_power_spin.setRange(-300.0, 100.0)
+            self.ant_power_spin.setSingleStep(1.0)
+            self.ant_power_spin.setValue(block.signal_power_dbw)
+        elif unit == "dBm":
+            self.ant_power_spin.setDecimals(2)
+            self.ant_power_spin.setRange(-270.0, 130.0)
+            self.ant_power_spin.setSingleStep(1.0)
+            self.ant_power_spin.setValue(dbw_to_dbm(block.signal_power_dbw))
+        else:  # W
+            self.ant_power_spin.setDecimals(15)
+            self.ant_power_spin.setRange(0.0, 1e6)
+            self.ant_power_spin.setSingleStep(1e-12)
+            self.ant_power_spin.setValue(dbw_to_watts(block.signal_power_dbw))
+
+    def _refresh_antenna_readout(self) -> None:
+        if not isinstance(self._block, RxAntennaBlock):
+            return
+        b = self._block
+        try:
+            eff_ta = b.effective_noise_temp_k
+            eff_g = b.effective_gain_dbi
+            dbm = b.signal_power_dbm
+            watts = b.signal_power_w
+            self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+            self.ant_effective_lbl.setText(
+                f"TA_eff = {eff_ta:.2f} K | G_eff = {eff_g:.2f} dBi\n"
+                f"Si = {b.signal_power_dbw:.2f} dBW ({dbm:.2f} dBm, {watts:.3e} W)"
+            )
+        except ValueError as exc:
+            self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['warning']};")
+            self.ant_effective_lbl.setText(f"Invalid: {exc}")
+
+    def _on_ant_temp_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._block.noise_temp_k = value
+        self._refresh_antenna_readout()
+        self._emit_modified()
+
+    def _on_ant_gain_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._block.gain_dbi = value
+        self._refresh_antenna_readout()
+        self._emit_modified()
+
+    def _on_ant_power_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        unit = self.ant_power_unit.currentText()
+        if unit == "dBW":
+            self._block.signal_power_dbw = value
+        elif unit == "dBm":
+            self._block.signal_power_dbw = dbm_to_dbw(value)
+        else:
+            if value <= 0.0:
+                self._refresh_antenna_readout()
+                return
+            self._block.signal_power_dbw = watts_to_dbw(value)
+        self._refresh_antenna_readout()
+        self._emit_modified()
+
+    def _on_ant_power_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._syncing = True
+        try:
+            self._sync_ant_power_display(self._block)
+        finally:
+            self._syncing = False
+
+    def _on_ant_rf_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        scale = float(self.ant_rf_unit.currentData())
+        self._block.rf_freq_hz = value * scale
+        self._emit_modified()
+
+    def _on_ant_rf_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._syncing = True
+        try:
+            self._current_rf_scale = float(self.ant_rf_unit.currentData())
+            self.ant_rf_spin.setValue(self._block.rf_freq_hz / self._current_rf_scale)
+        finally:
+            self._syncing = False
+
+    def _on_ant_bw_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        scale = float(self.ant_bw_unit.currentData())
+        self._block.bandwidth_hz = value * scale
+        self._emit_modified()
+
+    def _on_ant_bw_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._syncing = True
+        try:
+            self._current_bw_scale = float(self.ant_bw_unit.currentData())
+            self.ant_bw_spin.setValue(self._block.bandwidth_hz / self._current_bw_scale)
+        finally:
+            self._syncing = False
+
+    def _on_ant_loss_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._block.antenna_loss_db = value
+        self._refresh_antenna_readout()
+        self._emit_modified()
+
+    def _on_ant_phys_temp_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        self._block.antenna_phys_temp_k = value
+        self._refresh_antenna_readout()
+        self._emit_modified()
+
+    def _compute_rain_ta(self) -> float:
+        return antenna_temp_with_rain(
+            t_sky_k=self.sky_temp_spin.value(),
+            t_ground_k=self.ground_temp_spin.value(),
+            rain_loss_db=self.rain_loss_spin.value(),
+            t_rain_k=self.rain_phys_spin.value(),
+        )
+
+    def _update_rain_preview(self) -> None:
+        try:
+            ta = self._compute_rain_ta()
+            self.rain_preview_lbl.setText(f"TA = {ta:.2f} K")
+        except ValueError as exc:
+            self.rain_preview_lbl.setText(f"Error: {exc}")
+
+    def _on_apply_rain_ta(self) -> None:
+        if not isinstance(self._block, RxAntennaBlock):
+            return
+        ta = self._compute_rain_ta()
+        self.ant_temp_spin.setValue(ta)
+
+    # ------------------------------------------------------------------
+    # Cable handlers
+    # ------------------------------------------------------------------
+
+    def _refresh_cable_readout(self) -> None:
+        if not isinstance(self._block, CableBlock):
+            return
+        c = self._block
+        try:
+            l_lin = c.get_loss_linear()
+            f_lin = c.get_noise_factor()
+            nf_db = c.get_noise_figure_db()
+            te_k = c.get_noise_temp_k()
+            t_out = c.get_output_noise_temp_k()
+            self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+            self.cable_derived_lbl.setText(
+                f"G = {c.gain_db:.2f} dB | L = {l_lin:.3f} | F = {f_lin:.3f}\n"
+                f"NF = {nf_db:.2f} dB | Te = {te_k:.2f} K | Tout = {t_out:.2f} K"
+            )
+        except ValueError as exc:
+            self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
+            self.cable_derived_lbl.setText(f"Invalid parameter: {exc}")
+
+    def _on_cable_loss_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, CableBlock):
+            return
+        self._block.loss_db = value
+        self._refresh_cable_readout()
+        self._emit_modified()
+
+    def _on_cable_temp_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, CableBlock):
+            return
+        self._block.physical_temp_k = value
+        self._refresh_cable_readout()
+        self._emit_modified()
+
+    # ------------------------------------------------------------------
+    # Active stage (LNA / Mixer / IF Amp) handlers
+    # ------------------------------------------------------------------
+
+    def _sync_active_noise_widgets(self, block: ActiveStageBlock) -> None:
+        try:
+            nf_db = block.get_noise_figure_db()
+            te_k = block.get_noise_temp_k()
+            factor = block.get_noise_factor()
+            self.stage_nf_spin.setValue(nf_db)
+            self.stage_te_spin.setValue(te_k)
+            self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+            self.stage_factor_lbl.setText(f"F = {factor:.4f}")
+        except ValueError as exc:
+            self.stage_nf_spin.setValue(block.noise_figure_db)
+            self.stage_te_spin.setValue(block.noise_temp_k)
+            self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
+            self.stage_factor_lbl.setText(f"Invalid: {exc}")
+
+    def _on_stage_gain_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        self._block.gain_db = value
+        self._emit_modified()
+
+    def _on_noise_mode_toggled(self, nf_checked: bool) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        if nf_checked:
+            try:
+                self._block.set_noise_figure_db(self.stage_nf_spin.value())
+            except ValueError:
+                self._block.noise_input_mode = NoiseInputMode.NF_DB
+        else:
+            try:
+                self._block.set_noise_temp_k(self.stage_te_spin.value())
+            except ValueError:
+                self._block.noise_input_mode = NoiseInputMode.TEMP_K
+        self._syncing = True
+        try:
+            self._sync_active_noise_widgets(self._block)
+        finally:
+            self._syncing = False
+        self._emit_modified()
+
+    def _on_stage_nf_changed(self, nf_db: float) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        self._syncing = True
+        try:
+            if nf_db < 0.0:
+                self._block.noise_input_mode = NoiseInputMode.NF_DB
+                self._block.noise_figure_db = nf_db
+                self.mode_nf_radio.setChecked(True)
+                self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
+                self.stage_factor_lbl.setText("Invalid: NF < 0 dB")
+            else:
+                self._block.set_noise_figure_db(nf_db)
+                self.mode_nf_radio.setChecked(True)
+                self.stage_te_spin.setValue(self._block.noise_temp_k)
+                self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+                self.stage_factor_lbl.setText(f"F = {self._block.get_noise_factor():.4f}")
+        finally:
+            self._syncing = False
+        self._emit_modified()
+
+    def _on_stage_te_changed(self, te_k: float) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        self._syncing = True
+        try:
+            if te_k < 0.0:
+                self._block.noise_input_mode = NoiseInputMode.TEMP_K
+                self._block.noise_temp_k = te_k
+                self.mode_te_radio.setChecked(True)
+                self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
+                self.stage_factor_lbl.setText("Invalid: Te < 0 K")
+            else:
+                self._block.set_noise_temp_k(te_k)
+                self.mode_te_radio.setChecked(True)
+                self.stage_nf_spin.setValue(self._block.noise_figure_db)
+                self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+                self.stage_factor_lbl.setText(f"F = {self._block.get_noise_factor():.4f}")
+        finally:
+            self._syncing = False
+        self._emit_modified()
+
+    def _on_lna_max_pin_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, LNABlock):
+            return
+        checked = self.lna_max_pin_check.isChecked()
+        self.lna_max_pin_spin.setEnabled(checked)
+        self._block.max_input_power_dbm = self.lna_max_pin_spin.value() if checked else None
+        self._emit_modified()
+
+    def _on_mixer_sideband_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, MixerBlock):
+            return
+        sb_val = self.mixer_sideband_combo.currentData()
+        if isinstance(sb_val, MixerSideband):
+            self._block.sideband = sb_val
+        elif isinstance(sb_val, str) and sb_val:
+            try:
+                self._block.sideband = MixerSideband(sb_val)
+            except ValueError:
+                return
+        else:
+            return
+        self._refresh_mixer_readout(self._block)
+        self._emit_modified()
+
+    def _refresh_mixer_readout(self, block: MixerBlock) -> None:
+        lo = (
+            self._topology.get_connected_lo(block.id, include_disabled=True)
+            if self._topology is not None
+            else None
+        )
+        if lo is None:
+            self.mixer_lo_lbl.setStyleSheet(f"color: {COLORS['error']};")
+            self.mixer_lo_lbl.setText("No Local Oscillator connected")
+        elif not lo.enabled:
+            self.mixer_lo_lbl.setStyleSheet(f"color: {COLORS['warning']};")
+            self.mixer_lo_lbl.setText(f"{lo.name} ({format_frequency(lo.lo_freq_hz)}) [DISABLED]")
+        else:
+            self.mixer_lo_lbl.setStyleSheet(f"color: {COLORS['ok']};")
+            self.mixer_lo_lbl.setText(f"{lo.name} ({format_frequency(lo.lo_freq_hz)})")
+
+        if self._stage_metrics is not None and self._stage_metrics.output_freq_hz is not None:
+            sm = self._stage_metrics
+            fin = format_frequency(sm.input_freq_hz) if sm.input_freq_hz is not None else "—"
+            fout = format_frequency(sm.output_freq_hz)
+            fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
+            self.mixer_conv_lbl.setText(f"In: {fin} → Out: {fout}\nImage: {fimg}")
+        else:
+            self.mixer_conv_lbl.setText("Connect in chain & run analysis to see IF/Image")
+
+    # ------------------------------------------------------------------
+    # Local Oscillator handlers
+    # ------------------------------------------------------------------
+
+    def _refresh_lo_readout(self, block: LocalOscillatorBlock) -> None:
+        if self._topology is None:
+            self.lo_targets_lbl.setStyleSheet(f"color: {COLORS['text_muted']};")
+            self.lo_targets_lbl.setText("—")
+            return
+        targets: list[str] = []
+        for conn in self._topology.connections:
+            if conn.kind == ConnectionKind.LO and conn.source_id == block.id:
+                target = self._topology.get_block(conn.target_id)
+                targets.append(target.name if target else conn.target_id)
+        if targets:
+            self.lo_targets_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+            self.lo_targets_lbl.setText(", ".join(targets))
+        else:
+            self.lo_targets_lbl.setStyleSheet(f"color: {COLORS['warning']};")
+            self.lo_targets_lbl.setText("Not connected to any Mixer")
+
+    def _on_lo_freq_changed(self, value: float) -> None:
+        if self._syncing or not isinstance(self._block, LocalOscillatorBlock):
+            return
+        scale = float(self.lo_freq_unit.currentData())
+        self._block.lo_freq_hz = value * scale
+        self._emit_modified()
+
+    def _on_lo_unit_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, LocalOscillatorBlock):
+            return
+        self._syncing = True
+        try:
+            self._current_lo_scale = float(self.lo_freq_unit.currentData())
+            self.lo_freq_spin.setValue(self._block.lo_freq_hz / self._current_lo_scale)
+        finally:
+            self._syncing = False

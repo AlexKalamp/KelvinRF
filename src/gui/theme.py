@@ -336,6 +336,97 @@ def build_dark_stylesheet() -> str:
         font-family: "{mono_font}";
         font-size: 12px;
     }}
+
+    QGroupBox {{
+        background-color: {c["bg_card_alt"]};
+        border: 1px solid {c["border"]};
+        border-radius: 8px;
+        margin-top: 12px;
+        padding: 12px 10px 10px 10px;
+        font-weight: 600;
+        color: {c["text_secondary"]};
+    }}
+
+    QGroupBox::title {{
+        subcontrol-origin: margin;
+        subcontrol-position: top left;
+        left: 10px;
+        padding: 0 6px;
+        color: {c["text_secondary"]};
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+    }}
+
+    QCheckBox, QRadioButton {{
+        spacing: 7px;
+        color: {c["text_primary"]};
+        background-color: transparent;
+    }}
+
+    QCheckBox::indicator, QRadioButton::indicator {{
+        width: 15px;
+        height: 15px;
+        border: 1px solid {c["border_strong"]};
+        background-color: {c["bg_card"]};
+    }}
+
+    QCheckBox::indicator {{
+        border-radius: 4px;
+    }}
+
+    QRadioButton::indicator {{
+        border-radius: 8px;
+    }}
+
+    QCheckBox::indicator:hover, QRadioButton::indicator:hover {{
+        border-color: {c["accent"]};
+    }}
+
+    QCheckBox::indicator:checked {{
+        background-color: {c["accent_soft"]};
+        border-color: {c["accent"]};
+    }}
+
+    QRadioButton::indicator:checked {{
+        background-color: {c["accent"]};
+        border: 3px solid {c["bg_card"]};
+    }}
+
+    QTableWidget {{
+        background-color: {c["bg_canvas"]};
+        alternate-background-color: {c["bg_card_alt"]};
+        color: {c["text_primary"]};
+        gridline-color: {c["border"]};
+        border: 1px solid {c["border"]};
+        border-radius: 6px;
+        selection-background-color: #0C4A6E;
+        selection-color: #F8FAFC;
+        font-size: 12px;
+    }}
+
+    QTableWidget::item {{
+        padding: 5px 8px;
+        border-bottom: 1px solid {c["border"]};
+    }}
+
+    QHeaderView::section {{
+        background-color: {c["bg_card"]};
+        color: {c["text_secondary"]};
+        border: none;
+        border-right: 1px solid {c["border"]};
+        border-bottom: 1px solid {c["border_strong"]};
+        padding: 6px 8px;
+        font-size: 11px;
+        font-weight: 700;
+    }}
+
+    QTableCornerButton::section {{
+        background-color: {c["bg_card"]};
+        border: none;
+        border-right: 1px solid {c["border"]};
+        border-bottom: 1px solid {c["border_strong"]};
+    }}
     """
 
 

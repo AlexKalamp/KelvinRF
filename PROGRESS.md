@@ -5,7 +5,7 @@
 - [x] **Stage 1:** Project setup, core data models (`RxAntenna`, `Cable`, `LNA`, `Mixer`, `LocalOscillator`, `IFAmplifier`), unit/noise conversions, and real-time Friis / SNR / G/T / stage-by-stage calculator (`src/engine/`)
 - [x] **Stage 2:** Topology & sanity validator, worked theory & inverse-problem solvers, built-in presets, and JSON serialization
 - [x] **Stage 3:** Cross-platform PySide6 GUI shell, modern RF theme, block palette, and interactive drag-and-drop cascode canvas
-- [ ] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
+- [x] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
 - [ ] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
 - [ ] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
 
@@ -34,6 +34,14 @@
 - `src/gui/panels/palette_panel.py` — Left component palette with drag previews and grouped quick-preset buttons
 - `src/gui/main_window.py` & `main.py` — Main workbench window, toolbar, live recalculation pipeline, HiDPI app launcher, and clean extension slots for Stages 4–5
 - `tests/test_gui_canvas.py` — Offscreen PySide6 GUI & interactive canvas unit tests
+
+## Stage 4 Deliverables
+
+- `src/gui/panels/inspector_panel.py` — Context-sensitive parameter editor for all RF block types with bidirectional $\text{NF} \leftrightarrow T_e$ sync, unit selectors ($\text{dBW}/\text{dBm}/\text{W}$ and $\text{Hz}/\text{kHz}/\text{MHz}/\text{GHz}$), Sky/Ground/Rain $T_A$ helper, LO/Mixer readouts, and quick converter
+- `src/gui/panels/metrics_panel.py` — 4×2 live KPI dashboard ($T_{\text{comp}}, NF_{\text{comp}}, T_{\text{sys}}, G/T, N_0, N, \text{SNR}/\Delta\text{SNR}, G/L$), With-LNA vs. Without-LNA impact card, and 15-column interactive stage-by-stage Friis breakdown table
+- `src/gui/panels/diagnostics_panel.py` — Severity-sorted topology/parameter diagnostic cards (`ERROR` → `WARNING` → `INFO`) with `"Locate on Canvas →"` navigation
+- `src/gui/theme.py` & `src/gui/main_window.py` — Dark table/form styling and live bidirectional wiring between canvas, inspector, KPI dashboard, and diagnostics
+- `tests/test_gui_stage4.py` — Offscreen PySide6 GUI tests for Stage 4 panels
 
 ## Running Tests
 
