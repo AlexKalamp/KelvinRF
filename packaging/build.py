@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = ROOT / "packaging" / "kelvinrf.spec"
 ENTRY_PATH = ROOT / "main.py"
-ICON_PATH = ROOT / "assets" / "icon.svg"
+ICON_PATH = ROOT / "src" / "assets" / "icon.svg"
 
 
 def check_preflight() -> tuple[bool, bool]:

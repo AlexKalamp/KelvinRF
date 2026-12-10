@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="KelvinRF">
+<img src="src/assets/icon.svg" width="64" height="64" alt="KelvinRF">
 
 # KelvinRF — RF Receiver Noise & Link Margin Workbench
 
@@ -76,7 +76,6 @@ KelvinRF/
 ├── main.py                       # Thin launcher delegating to `src.app:main`
 ├── requirements.txt              # Runtime dependencies
 ├── requirements-dev.txt          # Development & PyInstaller build dependencies
-├── assets/icon.svg               # Application vector icon
 ├── docs/
 │   ├── verification_benchmarks.md # Analytical verification benchmark tables
 │   └── screenshots/              # Workbench showcase screenshots
@@ -89,6 +88,7 @@ KelvinRF/
 ├── src/
 │   ├── __init__.py               # App metadata (v1.1.0) & wheel/frozen asset resolver
 │   ├── app.py                    # Cross-platform HiDPI PySide6 entry point (`kelvinrf`)
+│   ├── assets/icon.svg           # Application vector icon
 │   ├── i18n.py                   # Pure-Python EN/EL bilingual localization & block/arch helpers
 │   ├── engine/                   # 100% GUI-free scientific calculation core
 │   │   ├── constants.py          # Physical constants, FSPL, IIP3/P1dB/SFDR, dB/rain helpers

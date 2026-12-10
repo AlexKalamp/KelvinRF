@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(SPECPATH).resolve().parent
 ENTRY_SCRIPT = ROOT / "main.py"
-ASSETS_DIR = ROOT / "assets"
+ASSETS_DIR = ROOT / "src" / "assets"
 
 block_cipher = None
 

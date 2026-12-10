@@ -38,3 +38,7 @@ context/
 
 # Release staging
 release/
+
+# Local agent & development notes
+AGENTS.md
+PROGRESS.md

@@ -9,7 +9,7 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication
 import pytest
 
-from src import APP_NAME
+from src import APP_NAME, get_asset_path
 from src.engine import (
     LNABlock,
     ReceiverTopology,
@@ -203,7 +203,7 @@ class TestMainWindowExportMenusAndShortcuts:
         assert win.windowTitle().startswith("KelvinRF — ")
         assert win.act_about.text() == "&About KelvinRF"
 
-        icon_path = Path(__file__).resolve().parent.parent / "assets" / "icon.svg"
+        icon_path = get_asset_path("icon.svg")
         assert icon_path.is_file()
         icon = QIcon(str(icon_path))
         pixmap = icon.pixmap(64, 64)
