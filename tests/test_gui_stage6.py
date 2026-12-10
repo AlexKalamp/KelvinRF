@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication
 import pytest
 
@@ -169,8 +169,18 @@ class TestMainWindowExportMenusAndShortcuts:
         qapp.processEvents()
 
         menu_titles = [act.text() for act in win.menuBar().actions()]
-        assert menu_titles == ["&File", "&Edit", "&View", "&Presets", "&Help"]
+        assert menu_titles == [
+            "&File",
+            "&Edit",
+            "&View",
+            "&Presets",
+            "&Settings",
+            "&Help",
+        ]
         assert not win.presets_menu.isEmpty()
+        assert win.act_about in win.settings_menu.actions()
+        assert win.act_about not in win.help_menu.actions()
+        assert win.act_about.menuRole() == QAction.MenuRole.NoRole
 
         win.act_tab_diagnostics.trigger()
         assert win.bottom_tabs.currentIndex() == 1

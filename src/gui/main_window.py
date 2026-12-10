@@ -428,6 +428,15 @@ class MainWindow(QMainWindow):
             )
             sub.addAction(act)
 
+        # Settings menu
+        self.settings_menu = mb.addMenu("&Settings")
+        self.act_about = QAction(f"&About {APP_NAME}", self)
+        self.act_about.setMenuRole(QAction.MenuRole.NoRole)
+        self.act_about.setToolTip(
+            f"Show application, creator, and license details for {APP_NAME}"
+        )
+        self.settings_menu.addAction(self.act_about)
+
         # Help menu
         self.help_menu = mb.addMenu("&Help")
         self.act_formula_ref = QAction("&Formula Reference...", self)
@@ -435,11 +444,8 @@ class MainWindow(QMainWindow):
         self.act_formula_ref.setToolTip("Open the RF Noise & Link Margin Formula Reference sheet (F2)")
         self.act_shortcuts = QAction("&Keyboard Shortcuts && Quick Guide", self)
         self.act_shortcuts.setShortcut(QKeySequence("F1"))
-        self.act_about = QAction(f"&About {APP_NAME}", self)
         self.help_menu.addAction(self.act_formula_ref)
         self.help_menu.addAction(self.act_shortcuts)
-        self.help_menu.addSeparator()
-        self.help_menu.addAction(self.act_about)
 
     def _build_statusbar(self) -> None:
         sb = QStatusBar(self)

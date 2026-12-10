@@ -411,7 +411,19 @@ class TestEducationalUIAndPackaging:
 
         about_dlg = AboutDialog()
         label_texts = "\n".join(lbl.text() for lbl in about_dlg.findChildren(QLabel))
-        for expected in ("KelvinRF", APP_VERSION, "MIT License", APP_REPO_URL):
+        for expected in (
+            "KelvinRF",
+            APP_VERSION,
+            "Creators:",
+            "Alex Kalampoukas",
+            "Ioannis Arsenios Nikolaou",
+            "University:",
+            "Hellenic Mediterranean University",
+            "Satellite Communications Lab",
+            "MIT License",
+            APP_REPO_URL,
+            "Runtime:",
+        ):
             assert expected in label_texts
         about_dlg.close()
 

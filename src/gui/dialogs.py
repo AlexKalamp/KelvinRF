@@ -22,7 +22,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src import APP_AUTHOR, APP_LAB, APP_NAME, APP_REPO_URL, APP_VERSION, get_asset_path
+from src import (
+    APP_CREATORS,
+    APP_LAB,
+    APP_NAME,
+    APP_REPO_URL,
+    APP_UNIVERSITY,
+    APP_VERSION,
+    get_asset_path,
+)
 from src.gui.theme import COLORS, get_mono_font_family
 
 
@@ -324,11 +332,15 @@ class AboutDialog(QDialog):
         info_layout.setContentsMargins(12, 10, 12, 10)
         info_layout.setSpacing(5)
 
+        creators_text = " &amp; ".join(APP_CREATORS)
         meta_lbl = QLabel(
+            "<div style='line-height: 1.45;'>"
+            f"<b>Creators:</b> {creators_text}<br>"
+            f"<b>University:</b> {APP_UNIVERSITY}<br>"
             f"<b>Laboratory:</b> {APP_LAB}<br>"
-            f"<b>Author:</b> {APP_AUTHOR}<br>"
             f"<b>License:</b> MIT License<br>"
             f"<b>Repository:</b> <a href='{APP_REPO_URL}' style='color:{COLORS['accent']};'>{APP_REPO_URL}</a>"
+            "</div>"
         )
         meta_lbl.setOpenExternalLinks(True)
         meta_lbl.setTextFormat(Qt.TextFormat.RichText)
