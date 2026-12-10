@@ -11,7 +11,7 @@ license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [
   { name = "Alex Kalampoukas" },
-  { name = "Prof. Ioannis Vardiambasis" },
+  { name = "Ioannis Arsenios Nikolaou" },
 ]
 keywords = [
   "rf",

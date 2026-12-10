@@ -275,7 +275,7 @@ If you use **KelvinRF** in university coursework, laboratory assignments, or pub
 
 ```bibtex
 @software{kalampoukas2026kelvinrf,
-  author  = {Kalampoukas, Alex and Vardiambasis, Ioannis},
+  author  = {Kalampoukas, Alex and Nikolaou, Ioannis Arsenios},
   title   = {KelvinRF: RF Receiver Noise, Linearity \& Satellite Link Margin Workbench},
   version = {1.1.0},
   year    = {2026},
