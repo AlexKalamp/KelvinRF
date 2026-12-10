@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import html
 import platform
 from typing import Optional
 
 import matplotlib
 import numpy as np
 import PySide6
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -31,6 +33,10 @@ from src import (
     APP_VERSION,
     get_asset_path,
 )
+from src.engine.calculator import ChainAnalysisResult
+from src.engine.derivations import CircuitDerivation, build_circuit_derivation
+from src.engine.models import ReceiverTopology
+from src.engine.validator import ValidationReport
 from src.gui.math_render import latex_img_html
 from src.gui.theme import COLORS, get_mono_font_family
 
@@ -79,6 +85,25 @@ def _browser_html(body: str) -> str:
     color: {COLORS['text_secondary']};
     font-size: 12px;
     margin-top: 4px;
+  }}
+  .step-title {{
+    color: {COLORS['text_primary']};
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }}
+  .sec-summary {{
+    color: {COLORS['text_secondary']};
+    font-size: 12px;
+    margin: 2px 0 8px 0;
+  }}
+  .warn-card {{
+    background-color: #24131B;
+    border: 1px solid {COLORS['border']};
+    border-left: 3px solid {COLORS['error']};
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 10px 0;
   }}
   ul {{ margin: 6px 0 8px 18px; padding: 0; }}
   li {{ margin-bottom: 4px; }}
@@ -401,6 +426,164 @@ class AboutDialog(QDialog):
         self.close_btn.clicked.connect(self.accept)
         btn_row.addWidget(self.close_btn)
         root.addLayout(btn_row)
+
+    def _open_formula_reference(self) -> None:
+        dlg = FormulaReferenceDialog(self)
+        dlg.exec()
+
+
+class CircuitMathDialog(QDialog):
+    """Live LaTeX step-by-step mathematical derivations for the active circuit."""
+
+    def __init__(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: Optional[ChainAnalysisResult],
+        report: Optional[ValidationReport] = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"{APP_NAME} — Active Circuit Math (LaTeX)")
+        self.setMinimumSize(780, 560)
+        self.resize(880, 680)
+
+        self.derivation: Optional[CircuitDerivation] = None
+        self.last_copied_latex: str = ""
+        if topology is not None and analysis is not None:
+            try:
+                self.derivation = build_circuit_derivation(topology, analysis)
+            except ValueError:
+                self.derivation = None
+
+        self._build_ui(topology, analysis, report)
+
+    def _build_ui(
+        self,
+        topology: Optional[ReceiverTopology],
+        analysis: Optional[ChainAnalysisResult],
+        report: Optional[ValidationReport],
+    ) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
+
+        head_row = QHBoxLayout()
+        head_row.setSpacing(10)
+        header = QLabel("ACTIVE CIRCUIT MATHEMATICAL DERIVATIONS (LATEX)")
+        header.setObjectName("sectionHeader")
+        head_row.addWidget(header)
+        head_row.addStretch(1)
+
+        if self.derivation is not None:
+            meta_txt = f"{self.derivation.topology_name} · {self.derivation.architecture_type}"
+            pill_color = COLORS["accent"]
+        elif topology is not None and topology.blocks:
+            meta_txt = f"{topology.name} · Simulation Blocked"
+            pill_color = COLORS["error"]
+        else:
+            meta_txt = "No Active Circuit"
+            pill_color = COLORS["text_muted"]
+
+        meta_pill = QLabel(meta_txt)
+        meta_pill.setStyleSheet(
+            f"background-color: {COLORS['bg_surface']}; color: {pill_color}; "
+            f"border: 1px solid {pill_color}; border-radius: 10px; "
+            "padding: 2px 10px; font-size: 11px; font-weight: 600;"
+        )
+        head_row.addWidget(meta_pill)
+        root.addLayout(head_row)
+
+        self.browser = QTextBrowser(self)
+        self.browser.setOpenExternalLinks(True)
+        self.browser.setHtml(self._render_body_html(report))
+        root.addWidget(self.browser, 1)
+
+        btn_row = QHBoxLayout()
+        self.copy_latex_btn = QPushButton("Copy LaTeX")
+        self.copy_latex_btn.setToolTip(
+            "Copy the full LaTeX derivation document to the clipboard"
+        )
+        self.copy_latex_btn.setEnabled(self.derivation is not None)
+        self.copy_latex_btn.clicked.connect(self._copy_latex)
+        btn_row.addWidget(self.copy_latex_btn)
+
+        self.formula_ref_btn = QPushButton("Formula Reference...")
+        self.formula_ref_btn.setToolTip("Open the general RF Noise & Link Margin Formula Sheet")
+        self.formula_ref_btn.clicked.connect(self._open_formula_reference)
+        btn_row.addWidget(self.formula_ref_btn)
+
+        btn_row.addStretch(1)
+        self.close_btn = QPushButton("Close")
+        self.close_btn.setObjectName("primaryButton")
+        self.close_btn.clicked.connect(self.accept)
+        btn_row.addWidget(self.close_btn)
+        root.addLayout(btn_row)
+
+    def _render_body_html(self, report: Optional[ValidationReport]) -> str:
+        if self.derivation is None:
+            blocking = [i for i in (report.errors if report else []) if i.blocks_simulation]
+            if blocking:
+                items = "".join(
+                    f"<li><strong>{html.escape(err.title)}:</strong> "
+                    f"{html.escape(err.suggestion or err.message)}</li>"
+                    for err in blocking
+                )
+                details = f"<ul>{items}</ul>"
+            else:
+                details = (
+                    "<p>Add an <strong>Rx Antenna</strong> and receiver stages to the canvas "
+                    "to compute live Friis, noise temperature, SNR, and G/T derivations.</p>"
+                )
+            return _browser_html(
+                f"""
+                <div class="warn-card">
+                  <div class="step-title">No Active Circuit Calculation Available</div>
+                  <div class="note">
+                    Resolve blocking topology or parameter issues (see the <strong>Diagnostics</strong>
+                    tab) to view live step-by-step LaTeX derivations for your receiver chain.
+                  </div>
+                  {details}
+                </div>
+                """
+            )
+
+        parts: list[str] = []
+        for sec in self.derivation.sections:
+            parts.append(f"<h3>{html.escape(sec.title)}</h3>")
+            if sec.summary:
+                parts.append(f"<div class='sec-summary'>{html.escape(sec.summary)}</div>")
+            for step in sec.steps:
+                eq_blocks = "".join(
+                    latex_img_html(
+                        expr, fontsize=11.0, color="#E0F2FE", dpi=192, alt=alt, block=True
+                    )
+                    for expr, alt in step.equations
+                )
+                sub_html = (
+                    f"<div class='step-title'>{html.escape(step.subtitle)}</div>"
+                    if step.subtitle
+                    else ""
+                )
+                exp_html = (
+                    f"<div class='note'>{html.escape(step.explanation)}</div>"
+                    if step.explanation
+                    else ""
+                )
+                parts.append(f"<div class='eq-card'>{sub_html}{eq_blocks}{exp_html}</div>")
+        return _browser_html("\n".join(parts))
+
+    def _copy_latex(self) -> None:
+        if self.derivation is None:
+            return
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(self.derivation.raw_latex)
+        self.last_copied_latex = self.derivation.raw_latex
+        self.copy_latex_btn.setText("Copied LaTeX!")
+        QTimer.singleShot(2000, self._restore_copy_btn_label)
+
+    def _restore_copy_btn_label(self) -> None:
+        self.copy_latex_btn.setText("Copy LaTeX")
 
     def _open_formula_reference(self) -> None:
         dlg = FormulaReferenceDialog(self)

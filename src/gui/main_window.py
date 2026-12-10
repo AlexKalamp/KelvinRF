@@ -60,7 +60,7 @@ from src.engine.validator import (
 )
 from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
-from src.gui.dialogs import AboutDialog, FormulaReferenceDialog
+from src.gui.dialogs import AboutDialog, CircuitMathDialog, FormulaReferenceDialog
 from src.gui.history import TopologyHistory
 from src.gui.math_render import render_report_equations_pngs
 from src.gui.panels.charts_panel import ChartsPanel
@@ -236,6 +236,15 @@ class MainWindow(QMainWindow):
         self.act_zoom_in = QAction("Zoom +", self)
         self.act_zoom_in.setShortcut(QKeySequence.StandardKey.ZoomIn)
         tb.addAction(self.act_fit)
+
+        tb.addSeparator()
+
+        self.act_circuit_math = QAction("Math", self)
+        self.act_circuit_math.setShortcut(QKeySequence("Ctrl+Shift+M"))
+        self.act_circuit_math.setToolTip(
+            "Show step-by-step LaTeX mathematical derivations for the active circuit (Ctrl+Shift+M)"
+        )
+        tb.addAction(self.act_circuit_math)
 
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -429,6 +438,17 @@ class MainWindow(QMainWindow):
             )
             sub.addAction(act)
 
+        # Math menu
+        self.math_menu = mb.addMenu("&Math")
+        self.act_circuit_math.setText("&Active Circuit Math (LaTeX)...")
+        self.act_circuit_math.setIconText("Math")
+        self.act_formula_ref = QAction("&Formula Reference...", self)
+        self.act_formula_ref.setShortcut(QKeySequence("F2"))
+        self.act_formula_ref.setToolTip("Open the RF Noise & Link Margin Formula Reference sheet (F2)")
+        self.math_menu.addAction(self.act_circuit_math)
+        self.math_menu.addSeparator()
+        self.math_menu.addAction(self.act_formula_ref)
+
         # Settings menu
         self.settings_menu = mb.addMenu("&Settings")
         self.act_about = QAction(f"&About {APP_NAME}", self)
@@ -440,12 +460,8 @@ class MainWindow(QMainWindow):
 
         # Help menu
         self.help_menu = mb.addMenu("&Help")
-        self.act_formula_ref = QAction("&Formula Reference...", self)
-        self.act_formula_ref.setShortcut(QKeySequence("F2"))
-        self.act_formula_ref.setToolTip("Open the RF Noise & Link Margin Formula Reference sheet (F2)")
         self.act_shortcuts = QAction("&Keyboard Shortcuts && Quick Guide", self)
         self.act_shortcuts.setShortcut(QKeySequence("F1"))
-        self.help_menu.addAction(self.act_formula_ref)
         self.help_menu.addAction(self.act_shortcuts)
 
     def _build_statusbar(self) -> None:
@@ -486,6 +502,7 @@ class MainWindow(QMainWindow):
         self.act_tab_charts.triggered.connect(lambda: self.bottom_tabs.setCurrentIndex(2))
         self.act_tab_scenarios.triggered.connect(lambda: self.bottom_tabs.setCurrentIndex(3))
 
+        self.act_circuit_math.triggered.connect(self._show_circuit_math_dialog)
         self.act_formula_ref.triggered.connect(self._show_formula_reference_dialog)
         self.act_shortcuts.triggered.connect(self._show_shortcuts_dialog)
         self.act_about.triggered.connect(self._show_about_dialog)
@@ -839,6 +856,12 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Lab Report Export Failed", str(exc))
 
+    def _show_circuit_math_dialog(self) -> None:
+        dlg = CircuitMathDialog(
+            self.scene.topology, self.last_analysis, self.last_report, self
+        )
+        dlg.exec()
+
     def _show_formula_reference_dialog(self) -> None:
         dlg = FormulaReferenceDialog(self)
         dlg.exec()
@@ -855,6 +878,7 @@ class MainWindow(QMainWindow):
             "<li><b>Ctrl/Cmd + Shift + P</b>: Export Active Matplotlib Chart to PNG</li>"
             "<li><b>Ctrl/Cmd + Shift + I</b>: Export Schematic Diagram (PNG / SVG)</li>"
             "<li><b>Ctrl/Cmd + Shift + R</b>: Export Full Lab Report (HTML / PDF)</li>"
+            "<li><b>Ctrl/Cmd + Shift + M</b>: Active Circuit Math (LaTeX)</li>"
             "<li><b>Ctrl/Cmd + L</b>: Auto-Layout Receiver Chain</li>"
             "<li><b>Alt + Left / Right</b>: Move Selected Stage Earlier / Later</li>"
             "<li><b>Ctrl/Cmd + B</b>: Bypass / Enable Selected Block</li>"

@@ -1,0 +1,819 @@
+"""Pure-Python step-by-step LaTeX mathematical derivation builder for active circuits."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Optional
+
+from .calculator import ChainAnalysisResult, StageMetrics
+from .constants import K_BOLTZMANN, T0_KELVIN, db_to_linear, format_frequency
+from .models import (
+    ActiveStageBlock,
+    BandPassFilterBlock,
+    CableBlock,
+    DiplexerOMTBlock,
+    LNBBlock,
+    MixerBlock,
+    MixerSideband,
+    NoiseInputMode,
+    PassiveStageBlock,
+    ReceiverBlock,
+    ReceiverTopology,
+    RxAntennaBlock,
+)
+
+
+@dataclass(frozen=True)
+class DerivationStep:
+    """Single calculation step with LaTeX equations and brief physics explanation."""
+
+    subtitle: str
+    equations: tuple[tuple[str, str], ...]  # (latex_expr, plain_alt_text)
+    explanation: str
+
+
+@dataclass(frozen=True)
+class DerivationSection:
+    """Logical section grouping related calculation steps for an active circuit."""
+
+    title: str
+    summary: str
+    steps: tuple[DerivationStep, ...]
+
+
+@dataclass(frozen=True)
+class CircuitDerivation:
+    """Complete live mathematical derivation and raw LaTeX export for a topology."""
+
+    topology_name: str
+    architecture_type: str
+    sections: tuple[DerivationSection, ...]
+    raw_latex: str
+
+
+def _lnum(
+    val: float,
+    decimals: int = 2,
+    *,
+    signed: bool = False,
+    sci_threshold: tuple[float, float] = (1e-3, 1e5),
+) -> str:
+    """Format a scalar cleanly for Matplotlib-compatible LaTeX math strings."""
+    if math.isnan(val):
+        return r"\mathrm{NaN}"
+    if math.isinf(val):
+        if val < 0.0:
+            return r"-\infty"
+        return r"+\infty" if signed else r"\infty"
+
+    if val == 0.0:
+        val = 0.0
+    abs_v = abs(val)
+    if abs_v > 0.0 and (abs_v < sci_threshold[0] or abs_v >= sci_threshold[1]):
+        sci_dec = max(decimals, 2)
+        mantissa_s, exp_s = f"{val:.{sci_dec}e}".split("e")
+        exp_int = int(exp_s)
+        prefix = "+" if (signed and val > 0.0) else ""
+        return rf"{prefix}{mantissa_s} \times 10^{{{exp_int}}}"
+
+    spec = f"+.{decimals}f" if signed else f".{decimals}f"
+    return format(val, spec)
+
+
+def _lfreq(freq_hz: float) -> str:
+    """Format a frequency in Hz cleanly for LaTeX math expressions."""
+    if not math.isfinite(freq_hz):
+        return _lnum(freq_hz)
+    abs_f = abs(freq_hz)
+    if abs_f >= 1e9:
+        scaled, unit = freq_hz / 1e9, "GHz"
+    elif abs_f >= 1e6:
+        scaled, unit = freq_hz / 1e6, "MHz"
+    elif abs_f >= 1e3:
+        scaled, unit = freq_hz / 1e3, "kHz"
+    else:
+        scaled, unit = freq_hz, "Hz"
+
+    if 1e-3 <= abs(scaled) < 1e5:
+        s = f"{scaled:.4f}".rstrip("0").rstrip(".")
+        if s == "-0":
+            s = "0"
+    else:
+        s = _lnum(scaled, 2)
+    return rf"{s}\ \mathrm{{{unit}}}"
+
+
+def _stage_role_label(block: ReceiverBlock) -> str:
+    """Human-readable role label for a block without unsafe LaTeX characters."""
+    if isinstance(block, DiplexerOMTBlock):
+        return "Diplexer / OMT"
+    if isinstance(block, BandPassFilterBlock):
+        return "Band-Pass Filter"
+    if isinstance(block, CableBlock):
+        return "Cable / Lossy Line"
+    if isinstance(block, LNBBlock):
+        return "LNB (Low-Noise Block)"
+    if isinstance(block, MixerBlock):
+        return "Mixer"
+    if isinstance(block, RxAntennaBlock):
+        return "Rx Antenna"
+    if block.block_type.value == "lna":
+        return "LNA"
+    if block.block_type.value == "if_amplifier":
+        return "IF Amplifier"
+    return block.block_type.value
+
+
+def _build_antenna_section(
+    antenna: RxAntennaBlock,
+    stage_blocks: list[ReceiverBlock],
+    analysis: ChainAnalysisResult,
+) -> DerivationSection:
+    steps: list[DerivationStep] = []
+
+    t_a_eff = analysis.antenna_temp_k
+    g_rx_eff = analysis.antenna_gain_dbi
+    if antenna.antenna_loss_db > 0.0:
+        l_a_lin = db_to_linear(antenna.antenna_loss_db)
+        eqs = [
+            (
+                rf"L_A = 10^{{{_lnum(antenna.antenna_loss_db)}/10}} = {_lnum(l_a_lin, 3)},\quad "
+                rf"G_{{\mathrm{{rx,eff}}}} = {_lnum(antenna.gain_dbi)} - {_lnum(antenna.antenna_loss_db)} = {_lnum(g_rx_eff)}\ \mathrm{{dBi}}",
+                f"L_A = {_lnum(l_a_lin, 3)}, G_rx,eff = {_lnum(g_rx_eff)} dBi",
+            ),
+            (
+                rf"T_{{A,\mathrm{{eff}}}} = \frac{{T_A}}{{L_A}} + T_{{\mathrm{{phys}},A}}\left(1 - \frac{{1}}{{L_A}}\right) = "
+                rf"\frac{{{_lnum(antenna.noise_temp_k)}}}{{{_lnum(l_a_lin, 3)}}} + {_lnum(antenna.antenna_phys_temp_k)}\left(1 - \frac{{1}}{{{_lnum(l_a_lin, 3)}}}\right) = {_lnum(t_a_eff)}\ \mathrm{{K}}",
+                f"T_A,eff = {_lnum(t_a_eff)} K",
+            ),
+        ]
+        exp = (
+            f"Internal antenna feed loss ({antenna.antenna_loss_db:g} dB) attenuates antenna gain and "
+            "adds self-thermal noise to yield the effective noise temperature T_A,eff."
+        )
+    else:
+        eqs = [
+            (
+                rf"T_{{A,\mathrm{{eff}}}} = T_A = {_lnum(t_a_eff)}\ \mathrm{{K}},\quad "
+                rf"G_{{\mathrm{{rx,eff}}}} = {_lnum(g_rx_eff)}\ \mathrm{{dBi}}",
+                f"T_A,eff = {_lnum(t_a_eff)} K, G_rx,eff = {_lnum(g_rx_eff)} dBi",
+            ),
+        ]
+        exp = (
+            "With zero internal antenna loss (L_A = 0 dB), the effective antenna noise temperature "
+            "and gain equal the configured sky/ground values."
+        )
+    steps.append(
+        DerivationStep(
+            subtitle=f"{antenna.name} — Effective Temperature & Gain",
+            equations=tuple(eqs),
+            explanation=exp,
+        )
+    )
+
+    # Effective noise bandwidth (check constraining Band-Pass Filters)
+    constraining_bpfs = [
+        b
+        for b in stage_blocks
+        if isinstance(b, BandPassFilterBlock) and b.constrain_noise_bandwidth
+    ]
+    b_eff = analysis.bandwidth_hz
+    if constraining_bpfs:
+        bw_terms = ", ".join(
+            [_lfreq(antenna.bandwidth_hz)] + [_lfreq(b.bandwidth_hz) for b in constraining_bpfs]
+        )
+        bw_eq = (
+            rf"B_{{\mathrm{{eff}}}} = \min({bw_terms}) = {_lfreq(b_eff)}",
+            f"B_eff = {_lfreq(b_eff)}",
+        )
+        bw_exp = (
+            "One or more constraining Band-Pass Filters limit the receiver's effective noise "
+            "bandwidth B_eff to the narrowest passband in the chain."
+        )
+    else:
+        bw_eq = (
+            rf"B_{{\mathrm{{eff}}}} = B_{{\mathrm{{ant}}}} = {_lfreq(b_eff)}",
+            f"B_eff = {_lfreq(b_eff)}",
+        )
+        bw_exp = "Effective noise bandwidth is set by the Rx Antenna bandwidth B_ant."
+
+    sig_eq = (
+        rf"S_i = {_lnum(analysis.signal_in_dbw)}\ \mathrm{{dBW}} = {_lnum(analysis.signal_in_dbm)}\ \mathrm{{dBm}} = {_lnum(analysis.signal_in_w, 2)}\ \mathrm{{W}}",
+        f"Si = {_lnum(analysis.signal_in_dbw)} dBW",
+    )
+    if t_a_eff > 0.0:
+        noise_eqs = [
+            sig_eq,
+            bw_eq,
+            (
+                rf"N_{{0,\mathrm{{in}}}} = k_B\,T_{{A,\mathrm{{eff}}}} = ({_lnum(K_BOLTZMANN, 3)})({_lnum(t_a_eff)}) = {_lnum(analysis.n0_input_w_per_hz, 2)}\ \mathrm{{W/Hz}}\ ({_lnum(analysis.n0_input_dbw_per_hz)}\ \mathrm{{dBW/Hz}})",
+                f"N0,in = {_lnum(analysis.n0_input_dbw_per_hz)} dBW/Hz",
+            ),
+            (
+                rf"N_{{\mathrm{{in}}}} = N_{{0,\mathrm{{in}}}}\,B_{{\mathrm{{eff}}}} = {_lnum(analysis.noise_in_w, 2)}\ \mathrm{{W}}\ ({_lnum(analysis.noise_in_dbw)}\ \mathrm{{dBW}})",
+                f"Nin = {_lnum(analysis.noise_in_dbw)} dBW",
+            ),
+            (
+                rf"\mathrm{{SNR}}_{{\mathrm{{in}}}} = S_i - N_{{\mathrm{{in}}}} = {_lnum(analysis.signal_in_dbw)} - ({_lnum(analysis.noise_in_dbw)}) = {_lnum(analysis.snr_in_db)}\ \mathrm{{dB}}",
+                f"SNR_in = {_lnum(analysis.snr_in_db)} dB",
+            ),
+        ]
+        noise_exp = (
+            f"{bw_exp} Thermal input noise power N_in = k_B·T_A,eff·B_eff establishes the baseline "
+            "input SNR before receiver amplification."
+        )
+    else:
+        noise_eqs = [
+            sig_eq,
+            bw_eq,
+            (
+                rf"T_{{A,\mathrm{{eff}}}} = 0\ \mathrm{{K}} \;\Rightarrow\; N_{{\mathrm{{in}}}} = 0\ \mathrm{{W}},\quad \mathrm{{SNR}}_{{\mathrm{{in}}}} = +\infty\ \mathrm{{dB}}",
+                "TA,eff = 0 K => Nin = 0 W, SNR_in = +inf dB",
+            ),
+        ]
+        noise_exp = (
+            f"{bw_exp} An ideal 0 K antenna injects zero thermal input noise, yielding infinite input SNR."
+        )
+
+    steps.append(
+        DerivationStep(
+            subtitle="Input Signal, Bandwidth & Reference Noise",
+            equations=tuple(noise_eqs),
+            explanation=noise_exp,
+        )
+    )
+    return DerivationSection(
+        title="1. Rx Antenna & Input Reference",
+        summary=f"Input carrier at {format_frequency(analysis.rf_freq_hz)} with B_eff = {format_frequency(b_eff)}.",
+        steps=tuple(steps),
+    )
+
+
+def _build_stages_section(
+    stage_blocks: list[ReceiverBlock],
+    analysis: ChainAnalysisResult,
+) -> Optional[DerivationSection]:
+    if not stage_blocks:
+        return None
+
+    steps: list[DerivationStep] = []
+    for k, block in enumerate(stage_blocks, start=1):
+        st = analysis.stages[k]
+        eqs: list[tuple[str, str]] = []
+        role = _stage_role_label(block)
+
+        if isinstance(block, PassiveStageBlock):
+            loss_lin = block.get_loss_linear()
+            eqs.append(
+                (
+                    rf"L_{k} = 10^{{{_lnum(block.loss_db)}/10}} = {_lnum(loss_lin, 3)},\quad "
+                    rf"G_{k} = \frac{{1}}{{L_{k}}} = {_lnum(st.stage_gain_linear, 3)}\ ({_lnum(st.stage_gain_db, signed=True)}\ \mathrm{{dB}})",
+                    f"L{k} = {_lnum(loss_lin, 3)}, G{k} = {_lnum(st.stage_gain_linear, 3)}",
+                )
+            )
+            eqs.append(
+                (
+                    rf"T_{{e,{k}}} = (L_{k} - 1)\,T_{{\mathrm{{phys}},{k}}} = ({_lnum(loss_lin, 3)} - 1)({_lnum(block.physical_temp_k)}) = {_lnum(st.stage_noise_temp_k)}\ \mathrm{{K}}",
+                    f"Te,{k} = {_lnum(st.stage_noise_temp_k)} K",
+                )
+            )
+            eqs.append(
+                (
+                    rf"F_{k} = 1 + \frac{{T_{{e,{k}}}}}{{T_0}} = {_lnum(st.stage_noise_factor, 3)},\quad "
+                    rf"\mathrm{{NF}}_{k} = 10\log_{{10}}(F_{k}) = {_lnum(st.stage_noise_figure_db)}\ \mathrm{{dB}}",
+                    f"F{k} = {_lnum(st.stage_noise_factor, 3)}, NF{k} = {_lnum(st.stage_noise_figure_db)} dB",
+                )
+            )
+            exp = (
+                f"Passive {role} attenuates signal by L_{k} and generates input-referred thermal noise "
+                f"proportional to (L_{k} − 1)·T_phys."
+            )
+            if isinstance(block, DiplexerOMTBlock) and block.polarization_mismatch_deg > 0.0:
+                pol_db = block.get_polarization_loss_db()
+                eqs.append(
+                    (
+                        rf"L_{{\mathrm{{pol}},{k}}} = -20\log_{{10}}(\cos({_lnum(block.polarization_mismatch_deg, 1)}^\circ)) = {_lnum(pol_db)}\ \mathrm{{dB}}",
+                        f"L_pol,{k} = {_lnum(pol_db)} dB",
+                    )
+                )
+                exp += (
+                    " Geometric polarization mismatch reduces desired carrier power and G/T by "
+                    f"L_pol = {pol_db:.2f} dB without lowering thermal noise."
+                )
+        elif isinstance(block, ActiveStageBlock):
+            eqs.append(
+                (
+                    rf"G_{k} = 10^{{{_lnum(st.stage_gain_db)}/10}} = {_lnum(st.stage_gain_linear, 3)}\ ({_lnum(st.stage_gain_db, signed=True)}\ \mathrm{{dB}})",
+                    f"G{k} = {_lnum(st.stage_gain_linear, 3)}",
+                )
+            )
+            if block.noise_input_mode == NoiseInputMode.TEMP_K:
+                eqs.append(
+                    (
+                        rf"T_{{e,{k}}} = {_lnum(st.stage_noise_temp_k)}\ \mathrm{{K}},\quad "
+                        rf"F_{k} = 1 + \frac{{T_{{e,{k}}}}}{{T_0}} = 1 + \frac{{{_lnum(st.stage_noise_temp_k)}}}{{{_lnum(T0_KELVIN, 1)}}} = {_lnum(st.stage_noise_factor, 3)}",
+                        f"Te,{k} = {_lnum(st.stage_noise_temp_k)} K, F{k} = {_lnum(st.stage_noise_factor, 3)}",
+                    )
+                )
+                eqs.append(
+                    (
+                        rf"\mathrm{{NF}}_{k} = 10\log_{{10}}(F_{k}) = {_lnum(st.stage_noise_figure_db)}\ \mathrm{{dB}}",
+                        f"NF{k} = {_lnum(st.stage_noise_figure_db)} dB",
+                    )
+                )
+                exp = (
+                    f"Active {role} specified by equivalent noise temperature T_e,{k}; converted "
+                    f"to Noise Factor F_{k} and Noise Figure NF_{k} at T₀ = 290 K."
+                )
+            else:
+                eqs.append(
+                    (
+                        rf"\mathrm{{NF}}_{k} = {_lnum(st.stage_noise_figure_db)}\ \mathrm{{dB}},\quad "
+                        rf"F_{k} = 10^{{{_lnum(st.stage_noise_figure_db)}/10}} = {_lnum(st.stage_noise_factor, 3)}",
+                        f"NF{k} = {_lnum(st.stage_noise_figure_db)} dB, F{k} = {_lnum(st.stage_noise_factor, 3)}",
+                    )
+                )
+                eqs.append(
+                    (
+                        rf"T_{{e,{k}}} = (F_{k} - 1)\,T_0 = ({_lnum(st.stage_noise_factor, 3)} - 1)({_lnum(T0_KELVIN, 1)}) = {_lnum(st.stage_noise_temp_k)}\ \mathrm{{K}}",
+                        f"Te,{k} = {_lnum(st.stage_noise_temp_k)} K",
+                    )
+                )
+                exp = (
+                    f"Active {role} specified by Noise Figure NF_{k}; converted to linear Noise Factor "
+                    f"F_{k} and equivalent input noise temperature T_e,{k} at T₀ = 290 K."
+                )
+
+        steps.append(
+            DerivationStep(
+                subtitle=f"Stage {k}: {block.name} ({role})",
+                equations=tuple(eqs),
+                explanation=exp,
+            )
+        )
+
+    return DerivationSection(
+        title="2. Stage-by-Stage Gain & Noise Parameters",
+        summary=f"Linear gain and noise conversions for {len(stage_blocks)} active/passive stage(s).",
+        steps=tuple(steps),
+    )
+
+
+def _build_frequency_section(
+    stage_blocks: list[ReceiverBlock],
+    analysis: ChainAnalysisResult,
+) -> Optional[DerivationSection]:
+    steps: list[DerivationStep] = []
+    for k, block in enumerate(stage_blocks, start=1):
+        st = analysis.stages[k]
+        if st.lo_freq_hz is None or not isinstance(block, (MixerBlock, LNBBlock)):
+            continue
+        role = _stage_role_label(block)
+        fin_s = _lfreq(st.input_freq_hz)
+        flo_s = _lfreq(st.lo_freq_hz)
+        fout_s = _lfreq(st.output_freq_hz)
+
+        if block.sideband == MixerSideband.SUM:
+            eq_conv = (
+                rf"f_{{\mathrm{{out}},{k}}} = f_{{\mathrm{{in}},{k}}} + f_{{\mathrm{{LO}},{k}}} = {fin_s} + {flo_s} = {fout_s}",
+                f"f_out,{k} = {fout_s}",
+            )
+            sb_desc = "Sum (upper sideband)"
+        elif block.sideband == MixerSideband.HIGH_SIDE:
+            eq_conv = (
+                rf"f_{{\mathrm{{out}},{k}}} = |f_{{\mathrm{{LO}},{k}}} - f_{{\mathrm{{in}},{k}}}| = |{flo_s} - {fin_s}| = {fout_s}",
+                f"f_out,{k} = {fout_s}",
+            )
+            sb_desc = "High-side difference injection (f_LO > f_in)"
+        else:
+            eq_conv = (
+                rf"f_{{\mathrm{{out}},{k}}} = |f_{{\mathrm{{in}},{k}}} - f_{{\mathrm{{LO}},{k}}}| = |{fin_s} - {flo_s}| = {fout_s}",
+                f"f_out,{k} = {fout_s}",
+            )
+            sb_desc = "Low-side difference injection"
+
+        eqs = [eq_conv]
+        if st.image_freq_hz is not None:
+            fimg_s = _lfreq(st.image_freq_hz)
+            eqs.append(
+                (
+                    rf"f_{{\mathrm{{img}},{k}}} = |2 f_{{\mathrm{{LO}},{k}}} - f_{{\mathrm{{in}},{k}}}| = |2({flo_s}) - {fin_s}| = {fimg_s}",
+                    f"f_img,{k} = {fimg_s}",
+                )
+            )
+            exp = (
+                f"{sb_desc} translates the carrier from {format_frequency(st.input_freq_hz)} "
+                f"to {format_frequency(st.output_freq_hz)} while creating an image response symmetric across f_LO."
+            )
+        else:
+            exp = f"{sb_desc} mixes the input carrier with f_LO to produce the upper sideband."
+
+        steps.append(
+            DerivationStep(
+                subtitle=f"Stage {k}: {block.name} ({role})",
+                equations=tuple(eqs),
+                explanation=exp,
+            )
+        )
+
+    if not steps:
+        return None
+    return DerivationSection(
+        title="3. Frequency Conversion & Image Tracking",
+        summary=f"Final output carrier frequency: {format_frequency(analysis.final_freq_hz)}.",
+        steps=tuple(steps),
+    )
+
+
+def _build_friis_section(
+    stage_blocks: list[ReceiverBlock],
+    analysis: ChainAnalysisResult,
+    section_num: int,
+) -> Optional[DerivationSection]:
+    n = len(stage_blocks)
+    if n == 0:
+        return None
+
+    stage_metrics = analysis.stages[1:]
+    # Symbolic Friis expansion
+    if n == 1:
+        sym_expr = r"T_{\mathrm{comp}} = T_{e,1}"
+    elif n <= 4:
+        terms = [r"T_{e,1}"] + [
+            rf"\frac{{T_{{e,{k}}}}}{{{' '.join(f'G_{i}' for i in range(1, k))}}}"
+            for k in range(2, n + 1)
+        ]
+        sym_expr = r"T_{\mathrm{comp}} = " + " + ".join(terms)
+    else:
+        g_prod = r"G_1 G_2 \cdots G_{" + str(n - 1) + r"}"
+        sym_expr = (
+            r"T_{\mathrm{comp}} = T_{e,1} + \frac{T_{e,2}}{G_1} + \frac{T_{e,3}}{G_1 G_2} "
+            rf"+ \cdots + \frac{{T_{{e,{n}}}}}{{{g_prod}}}"
+        )
+
+    steps: list[DerivationStep] = [
+        DerivationStep(
+            subtitle="Friis Noise Cascade Formula",
+            equations=((sym_expr, "T_comp = sum_k Te_k / prod_{i<k} G_i"),),
+            explanation=(
+                "Each stage's noise temperature T_e,k is divided by the cumulative linear power "
+                "gain of all preceding stages before entering the receiver input reference plane."
+            ),
+        )
+    ]
+
+    # Per-stage input-referred contributions (each on its own line so wide chains fit cleanly)
+    contrib_eqs: list[tuple[str, str]] = []
+    for k, (blk, st) in enumerate(zip(stage_blocks, stage_metrics), start=1):
+        pct_s = _lnum(st.noise_contribution_pct, 1)
+        if k == 1:
+            expr = (
+                rf"\Delta T_1 = T_{{e,1}} = {_lnum(st.input_referred_temp_contribution_k)}\ \mathrm{{K}}"
+                rf"\quad ({pct_s}\%)"
+            )
+        else:
+            g_sym = r"\cdot ".join(f"G_{i}" for i in range(1, k)) if k <= 4 else rf"\prod_{{i=1}}^{{{k - 1}}} G_i"
+            expr = (
+                rf"\Delta T_{k} = \frac{{T_{{e,{k}}}}}{{{g_sym}}} = "
+                rf"\frac{{{_lnum(st.stage_noise_temp_k)}}}{{{_lnum(st.cumulative_gain_before_linear, 3)}}} = "
+                rf"{_lnum(st.input_referred_temp_contribution_k)}\ \mathrm{{K}}\quad ({pct_s}\%)"
+            )
+        contrib_eqs.append(
+            (expr, f"dT_{k} ({blk.name}) = {_lnum(st.input_referred_temp_contribution_k)} K ({pct_s}%)")
+        )
+
+    dominant_idx = max(range(n), key=lambda i: stage_metrics[i].input_referred_temp_contribution_k)
+    dominant_name = stage_blocks[dominant_idx].name
+    dominant_pct = stage_metrics[dominant_idx].noise_contribution_pct
+    steps.append(
+        DerivationStep(
+            subtitle="Per-Stage Input-Referred Noise Contributions",
+            equations=tuple(contrib_eqs),
+            explanation=(
+                f"Stage {dominant_idx + 1} ({dominant_name}) is the dominant electronics noise "
+                f"contributor at {dominant_pct:.1f}% of total T_sys."
+            ),
+        )
+    )
+
+    # Composite totals
+    if n <= 5:
+        sum_terms = " + ".join(_lnum(st.input_referred_temp_contribution_k) for st in stage_metrics)
+        tcomp_expr = (
+            rf"T_{{\mathrm{{comp}}}} = \sum_{{k=1}}^{{{n}}} \Delta T_k = {sum_terms} = {_lnum(analysis.t_comp_k)}\ \mathrm{{K}}"
+            if n > 1
+            else rf"T_{{\mathrm{{comp}}}} = \Delta T_1 = {_lnum(analysis.t_comp_k)}\ \mathrm{{K}}"
+        )
+    else:
+        tcomp_expr = rf"T_{{\mathrm{{comp}}}} = \sum_{{k=1}}^{{{n}}} \Delta T_k = {_lnum(analysis.t_comp_k)}\ \mathrm{{K}}"
+
+    tot_eqs = (
+        (tcomp_expr, f"T_comp = {_lnum(analysis.t_comp_k)} K"),
+        (
+            rf"F_{{\mathrm{{comp}}}} = 1 + \frac{{T_{{\mathrm{{comp}}}}}}{{T_0}} = "
+            rf"1 + \frac{{{_lnum(analysis.t_comp_k)}}}{{{_lnum(T0_KELVIN, 1)}}} = {_lnum(analysis.f_comp_linear, 3)},\quad "
+            rf"\mathrm{{NF}}_{{\mathrm{{comp}}}} = 10\log_{{10}}(F_{{\mathrm{{comp}}}}) = {_lnum(analysis.nf_comp_db)}\ \mathrm{{dB}}",
+            f"F_comp = {_lnum(analysis.f_comp_linear, 3)}, NF_comp = {_lnum(analysis.nf_comp_db)} dB",
+        ),
+    )
+    steps.append(
+        DerivationStep(
+            subtitle="Composite Receiver Noise Temperature & Noise Figure",
+            equations=tot_eqs,
+            explanation=(
+                "Summing all input-referred stage terms yields the composite receiver noise "
+                "temperature T_comp, equivalent Noise Factor F_comp, and Noise Figure NF_comp."
+            ),
+        )
+    )
+
+    return DerivationSection(
+        title=f"{section_num}. Friis Cascade Noise Analysis",
+        summary=f"Composite receiver noise: T_comp = {analysis.t_comp_k:.2f} K (NF_comp = {analysis.nf_comp_db:.2f} dB).",
+        steps=tuple(steps),
+    )
+
+
+def _build_system_and_snr_sections(
+    stage_blocks: list[ReceiverBlock],
+    analysis: ChainAnalysisResult,
+    start_num: int,
+) -> list[DerivationSection]:
+    sections: list[DerivationSection] = []
+
+    # System Noise Temperature & G/T
+    total_pol_db = sum(
+        b.get_polarization_loss_db()
+        for b in stage_blocks
+        if isinstance(b, DiplexerOMTBlock)
+    )
+    tsys_eq = (
+        rf"T_{{\mathrm{{sys}}}} = T_{{A,\mathrm{{eff}}}} + T_{{\mathrm{{comp}}}} = "
+        rf"{_lnum(analysis.antenna_temp_k)} + {_lnum(analysis.t_comp_k)} = {_lnum(analysis.t_sys_k)}\ \mathrm{{K}}",
+        f"T_sys = {_lnum(analysis.t_sys_k)} K",
+    )
+    if analysis.t_sys_k > 0.0:
+        if total_pol_db > 0.0:
+            gt_eq = (
+                rf"\frac{{G}}{{T}} = (G_{{\mathrm{{rx,eff}}}} - L_{{\mathrm{{pol}}}}) - 10\log_{{10}}(T_{{\mathrm{{sys}}}}) = "
+                rf"({_lnum(analysis.antenna_gain_dbi)} - {_lnum(total_pol_db)}) - 10\log_{{10}}({_lnum(analysis.t_sys_k)}) = {_lnum(analysis.g_over_t_db_k)}\ \mathrm{{dB/K}}",
+                f"G/T = {_lnum(analysis.g_over_t_db_k)} dB/K",
+            )
+            gt_exp = (
+                "System noise temperature combines effective antenna noise with cascaded receiver noise. "
+                "Earth-station G/T accounts for both antenna gain and Diplexer/OMT polarization mismatch loss."
+            )
+        else:
+            gt_eq = (
+                rf"\frac{{G}}{{T}} = G_{{\mathrm{{rx,eff}}}} - 10\log_{{10}}(T_{{\mathrm{{sys}}}}) = "
+                rf"{_lnum(analysis.antenna_gain_dbi)} - 10\log_{{10}}({_lnum(analysis.t_sys_k)}) = {_lnum(analysis.g_over_t_db_k)}\ \mathrm{{dB/K}}",
+                f"G/T = {_lnum(analysis.g_over_t_db_k)} dB/K",
+            )
+            gt_exp = (
+                "System noise temperature T_sys sums antenna and composite receiver noise; G/T measures "
+                "receiver sensitivity in dB/K at the antenna reference plane."
+            )
+    else:
+        gt_eq = (
+            r"T_{\mathrm{sys}} = 0\ \mathrm{K} \;\Rightarrow\; \frac{G}{T} = +\infty\ \mathrm{dB/K}",
+            "T_sys = 0 K => G/T = +inf dB/K",
+        )
+        gt_exp = "With zero system noise temperature, ideal sensitivity G/T is infinite."
+
+    gt_str = f"{analysis.g_over_t_db_k:.2f}" if math.isfinite(analysis.g_over_t_db_k) else "+∞"
+    sections.append(
+        DerivationSection(
+            title=f"{start_num}. System Noise Temperature & Figure of Merit (G/T)",
+            summary=f"T_sys = {analysis.t_sys_k:.2f} K, G/T = {gt_str} dB/K.",
+            steps=(
+                DerivationStep(
+                    subtitle="Total Input-Referred System Noise & Sensitivity",
+                    equations=(tsys_eq, gt_eq),
+                    explanation=gt_exp,
+                ),
+            ),
+        )
+    )
+
+    # Total Gain, Output Power, SNR & C/N0
+    n = len(stage_blocks)
+    if n > 0:
+        if n <= 4:
+            g_terms = " + ".join(f"({_lnum(st.stage_gain_db, signed=True)})" for st in analysis.stages[1:])
+            ohmic_db = sum(st.stage_gain_db for st in analysis.stages[1:])
+            if total_pol_db > 0.0:
+                gain_eq = (
+                    rf"G_{{\mathrm{{tot}}}} = \sum_{{k=1}}^{{{n}}} G_{{k,\mathrm{{dB}}}} - L_{{\mathrm{{pol}}}} = "
+                    rf"{_lnum(ohmic_db, signed=True)} - {_lnum(total_pol_db)} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
+                    f"G_tot = {_lnum(analysis.total_gain_db, signed=True)} dB",
+                )
+            else:
+                gain_eq = (
+                    rf"G_{{\mathrm{{tot}}}} = {g_terms} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
+                    f"G_tot = {_lnum(analysis.total_gain_db, signed=True)} dB",
+                )
+        else:
+            gain_eq = (
+                rf"G_{{\mathrm{{tot}}}} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
+                f"G_tot = {_lnum(analysis.total_gain_db, signed=True)} dB",
+            )
+    else:
+        gain_eq = (
+            r"G_{\mathrm{tot}} = 0.00\ \mathrm{dB}\ (1.00\ \mathrm{linear})",
+            "G_tot = 0.00 dB",
+        )
+
+    sout_eq = (
+        rf"S_{{\mathrm{{out}}}} = S_i + G_{{\mathrm{{tot,dB}}}} = {_lnum(analysis.signal_in_dbw)} + ({_lnum(analysis.total_gain_db, signed=True)}) = {_lnum(analysis.signal_out_dbw)}\ \mathrm{{dBW}}\ ({_lnum(analysis.signal_out_dbm)}\ \mathrm{{dBm}})",
+        f"Sout = {_lnum(analysis.signal_out_dbw)} dBW",
+    )
+
+    out_eqs = [gain_eq, sout_eq]
+    if analysis.t_sys_k > 0.0:
+        ohmic_gain_lin = 1.0
+        for st in analysis.stages[1:]:
+            ohmic_gain_lin *= st.stage_gain_linear
+        out_eqs.append(
+            (
+                rf"N_{{0,\mathrm{{out}}}} = k_B\,T_{{\mathrm{{sys}}}}\,G_{{\mathrm{{ohmic}}}} = ({_lnum(K_BOLTZMANN, 3)})({_lnum(analysis.t_sys_k)})({_lnum(ohmic_gain_lin, 3)}) = {_lnum(analysis.n0_output_w_per_hz, 2)}\ \mathrm{{W/Hz}}\ ({_lnum(analysis.n0_output_dbw_per_hz)}\ \mathrm{{dBW/Hz}})",
+                f"N0,out = {_lnum(analysis.n0_output_dbw_per_hz)} dBW/Hz",
+            )
+        )
+        out_eqs.append(
+            (
+                rf"N_{{\mathrm{{out}}}} = N_{{0,\mathrm{{out}}}}\,B_{{\mathrm{{eff}}}} = {_lnum(analysis.noise_out_w, 2)}\ \mathrm{{W}}\ ({_lnum(analysis.noise_out_dbw)}\ \mathrm{{dBW}})",
+                f"Nout = {_lnum(analysis.noise_out_dbw)} dBW",
+            )
+        )
+        out_eqs.append(
+            (
+                rf"\mathrm{{SNR}}_{{\mathrm{{out}}}} = S_{{\mathrm{{out}}}} - N_{{\mathrm{{out}}}} = {_lnum(analysis.signal_out_dbw)} - ({_lnum(analysis.noise_out_dbw)}) = {_lnum(analysis.snr_out_db)}\ \mathrm{{dB}}",
+                f"SNR_out = {_lnum(analysis.snr_out_db)} dB",
+            )
+        )
+        if analysis.antenna_temp_k > 0.0 and math.isfinite(analysis.snr_in_db):
+            out_eqs.append(
+                (
+                    rf"\Delta\mathrm{{SNR}}_{{\mathrm{{chain}}}} = \mathrm{{SNR}}_{{\mathrm{{out}}}} - \mathrm{{SNR}}_{{\mathrm{{in}}}} = -10\log_{{10}}\left(1 + \frac{{{_lnum(analysis.t_comp_k)}}}{{{_lnum(analysis.antenna_temp_k)}}}\right) = {_lnum(analysis.delta_snr_chain_db, signed=True)}\ \mathrm{{dB}}",
+                    f"Delta SNR_chain = {_lnum(analysis.delta_snr_chain_db, signed=True)} dB",
+                )
+            )
+        out_eqs.append(
+            (
+                rf"\frac{{C}}{{N_0}} = S_{{\mathrm{{out}}}} - N_{{0,\mathrm{{out}}}} = \mathrm{{SNR}}_{{\mathrm{{out}}}} + 10\log_{{10}}(B_{{\mathrm{{eff}}}}) = {_lnum(analysis.c_n0_out_db_hz)}\ \mathrm{{dB\!-\!Hz}}",
+                f"C/N0 = {_lnum(analysis.c_n0_out_db_hz)} dB-Hz",
+            )
+        )
+        out_exp = (
+            "Output signal and noise scale through total chain gain; ΔSNR_chain quantifies the SNR "
+            "degradation caused by internal receiver noise relative to antenna noise."
+        )
+    else:
+        out_eqs.append(
+            (
+                r"N_{0,\mathrm{out}} = 0,\quad N_{\mathrm{out}} = 0\ \mathrm{W},\quad \mathrm{SNR}_{\mathrm{out}} = +\infty\ \mathrm{dB}",
+                "Nout = 0 W, SNR_out = +inf dB",
+            )
+        )
+        out_exp = "With zero total system noise temperature, output noise vanishes and output SNR is infinite."
+
+    snr_str = f"{analysis.snr_out_db:.2f}" if math.isfinite(analysis.snr_out_db) else "+∞"
+    cn0_str = f"{analysis.c_n0_out_db_hz:.2f}" if math.isfinite(analysis.c_n0_out_db_hz) else "+∞"
+    sections.append(
+        DerivationSection(
+            title=f"{start_num + 1}. Net Gain, Output Powers, SNR & C/N₀",
+            summary=f"SNR_out = {snr_str} dB, C/N₀ = {cn0_str} dB-Hz.",
+            steps=(
+                DerivationStep(
+                    subtitle="End-to-End Link & Noise Budget",
+                    equations=tuple(out_eqs),
+                    explanation=out_exp,
+                ),
+            ),
+        )
+    )
+
+    # Optional With-LNA/LNB vs Without-LNA/LNB Comparison
+    if analysis.lna_comparison is not None:
+        comp = analysis.lna_comparison
+        comp_eqs = [
+            (
+                rf"\Delta T_{{\mathrm{{sys}}}} = T_{{\mathrm{{sys,LNA}}}} - T_{{\mathrm{{sys,noLNA}}}} = "
+                rf"{_lnum(comp.with_lna_t_sys_k)} - {_lnum(comp.without_lna_t_sys_k)} = {_lnum(comp.delta_tsys_k, signed=True)}\ \mathrm{{K}}",
+                f"Delta T_sys = {_lnum(comp.delta_tsys_k, signed=True)} K",
+            ),
+            (
+                rf"\Delta\mathrm{{NF}}_{{\mathrm{{comp}}}} = {_lnum(comp.with_lna_nf_comp_db)} - {_lnum(comp.without_lna_nf_comp_db)} = {_lnum(comp.delta_nf_db, signed=True)}\ \mathrm{{dB}}",
+                f"Delta NF_comp = {_lnum(comp.delta_nf_db, signed=True)} dB",
+            ),
+        ]
+        if comp.with_lna_t_sys_k > 0.0 and comp.without_lna_t_sys_k > 0.0:
+            comp_eqs.append(
+                (
+                    rf"\Delta\mathrm{{SNR}}_{{\mathrm{{LNA}}}} = 10\log_{{10}}\left(\frac{{T_{{\mathrm{{sys,noLNA}}}}}}{{T_{{\mathrm{{sys,LNA}}}}}}\right) = "
+                    rf"10\log_{{10}}\left(\frac{{{_lnum(comp.without_lna_t_sys_k)}}}{{{_lnum(comp.with_lna_t_sys_k)}}}\right) = {_lnum(comp.delta_snr_lna_db, signed=True)}\ \mathrm{{dB}}",
+                    f"Delta SNR_LNA = {_lnum(comp.delta_snr_lna_db, signed=True)} dB",
+                )
+            )
+        comp_eqs.append(
+            (
+                rf"\Delta(G/T) = {_lnum(comp.with_lna_g_over_t_db_k)} - {_lnum(comp.without_lna_g_over_t_db_k)} = {_lnum(comp.delta_g_over_t_db, signed=True)}\ \mathrm{{dB/K}}",
+                f"Delta G/T = {_lnum(comp.delta_g_over_t_db, signed=True)} dB/K",
+            )
+        )
+        dsnr_str = f"{comp.delta_snr_lna_db:+.2f}" if math.isfinite(comp.delta_snr_lna_db) else "0.00"
+        sections.append(
+            DerivationSection(
+                title=f"{start_num + 2}. Front-End Preamplifier Impact (With vs. Without LNA/LNB)",
+                summary=f"LNA/LNB improvement: ΔSNR = {dsnr_str} dB.",
+                steps=(
+                    DerivationStep(
+                        subtitle="Bypassed LNA/LNB Reference Comparison",
+                        equations=tuple(comp_eqs),
+                        explanation=(
+                            "Compares the active receiver against the identical chain with all LNA/LNB "
+                            "preamplifier stages removed; positive ΔSNR_LNA confirms front-end noise suppression."
+                        ),
+                    ),
+                ),
+            )
+        )
+
+    return sections
+
+
+def _build_raw_latex(
+    topology_name: str,
+    architecture_type: str,
+    sections: tuple[DerivationSection, ...],
+) -> str:
+    """Assemble a clean, paste-ready LaTeX document from all derivation sections."""
+    lines: list[str] = [
+        f"% KelvinRF Circuit Math Derivation — {topology_name} ({architecture_type})",
+        "",
+    ]
+    for sec in sections:
+        lines.append(rf"\section*{{{sec.title}}}")
+        if sec.summary:
+            lines.append(f"% {sec.summary}")
+        for step in sec.steps:
+            if step.subtitle:
+                lines.append(rf"\subsection*{{{step.subtitle}}}")
+            for latex_expr, _alt in step.equations:
+                lines.append(r"\[")
+                lines.append(f"  {latex_expr}")
+                lines.append(r"\]")
+            if step.explanation:
+                lines.append(step.explanation)
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_circuit_derivation(
+    topology: ReceiverTopology,
+    analysis: ChainAnalysisResult,
+) -> CircuitDerivation:
+    """Build step-by-step LaTeX derivations and explanations for an analyzed circuit."""
+    active_chain = topology.ordered_signal_chain(include_disabled=False)
+    if not active_chain or not isinstance(active_chain[0], RxAntennaBlock):
+        raise ValueError("Active topology must begin with an enabled RxAntennaBlock.")
+    if len(active_chain) != len(analysis.stages):
+        raise ValueError(
+            "Analysis stages do not match active topology chain length "
+            f"({len(analysis.stages)} != {len(active_chain)})."
+        )
+
+    antenna = active_chain[0]
+    stage_blocks = active_chain[1:]
+
+    sections: list[DerivationSection] = [
+        _build_antenna_section(antenna, stage_blocks, analysis)
+    ]
+
+    stages_sec = _build_stages_section(stage_blocks, analysis)
+    if stages_sec is not None:
+        sections.append(stages_sec)
+
+    freq_sec = _build_frequency_section(stage_blocks, analysis)
+    if freq_sec is not None:
+        sections.append(freq_sec)
+
+    next_num = len(sections) + 1
+    friis_sec = _build_friis_section(stage_blocks, analysis, next_num)
+    if friis_sec is not None:
+        sections.append(friis_sec)
+        next_num += 1
+
+    sections.extend(_build_system_and_snr_sections(stage_blocks, analysis, next_num))
+
+    sec_tuple = tuple(sections)
+    raw_latex = _build_raw_latex(
+        analysis.topology_name, analysis.architecture_type, sec_tuple
+    )
+    return CircuitDerivation(
+        topology_name=analysis.topology_name,
+        architecture_type=analysis.architecture_type,
+        sections=sec_tuple,
+        raw_latex=raw_latex,
+    )

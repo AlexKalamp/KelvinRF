@@ -174,10 +174,13 @@ class TestMainWindowExportMenusAndShortcuts:
             "&Edit",
             "&View",
             "&Presets",
+            "&Math",
             "&Settings",
             "&Help",
         ]
         assert not win.presets_menu.isEmpty()
+        assert win.act_circuit_math in win.math_menu.actions()
+        assert win.act_formula_ref in win.math_menu.actions()
         assert win.act_about in win.settings_menu.actions()
         assert win.act_about not in win.help_menu.actions()
         assert win.act_about.menuRole() == QAction.MenuRole.NoRole

@@ -7,6 +7,12 @@ from .calculator import (
     analyze_topology,
     calculate_friis_chain,
 )
+from .derivations import (
+    CircuitDerivation,
+    DerivationSection,
+    DerivationStep,
+    build_circuit_derivation,
+)
 from .constants import (
     DEFAULT_RAIN_TEMP_K,
     K_BOLTZMANN,
@@ -98,8 +104,11 @@ __all__ = [
     "CascadedStageSpec",
     "CascadedStagesResult",
     "ChainAnalysisResult",
+    "CircuitDerivation",
     "Connection",
     "ConnectionKind",
+    "DerivationSection",
+    "DerivationStep",
     "DiagnosticIssue",
     "DiplexerOMTBlock",
     "IFAmplifierBlock",
@@ -127,6 +136,7 @@ __all__ = [
     "attenuator_noise_factor",
     "attenuator_output_noise_temp",
     "build_cascaded_stages_topology",
+    "build_circuit_derivation",
     "build_lab_report_html",
     "build_lna_sizing_topology",
     "build_preamp_lossy_line_topology",
