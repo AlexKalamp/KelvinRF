@@ -19,55 +19,57 @@ from src.engine.models import BlockType
 from src.engine.presets import list_presets
 from src.gui.canvas.scene import BLOCK_MIME_TYPE
 from src.gui.theme import BLOCK_COLORS, COLORS
+from src.i18n import L
 
 
-_PALETTE_SPECS: list[tuple[BlockType, str, str]] = [
-    (
-        BlockType.RX_ANTENNA,
-        "Rx Antenna",
-        "Antenna noise temp, gain, signal & RF",
-    ),
-    (
-        BlockType.DIPLEXER_OMT,
-        "Diplexer / OMT",
-        "Feed loss, Tx/Rx isolation & polarization",
-    ),
-    (
-        BlockType.LNA,
-        "LNA",
-        "Front-end low-noise preamplifier",
-    ),
-    (
-        BlockType.LNB,
-        "LNB",
-        "Integrated LNA + LO + downconverter",
-    ),
-    (
-        BlockType.BANDPASS_FILTER,
-        "Band-Pass Filter",
-        "RF image-rejection or IF channel filter",
-    ),
-    (
-        BlockType.CABLE,
-        "Cable / Lossy Line",
-        "Passive feeder loss & thermal noise",
-    ),
-    (
-        BlockType.MIXER,
-        "Mixer",
-        "RF / IF downconversion stage",
-    ),
-    (
-        BlockType.LOCAL_OSCILLATOR,
-        "Local Oscillator",
-        "Reference frequency source for Mixer",
-    ),
-    (
-        BlockType.IF_AMPLIFIER,
-        "IF Amplifier",
-        "Intermediate-frequency gain stage",
-    ),
-]
+def _palette_specs() -> list[tuple[BlockType, str, str]]:
+    return [
+        (
+            BlockType.RX_ANTENNA,
+            L("Rx Antenna", "Κεραία Λήψης"),
+            L("Antenna noise temp, gain, signal & RF", "Θερμ. θορύβου κεραίας, απολαβή, σήμα & RF"),
+        ),
+        (
+            BlockType.DIPLEXER_OMT,
+            L("Diplexer / OMT", "Διπλέκτης / OMT"),
+            L("Feed loss, Tx/Rx isolation & polarization", "Απώλειες τροφοδότη, απομόνωση Tx/Rx & πόλωση"),
+        ),
+        (
+            BlockType.LNA,
+            "LNA",
+            L("Front-end low-noise preamplifier", "Προενισχυτής χαμηλού θορύβου (LNA) εμπρόσθιας βαθμίδας"),
+        ),
+        (
+            BlockType.LNB,
+            "LNB",
+            L("Integrated LNA + LO + downconverter", "Ενσωματωμένο LNA + LO + υπομετατροπέας"),
+        ),
+        (
+            BlockType.BANDPASS_FILTER,
+            L("Band-Pass Filter", "Ζωνοπερατό Φίλτρο (BPF)"),
+            L("RF image-rejection or IF channel filter", "Φίλτρο απόρριψης ειδώλου RF ή καναλιού IF"),
+        ),
+        (
+            BlockType.CABLE,
+            L("Cable / Lossy Line", "Καλώδιο / Γραμμή Απωλειών"),
+            L("Passive feeder loss & thermal noise", "Παθητικές απώλειες γραμμής & θερμικός θόρυβος"),
+        ),
+        (
+            BlockType.MIXER,
+            L("Mixer", "Μίκτης (Mixer)"),
+            L("RF / IF downconversion stage", "Βαθμίδα υπομετατροπής συχνότητας RF / IF"),
+        ),
+        (
+            BlockType.LOCAL_OSCILLATOR,
+            L("Local Oscillator", "Τοπικός Ταλαντωτής (LO)"),
+            L("Reference frequency source for Mixer", "Πηγή συχνότητας αναφοράς για Μίκτη"),
+        ),
+        (
+            BlockType.IF_AMPLIFIER,
+            L("IF Amplifier", "Ενισχυτής IF"),
+            L("Intermediate-frequency gain stage", "Βαθμίδα ενίσχυσης ενδιάμεσης συχνότητας (IF)"),
+        ),
+    ]
 
 
 class DraggableBlockCard(QFrame):
@@ -103,7 +105,19 @@ class DraggableBlockCard(QFrame):
 
         layout.addLayout(text_col, stretch=1)
         layout.addWidget(self._badge)
+        self.set_texts(title, subtitle)
         self.refresh_theme()
+
+    def set_texts(self, title: str, subtitle: str) -> None:
+        """Update card labels and hover tooltip for the active language."""
+        self._lbl_title.setText(title)
+        self._lbl_sub.setText(subtitle)
+        self.setToolTip(
+            L(
+                f"{title}: {subtitle}\nDrag onto the canvas or double-click to add.",
+                f"{title}: {subtitle}\nΣύρετε στον καμβά ή κάντε διπλό κλικ για προσθήκη.",
+            )
+        )
 
     def refresh_theme(self) -> None:
         """Apply active dark/light colors to this palette block card."""
@@ -190,11 +204,17 @@ class PalettePanel(QFrame):
         layout.setContentsMargins(12, 12, 12, 14)
         layout.setSpacing(8)
 
-        header = QLabel("RF COMPONENTS")
+        header = QLabel(L("RF COMPONENTS", "ΣΤΟΙΧΕΙΑ RF"))
         header.setObjectName("sectionHeader")
+        self._header_lbl = header
         layout.addWidget(header)
 
-        hint = QLabel("Drag blocks onto the canvas or double-click to append.")
+        hint = QLabel(
+            L(
+                "Drag blocks onto the canvas or double-click to append.",
+                "Σύρετε βαθμίδες στον καμβά ή κάντε διπλό κλικ για προσθήκη.",
+            )
+        )
         hint.setWordWrap(True)
         self._hint_lbl = hint
         layout.addWidget(hint)
@@ -203,7 +223,7 @@ class PalettePanel(QFrame):
         self._cat_labels: list[QLabel] = []
         self._preset_buttons: list[QPushButton] = []
 
-        for block_type, title, subtitle in _PALETTE_SPECS:
+        for block_type, title, subtitle in _palette_specs():
             card = DraggableBlockCard(block_type, title, subtitle)
             card.quickAddRequested.connect(self.blockQuickAddRequested.emit)
             self._block_cards.append(card)
@@ -211,11 +231,31 @@ class PalettePanel(QFrame):
 
         layout.addSpacing(8)
 
-        presets_header = QLabel("QUICK PRESETS")
+        presets_header = QLabel(L("QUICK PRESETS", "ΕΤΟΙΜΕΣ ΠΡΟΕΠΙΛΟΓΕΣ"))
         presets_header.setObjectName("sectionHeader")
+        self._presets_header_lbl = presets_header
         layout.addWidget(presets_header)
 
-        # Group presets cleanly by category
+        self._presets_container = QWidget()
+        self._presets_layout = QVBoxLayout(self._presets_container)
+        self._presets_layout.setContentsMargins(0, 0, 0, 0)
+        self._presets_layout.setSpacing(6)
+        layout.addWidget(self._presets_container)
+        self._rebuild_presets()
+
+        layout.addStretch(1)
+        scroll.setWidget(content)
+        self.refresh_theme()
+
+    def _rebuild_presets(self) -> None:
+        self._cat_labels.clear()
+        self._preset_buttons.clear()
+        while self._presets_layout.count():
+            child = self._presets_layout.takeAt(0)
+            w = child.widget()
+            if w is not None:
+                w.deleteLater()
+
         grouped: dict[str, list] = {}
         for info in list_presets():
             grouped.setdefault(info.category, []).append(info)
@@ -223,18 +263,33 @@ class PalettePanel(QFrame):
         for category, items in grouped.items():
             cat_lbl = QLabel(category)
             self._cat_labels.append(cat_lbl)
-            layout.addWidget(cat_lbl)
+            self._presets_layout.addWidget(cat_lbl)
 
             for info in items:
                 btn = QPushButton(info.name)
                 btn.setToolTip(info.description)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 self._preset_buttons.append(btn)
-                btn.clicked.connect(lambda checked=False, pid=info.id: self.presetRequested.emit(pid))
-                layout.addWidget(btn)
+                btn.clicked.connect(
+                    lambda checked=False, pid=info.id: self.presetRequested.emit(pid)
+                )
+                self._presets_layout.addWidget(btn)
 
-        layout.addStretch(1)
-        scroll.setWidget(content)
+    def retranslate_ui(self) -> None:
+        """Refresh component cards and preset list for the active language."""
+        self._header_lbl.setText(L("RF COMPONENTS", "ΣΤΟΙΧΕΙΑ RF"))
+        self._hint_lbl.setText(
+            L(
+                "Drag blocks onto the canvas or double-click to append.",
+                "Σύρετε βαθμίδες στον καμβά ή κάντε διπλό κλικ για προσθήκη.",
+            )
+        )
+        self._presets_header_lbl.setText(L("QUICK PRESETS", "ΕΤΟΙΜΕΣ ΠΡΟΕΠΙΛΟΓΕΣ"))
+        spec_map = {bt: (title, sub) for bt, title, sub in _palette_specs()}
+        for card in self._block_cards:
+            title, sub = spec_map[card.block_type]
+            card.set_texts(title, sub)
+        self._rebuild_presets()
         self.refresh_theme()
 
     def refresh_theme(self) -> None:

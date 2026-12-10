@@ -39,6 +39,7 @@ from src.engine.models import (
 )
 from src.gui.glossary import bind_glossary, make_glossary_label, refresh_glossary_widgets
 from src.gui.theme import BLOCK_COLORS, COLORS
+from src.i18n import L
 
 
 def _truncate_label(text: str, max_len: int = 16) -> str:
@@ -72,23 +73,24 @@ class ChartsPanel(QWidget):
         bar_layout.setContentsMargins(10, 6, 10, 6)
         bar_layout.setSpacing(10)
 
-        title = QLabel("ANALYTICS & CHARTS")
+        title = QLabel(L("ANALYTICS & CHARTS", "ΑΝΑΛΥΤΙΚΑ & ΔΙΑΓΡΑΜΜΑΤΑ"))
         title.setObjectName("sectionHeader")
+        self._title_lbl = title
         bar_layout.addWidget(title)
 
         bar_layout.addSpacing(8)
-        self._view_lbl = QLabel("Chart View:")
+        self._view_lbl = QLabel(L("Chart View:", "Προβολή Διαγράμματος:"))
         bar_layout.addWidget(self._view_lbl)
 
         self.chart_combo = QComboBox()
         self.chart_combo.setMinimumWidth(310)
-        self.chart_combo.addItem("Per-Stage Noise Contribution & System Temp Cascade")
-        self.chart_combo.addItem("SNR & Signal / Noise Power Progression")
-        self.chart_combo.addItem("LNA / LNB Gain Sweep (System Temp & SNR Gain)")
-        self.chart_combo.addItem("With LNA vs. Without LNA Performance Comparison")
+        for txt in self._chart_view_labels():
+            self.chart_combo.addItem(txt)
         bar_layout.addWidget(self.chart_combo)
 
-        self.hyp_lna_nf_label = make_glossary_label("Hypothetical LNA NF:", "stage_nf")
+        self.hyp_lna_nf_label = make_glossary_label(
+            L("Hypothetical LNA NF:", "Υποθετικό NF LNA:"), "stage_nf"
+        )
         self.hyp_lna_nf_spin = QDoubleSpinBox()
         self.hyp_lna_nf_spin.setRange(0.0, 20.0)
         self.hyp_lna_nf_spin.setDecimals(2)
@@ -102,8 +104,13 @@ class ChartsPanel(QWidget):
         bar_layout.addWidget(self.hyp_lna_nf_spin)
         bar_layout.addStretch(1)
 
-        self.export_png_btn = QPushButton("Export PNG...")
-        self.export_png_btn.setToolTip("Save the active chart view as a high-DPI PNG image")
+        self.export_png_btn = QPushButton(L("Export PNG...", "Εξαγωγή PNG..."))
+        self.export_png_btn.setToolTip(
+            L(
+                "Save the active chart view as a high-DPI PNG image",
+                "Αποθήκευση του ενεργού διαγράμματος ως εικόνα PNG υψηλής ανάλυσης",
+            )
+        )
         bar_layout.addWidget(self.export_png_btn)
         root.addWidget(bar)
 
@@ -132,9 +139,51 @@ class ChartsPanel(QWidget):
         )
         self.canvas.setStyleSheet(f"background-color: {COLORS['bg_canvas']};")
 
+    @staticmethod
+    def _chart_view_labels() -> list[str]:
+        return [
+            L(
+                "Per-Stage Noise Contribution & System Temp Cascade",
+                "Συνεισφορά Θορύβου ανά Βαθμίδα & Διαδοχή Tsys",
+            ),
+            L(
+                "SNR & Signal / Noise Power Progression",
+                "Εξέλιξη SNR & Ισχύος Σήματος / Θορύβου",
+            ),
+            L(
+                "LNA / LNB Gain Sweep (System Temp & SNR Gain)",
+                "Σάρωση Απολαβής LNA / LNB (Tsys & Κέρδος SNR)",
+            ),
+            L(
+                "With LNA vs. Without LNA Performance Comparison",
+                "Σύγκριση Απόδοσης: Με LNA vs. Χωρίς LNA",
+            ),
+        ]
+
     def refresh_theme(self) -> None:
         """Refresh chart panel labels, tooltips, and redraw Matplotlib figure in active theme."""
         self._apply_theme_styles()
+        refresh_glossary_widgets(self)
+        self.redraw()
+
+    def retranslate_ui(self) -> None:
+        """Refresh control labels, combo items, tooltips, and redraw chart in active language."""
+        self._title_lbl.setText(L("ANALYTICS & CHARTS", "ΑΝΑΛΥΤΙΚΑ & ΔΙΑΓΡΑΜΜΑΤΑ"))
+        self._view_lbl.setText(L("Chart View:", "Προβολή Διαγράμματος:"))
+        self.hyp_lna_nf_label.setText(L("Hypothetical LNA NF:", "Υποθετικό NF LNA:"))
+        self.export_png_btn.setText(L("Export PNG...", "Εξαγωγή PNG..."))
+        self.export_png_btn.setToolTip(
+            L(
+                "Save the active chart view as a high-DPI PNG image",
+                "Αποθήκευση του ενεργού διαγράμματος ως εικόνα PNG υψηλής ανάλυσης",
+            )
+        )
+        was_blocked = self.chart_combo.blockSignals(True)
+        try:
+            for idx, txt in enumerate(self._chart_view_labels()):
+                self.chart_combo.setItemText(idx, txt)
+        finally:
+            self.chart_combo.blockSignals(was_blocked)
         refresh_glossary_widgets(self)
         self.redraw()
 
@@ -254,7 +303,10 @@ class ChartsPanel(QWidget):
 
         if self._analysis is None or not self._analysis.stages:
             self._draw_centered_message(
-                "No active simulation results — fix blocking errors in Diagnostics."
+                L(
+                    "No active simulation results — fix blocking errors in Diagnostics.",
+                    "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης — επιλύστε τα σφάλματα στα Διαγνωστικά.",
+                )
             )
             self.canvas.draw_idle()
             return
@@ -296,8 +348,15 @@ class ChartsPanel(QWidget):
         ax1.set_yticks(y_pos)
         ax1.set_yticklabels(labels)
         ax1.invert_yaxis()
-        ax1.set_xlabel(r"Input-Referred Noise Contribution $\Delta T_{\mathrm{in}}$ (K)")
-        ax1.set_title("Per-Stage Friis Noise Contribution")
+        ax1.set_xlabel(
+            L(
+                r"Input-Referred Noise Contribution $\Delta T_{\mathrm{in}}$ (K)",
+                r"Συνεισφορά Θορύβου στην Είσοδο $\Delta T_{\mathrm{in}}$ (K)",
+            )
+        )
+        ax1.set_title(
+            L("Per-Stage Friis Noise Contribution", "Συνεισφορά Θορύβου Friis ανά Βαθμίδα")
+        )
 
         max_c = max(contribs) if contribs else 0.0
         ax1.set_xlim(0.0, max(1.0, max_c * 1.42))
@@ -343,8 +402,13 @@ class ChartsPanel(QWidget):
         ax2.fill_between(x_idx, t_comp_vals, t_sys_vals, alpha=0.12, color=COLORS["ok"])
         ax2.set_xticks(x_idx)
         ax2.set_xticklabels(x_labels, rotation=18, ha="right")
-        ax2.set_ylabel("Temperature (K)")
-        ax2.set_title(r"Cumulative $T_{\mathrm{comp}}$ & System Temp $T_{\mathrm{sys}}$")
+        ax2.set_ylabel(L("Temperature (K)", "Θερμοκρασία (K)"))
+        ax2.set_title(
+            L(
+                r"Cumulative $T_{\mathrm{comp}}$ & System Temp $T_{\mathrm{sys}}$",
+                r"Αθροιστική $T_{\mathrm{comp}}$ & Θερμοκρασία Συστήματος $T_{\mathrm{sys}}$",
+            )
+        )
         self._style_legend(ax2, loc="upper left")
 
     # ------------------------------------------------------------------
@@ -369,7 +433,7 @@ class ChartsPanel(QWidget):
                 marker="o",
                 linewidth=2.1,
                 color=COLORS["accent"],
-                label="Stage Output SNR",
+                label=L("Stage Output SNR", "SNR Εξόδου Βαθμίδας"),
             )
             if math.isfinite(analysis.snr_in_db):
                 ax1.axhline(
@@ -397,14 +461,16 @@ class ChartsPanel(QWidget):
                 if math.isfinite(analysis.delta_snr_chain_db)
                 else "—"
             )
-            ax1.set_title(rf"SNR Cascade ($\Delta\mathrm{{SNR}} =$ {delta_txt})")
+            ax1.set_title(rf"{L('SNR Cascade', 'Διαδοχή SNR')} ($\Delta\mathrm{{SNR}} =$ {delta_txt})")
             self._style_legend(ax1, loc="best")
         else:
-            ax1.set_title("SNR Cascade")
+            ax1.set_title(L("SNR Cascade", "Διαδοχή SNR"))
             ax1.text(
                 0.5,
                 0.5,
-                r"$\mathrm{SNR} = +\infty\ \mathrm{dB}$" + "\n(Noiseless 0 K system)",
+                r"$\mathrm{SNR} = +\infty\ \mathrm{dB}$"
+                + "\n"
+                + L("(Noiseless 0 K system)", "(Αθόρυβο σύστημα 0 K)"),
                 ha="center",
                 va="center",
                 fontsize=10.0,
@@ -424,7 +490,7 @@ class ChartsPanel(QWidget):
                 marker="^",
                 linewidth=2.0,
                 color=COLORS["ok"],
-                label=f"Signal ({analysis.signal_out_dbw:.1f} dBW)",
+                label=f"{L('Signal', 'Σήμα')} ({analysis.signal_out_dbw:.1f} dBW)",
             )
         if noise_finite:
             ax2.plot(
@@ -433,7 +499,7 @@ class ChartsPanel(QWidget):
                 marker="v",
                 linewidth=2.0,
                 color=COLORS["warning"],
-                label=f"Noise ({analysis.noise_out_dbw:.1f} dBW)",
+                label=f"{L('Noise', 'Θόρυβος')} ({analysis.noise_out_dbw:.1f} dBW)",
             )
         if sig_finite and noise_finite:
             ax2.fill_between(x_idx, noise_vals, sig_vals, alpha=0.14, color=COLORS["accent"])
@@ -441,7 +507,10 @@ class ChartsPanel(QWidget):
             ax2.text(
                 0.5,
                 0.15,
-                r"Noise Power $N = -\infty\ \mathrm{dBW}\ (T = 0\ \mathrm{K})$",
+                L(
+                    r"Noise Power $N = -\infty\ \mathrm{dBW}\ (T = 0\ \mathrm{K})$",
+                    r"Ισχύς Θορύβου $N = -\infty\ \mathrm{dBW}\ (T = 0\ \mathrm{K})$",
+                ),
                 ha="center",
                 va="center",
                 fontsize=8.5,
@@ -451,8 +520,10 @@ class ChartsPanel(QWidget):
 
         ax2.set_xticks(x_idx)
         ax2.set_xticklabels(x_labels, rotation=18, ha="right")
-        ax2.set_ylabel("Power (dBW)")
-        ax2.set_title("Signal & Noise Power Progression")
+        ax2.set_ylabel(L("Power (dBW)", "Ισχύς (dBW)"))
+        ax2.set_title(
+            L("Signal & Noise Power Progression", "Εξέλιξη Ισχύος Σήματος & Θορύβου")
+        )
         if sig_finite or noise_finite:
             self._style_legend(ax2, loc="best")
 
@@ -511,10 +582,10 @@ class ChartsPanel(QWidget):
         else:
             orig_gain_db = None
             hyp_nf = self.hyp_lna_nf_spin.value()
-            lna_label = f"Hypothetical LNA ({hyp_nf:.2f} dB NF)"
+            lna_label = f"{L('Hypothetical LNA', 'Υποθετικός LNA')} ({hyp_nf:.2f} dB NF)"
             sweep_lna = LNABlock(
                 id="__sweep_lna__",
-                name="Hypothetical LNA",
+                name=L("Hypothetical LNA", "Υποθετικός LNA"),
                 gain_db=0.0,
                 noise_figure_db=hyp_nf,
                 noise_input_mode=NoiseInputMode.NF_DB,
@@ -598,7 +669,10 @@ class ChartsPanel(QWidget):
         sweep = self._compute_lna_sweep(topology, analysis)
         if sweep is None or not sweep["gains"]:
             self._draw_centered_message(
-                "Unable to evaluate LNA gain sweep on the current topology."
+                L(
+                    "Unable to evaluate LNA gain sweep on the current topology.",
+                    "Αδύνατη η σάρωση απολαβής LNA στην τρέχουσα τοπολογία.",
+                )
             )
             return
 
@@ -614,6 +688,9 @@ class ChartsPanel(QWidget):
         max_dsnr = float(sweep["max_dsnr"])
         label = str(sweep["label"])
         stage_tag = "LNB" if sweep.get("is_lnb") else "LNA"
+        asymp_word = L("Asymptote", "Ασύμπτωτη")
+        cur_word = L("Current", "Τρέχον")
+        gain_word = L("Gain", "Απολαβή")
 
         ax1.plot(gains, tsys, linewidth=2.2, color=COLORS["accent"], label=r"$T_{\mathrm{sys}}$ (K)")
         ax1.axhline(
@@ -621,7 +698,7 @@ class ChartsPanel(QWidget):
             linestyle="--",
             linewidth=1.4,
             color=COLORS["ok"],
-            label=rf"Asymptote $T_A + T_{{e,\mathrm{{{stage_tag}}}}} = {t_sys_min:.1f}$ K",
+            label=rf"{asymp_word} $T_A + T_{{e,\mathrm{{{stage_tag}}}}} = {t_sys_min:.1f}$ K",
         )
         if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
             og = float(sweep["orig_gain_db"])
@@ -634,25 +711,33 @@ class ChartsPanel(QWidget):
                     zorder=5,
                     color=COLORS["warning"],
                     edgecolors=COLORS["marker_edge"],
-                    label=f"Current ({og:.1f} dB, {ot:.1f} K)",
+                    label=f"{cur_word} ({og:.1f} dB, {ot:.1f} K)",
                 )
-        ax1.set_xlabel(rf"{stage_tag} Gain $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
-        ax1.set_ylabel(r"System Noise Temp $T_{\mathrm{sys}}$ (K)")
-        ax1.set_title(rf"$T_{{\mathrm{{sys}}}}$ vs. Gain — {label}")
+        ax1.set_xlabel(rf"{stage_tag} {gain_word} $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
+        ax1.set_ylabel(
+            rf"{L('System Noise Temp', 'Θερμ. Θορύβου Συστήματος')} $T_{{\mathrm{{sys}}}}$ (K)"
+        )
+        ax1.set_title(rf"$T_{{\mathrm{{sys}}}}$ {L('vs. Gain', 'ως προς Απολαβή')} — {label}")
         self._style_legend(ax1, loc="best")
 
         finite_pairs = [(g, d) for g, d in zip(gains, dsnr) if math.isfinite(d)]
         if finite_pairs:
             fg = [p[0] for p in finite_pairs]
             fd = [p[1] for p in finite_pairs]
-            ax2.plot(fg, fd, linewidth=2.2, color=COLORS["ok"], label=rf"$\Delta\mathrm{{SNR}}$ vs. No-{stage_tag}")
+            ax2.plot(
+                fg,
+                fd,
+                linewidth=2.2,
+                color=COLORS["ok"],
+                label=rf"$\Delta\mathrm{{SNR}}$ {L('vs. No-', 'έναντι Χωρίς ')}{stage_tag}",
+            )
             if math.isfinite(max_dsnr):
                 ax2.axhline(
                     max_dsnr,
                     linestyle="--",
                     linewidth=1.4,
                     color=COLORS["kpi_purple"],
-                    label=f"Ceiling (+{max_dsnr:.2f} dB)",
+                    label=f"{L('Ceiling', 'Όριο')} (+{max_dsnr:.2f} dB)",
                 )
             if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
                 og = float(sweep["orig_gain_db"])
@@ -665,18 +750,33 @@ class ChartsPanel(QWidget):
                         zorder=5,
                         color=COLORS["warning"],
                         edgecolors=COLORS["marker_edge"],
-                        label=f"Current ({og:.1f} dB, {od:+.2f} dB)",
+                        label=f"{cur_word} ({og:.1f} dB, {od:+.2f} dB)",
                     )
-            ax2.set_xlabel(rf"{stage_tag} Gain $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
-            ax2.set_ylabel(r"SNR Improvement $\Delta\mathrm{SNR}$ (dB)")
-            ax2.set_title(f"Output SNR Improvement vs. {stage_tag} Gain")
+            ax2.set_xlabel(rf"{stage_tag} {gain_word} $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
+            ax2.set_ylabel(
+                rf"{L('SNR Improvement', 'Βελτίωση SNR')} $\Delta\mathrm{{SNR}}$ (dB)"
+            )
+            ax2.set_title(
+                L(
+                    f"Output SNR Improvement vs. {stage_tag} Gain",
+                    f"Βελτίωση SNR Εξόδου ως προς Απολαβή {stage_tag}",
+                )
+            )
             self._style_legend(ax2, loc="best")
         else:
-            ax2.set_title(f"Output SNR Improvement vs. {stage_tag} Gain")
+            ax2.set_title(
+                L(
+                    f"Output SNR Improvement vs. {stage_tag} Gain",
+                    f"Βελτίωση SNR Εξόδου ως προς Απολαβή {stage_tag}",
+                )
+            )
             ax2.text(
                 0.5,
                 0.5,
-                r"$\Delta\mathrm{SNR}$ undefined (infinite baseline SNR at 0 K).",
+                L(
+                    r"$\Delta\mathrm{SNR}$ undefined (infinite baseline SNR at 0 K).",
+                    r"$\Delta\mathrm{SNR}$ μη ορισμένο (άπειρο βασικό SNR στους 0 K).",
+                ),
                 ha="center",
                 va="center",
                 fontsize=9.5,
@@ -692,8 +792,12 @@ class ChartsPanel(QWidget):
         comp = analysis.lna_comparison
         if comp is None:
             self._draw_centered_message(
-                "No active LNA in the current chain.\n"
-                "Add an LNA block (or load a 'With LNA' preset) to compare performance."
+                L(
+                    "No active LNA in the current chain.\n"
+                    "Add an LNA block (or load a 'With LNA' preset) to compare performance.",
+                    "Δεν υπάρχει ενεργός LNA στην τρέχουσα αλυσίδα.\n"
+                    "Προσθέστε βαθμίδα LNA (ή φορτώστε προεπιλογή 'Με LNA') για σύγκριση απόδοσης.",
+                )
             )
             return
 
@@ -709,14 +813,21 @@ class ChartsPanel(QWidget):
         x_t = np.arange(len(labels_t))
         width = 0.34
 
-        b1 = ax1.bar(x_t - width / 2, with_t, width, label="With LNA", color=COLORS["ok"])
+        with_lbl = L("With LNA", "Με LNA")
+        without_lbl = L("Without LNA", "Χωρίς LNA")
+        b1 = ax1.bar(x_t - width / 2, with_t, width, label=with_lbl, color=COLORS["ok"])
         b2 = ax1.bar(
-            x_t + width / 2, without_t, width, label="Without LNA", color=COLORS["warning"]
+            x_t + width / 2, without_t, width, label=without_lbl, color=COLORS["warning"]
         )
         ax1.set_xticks(x_t)
         ax1.set_xticklabels(labels_t)
-        ax1.set_ylabel("Noise Temperature (K)")
-        ax1.set_title("Noise Temperature Reduction (With vs. Without LNA)")
+        ax1.set_ylabel(L("Noise Temperature (K)", "Θερμοκρασία Θορύβου (K)"))
+        ax1.set_title(
+            L(
+                "Noise Temperature Reduction (With vs. Without LNA)",
+                "Μείωση Θερμοκρασίας Θορύβου (Με vs. Χωρίς LNA)",
+            )
+        )
         max_t = max(with_t + without_t + [1.0])
         ax1.set_ylim(0.0, max_t * 1.24)
         for rect in list(b1) + list(b2):
@@ -749,13 +860,18 @@ class ChartsPanel(QWidget):
             if math.isfinite(comp.delta_snr_lna_db)
             else "—"
         )
-        ax2.set_title(rf"$\mathrm{{NF}}$, $\mathrm{{SNR}}$ & $G/T$ Impact ($\Delta\mathrm{{SNR}} =$ {delta_txt})")
+        ax2.set_title(
+            rf"$\mathrm{{NF}}$, $\mathrm{{SNR}}$ & $G/T$ {L('Impact', 'Επίδραση')} ($\Delta\mathrm{{SNR}} =$ {delta_txt})"
+        )
 
         if not valid:
             ax2.text(
                 0.5,
                 0.5,
-                r"Comparison metrics contain non-finite ($\pm\infty$) values at 0 K.",
+                L(
+                    r"Comparison metrics contain non-finite ($\pm\infty$) values at 0 K.",
+                    r"Οι μετρικές σύγκρισης περιέχουν μη πεπερασμένες τιμές ($\pm\infty$) στους 0 K.",
+                ),
                 ha="center",
                 va="center",
                 fontsize=9.5,
@@ -767,14 +883,14 @@ class ChartsPanel(QWidget):
         x_m = np.arange(len(valid))
         with_m = [v[1] for v in valid]
         without_m = [v[2] for v in valid]
-        m1 = ax2.bar(x_m - width / 2, with_m, width, label="With LNA", color=COLORS["accent"])
+        m1 = ax2.bar(x_m - width / 2, with_m, width, label=with_lbl, color=COLORS["accent"])
         m2 = ax2.bar(
-            x_m + width / 2, without_m, width, label="Without LNA", color=COLORS["bar_without_lna"]
+            x_m + width / 2, without_m, width, label=without_lbl, color=COLORS["bar_without_lna"]
         )
         ax2.axhline(0.0, linewidth=0.8, color=COLORS["border_strong"])
         ax2.set_xticks(x_m)
         ax2.set_xticklabels([v[0] for v in valid])
-        ax2.set_ylabel("Metric Value (dB / dB-K)")
+        ax2.set_ylabel(L("Metric Value (dB / dB-K)", "Τιμή Μετρικής (dB / dB-K)"))
 
         y_min = min(with_m + without_m + [0.0])
         y_max = max(with_m + without_m + [1.0])

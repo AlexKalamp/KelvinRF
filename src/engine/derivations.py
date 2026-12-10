@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import math
 from typing import Optional
 
+from src.i18n import L, block_label, translate_architecture
+
 from .calculator import ChainAnalysisResult, StageMetrics
 from .constants import K_BOLTZMANN, T0_KELVIN, db_to_linear, format_frequency
 from .models import (
@@ -106,23 +108,9 @@ def _lfreq(freq_hz: float) -> str:
 
 def _stage_role_label(block: ReceiverBlock) -> str:
     """Human-readable role label for a block without unsafe LaTeX characters."""
-    if isinstance(block, DiplexerOMTBlock):
-        return "Diplexer / OMT"
-    if isinstance(block, BandPassFilterBlock):
-        return "Band-Pass Filter"
-    if isinstance(block, CableBlock):
-        return "Cable / Lossy Line"
     if isinstance(block, LNBBlock):
-        return "LNB (Low-Noise Block)"
-    if isinstance(block, MixerBlock):
-        return "Mixer"
-    if isinstance(block, RxAntennaBlock):
-        return "Rx Antenna"
-    if block.block_type.value == "lna":
-        return "LNA"
-    if block.block_type.value == "if_amplifier":
-        return "IF Amplifier"
-    return block.block_type.value
+        return L("LNB (Low-Noise Block)", "LNB (Μονάδα Χαμηλού Θορύβου)")
+    return block_label(block.block_type)
 
 
 def _build_antenna_section(
@@ -148,9 +136,11 @@ def _build_antenna_section(
                 f"T_A,eff = {_lnum(t_a_eff)} K",
             ),
         ]
-        exp = (
+        exp = L(
             f"Internal antenna feed loss ({antenna.antenna_loss_db:g} dB) attenuates antenna gain and "
-            "adds self-thermal noise to yield the effective noise temperature T_A,eff."
+            "adds self-thermal noise to yield the effective noise temperature T_A,eff.",
+            f"Η εσωτερική απώλεια της κεραίας ({antenna.antenna_loss_db:g} dB) εξασθενεί το κέρδος της και "
+            "προσθέτει θερμικό αυτο-θόρυβο δίνοντας την ενεργή θερμοκρασία θορύβου T_A,eff.",
         )
     else:
         eqs = [
@@ -160,13 +150,18 @@ def _build_antenna_section(
                 f"T_A,eff = {_lnum(t_a_eff)} K, G_rx,eff = {_lnum(g_rx_eff)} dBi",
             ),
         ]
-        exp = (
+        exp = L(
             "With zero internal antenna loss (L_A = 0 dB), the effective antenna noise temperature "
-            "and gain equal the configured sky/ground values."
+            "and gain equal the configured sky/ground values.",
+            "Με μηδενική εσωτερική απώλεια (L_A = 0 dB), η ενεργή θερμοκρασία θορύβου και το κέρδος "
+            "ισούνται με τις ονομαστικές τιμές της κεραίας.",
         )
     steps.append(
         DerivationStep(
-            subtitle=f"{antenna.name} — Effective Temperature & Gain",
+            subtitle=L(
+                f"{antenna.name} — Effective Temperature & Gain",
+                f"{antenna.name} — Ενεργή Θερμοκρασία & Κέρδος",
+            ),
             equations=tuple(eqs),
             explanation=exp,
         )
@@ -187,16 +182,21 @@ def _build_antenna_section(
             rf"B_{{\mathrm{{eff}}}} = \min({bw_terms}) = {_lfreq(b_eff)}",
             f"B_eff = {_lfreq(b_eff)}",
         )
-        bw_exp = (
+        bw_exp = L(
             "One or more constraining Band-Pass Filters limit the receiver's effective noise "
-            "bandwidth B_eff to the narrowest passband in the chain."
+            "bandwidth B_eff to the narrowest passband in the chain.",
+            "Ένα ή περισσότερα περιοριστικά Φίλτρα Ζώνης καθορίζουν το ενεργό εύρος ζώνης θορύβου "
+            "B_eff στο στενότερο φίλτρο της αλυσίδας.",
         )
     else:
         bw_eq = (
             rf"B_{{\mathrm{{eff}}}} = B_{{\mathrm{{ant}}}} = {_lfreq(b_eff)}",
             f"B_eff = {_lfreq(b_eff)}",
         )
-        bw_exp = "Effective noise bandwidth is set by the Rx Antenna bandwidth B_ant."
+        bw_exp = L(
+            "Effective noise bandwidth is set by the Rx Antenna bandwidth B_ant.",
+            "Το ενεργό εύρος ζώνης θορύβου καθορίζεται από το εύρος B_ant της κεραίας.",
+        )
 
     sig_eq = (
         rf"S_i = {_lnum(analysis.signal_in_dbw)}\ \mathrm{{dBW}} = {_lnum(analysis.signal_in_dbm)}\ \mathrm{{dBm}} = {_lnum(analysis.signal_in_w, 2)}\ \mathrm{{W}}",
@@ -219,9 +219,11 @@ def _build_antenna_section(
                 f"SNR_in = {_lnum(analysis.snr_in_db)} dB",
             ),
         ]
-        noise_exp = (
+        noise_exp = L(
             f"{bw_exp} Thermal input noise power N_in = k_B·T_A,eff·B_eff establishes the baseline "
-            "input SNR before receiver amplification."
+            "input SNR before receiver amplification.",
+            f"{bw_exp} Η θερμική ισχύς θορύβου εισόδου N_in = k_B·T_A,eff·B_eff καθορίζει το "
+            "αρχικό SNR_in πριν την ενίσχυση.",
         )
     else:
         noise_eqs = [
@@ -232,20 +234,30 @@ def _build_antenna_section(
                 "TA,eff = 0 K => Nin = 0 W, SNR_in = +inf dB",
             ),
         ]
-        noise_exp = (
-            f"{bw_exp} An ideal 0 K antenna injects zero thermal input noise, yielding infinite input SNR."
+        noise_exp = L(
+            f"{bw_exp} An ideal 0 K antenna injects zero thermal input noise, yielding infinite input SNR.",
+            f"{bw_exp} Ιδανική κεραία 0 K εισάγει μηδενικό θερμικό θόρυβο, δίνοντας άπειρο SNR εισόδου.",
         )
 
     steps.append(
         DerivationStep(
-            subtitle="Input Signal, Bandwidth & Reference Noise",
+            subtitle=L(
+                "Input Signal, Bandwidth & Reference Noise",
+                "Σήμα Εισόδου, Εύρος Ζώνης & Θόρυβος Αναφοράς",
+            ),
             equations=tuple(noise_eqs),
             explanation=noise_exp,
         )
     )
     return DerivationSection(
-        title="1. Rx Antenna & Input Reference",
-        summary=f"Input carrier at {format_frequency(analysis.rf_freq_hz)} with B_eff = {format_frequency(b_eff)}.",
+        title=L(
+            "1. Rx Antenna & Input Reference",
+            "1. Κεραία Λήψης & Αναφορά Εισόδου",
+        ),
+        summary=L(
+            f"Input carrier at {format_frequency(analysis.rf_freq_hz)} with B_eff = {format_frequency(b_eff)}.",
+            f"Φέρον εισόδου στα {format_frequency(analysis.rf_freq_hz)} με B_eff = {format_frequency(b_eff)}.",
+        ),
         steps=tuple(steps),
     )
 
@@ -285,9 +297,11 @@ def _build_stages_section(
                     f"F{k} = {_lnum(st.stage_noise_factor, 3)}, NF{k} = {_lnum(st.stage_noise_figure_db)} dB",
                 )
             )
-            exp = (
+            exp = L(
                 f"Passive {role} attenuates signal by L_{k} and generates input-referred thermal noise "
-                f"proportional to (L_{k} − 1)·T_phys."
+                f"proportional to (L_{k} − 1)·T_phys.",
+                f"Το παθητικό στάδιο {role} εξασθενεί το σήμα κατά L_{k} και παράγει θερμικό θόρυβο "
+                f"αναφοράς εισόδου ανάλογο του (L_{k} − 1)·T_phys.",
             )
             if isinstance(block, DiplexerOMTBlock) and block.polarization_mismatch_deg > 0.0:
                 pol_db = block.get_polarization_loss_db()
@@ -297,9 +311,11 @@ def _build_stages_section(
                         f"L_pol,{k} = {_lnum(pol_db)} dB",
                     )
                 )
-                exp += (
+                exp += L(
                     " Geometric polarization mismatch reduces desired carrier power and G/T by "
-                    f"L_pol = {pol_db:.2f} dB without lowering thermal noise."
+                    f"L_pol = {pol_db:.2f} dB without lowering thermal noise.",
+                    " Η γεωμετρική απόκλιση πόλωσης μειώνει την ισχύ φέροντος και το G/T κατά "
+                    f"L_pol = {pol_db:.2f} dB χωρίς να μειώνει τον θερμικό θόρυβο.",
                 )
         elif isinstance(block, ActiveStageBlock):
             eqs.append(
@@ -322,9 +338,11 @@ def _build_stages_section(
                         f"NF{k} = {_lnum(st.stage_noise_figure_db)} dB",
                     )
                 )
-                exp = (
+                exp = L(
                     f"Active {role} specified by equivalent noise temperature T_e,{k}; converted "
-                    f"to Noise Factor F_{k} and Noise Figure NF_{k} at T₀ = 290 K."
+                    f"to Noise Factor F_{k} and Noise Figure NF_{k} at T₀ = 290 K.",
+                    f"Ενεργή βαθμίδα {role} με δεδομένη ισοδύναμη θερμοκρασία θορύβου T_e,{k}· "
+                    f"μετατροπή σε F_{k} και NF_{k} στους T₀ = 290 K.",
                 )
             else:
                 eqs.append(
@@ -340,22 +358,30 @@ def _build_stages_section(
                         f"Te,{k} = {_lnum(st.stage_noise_temp_k)} K",
                     )
                 )
-                exp = (
+                exp = L(
                     f"Active {role} specified by Noise Figure NF_{k}; converted to linear Noise Factor "
-                    f"F_{k} and equivalent input noise temperature T_e,{k} at T₀ = 290 K."
+                    f"F_{k} and equivalent input noise temperature T_e,{k} at T₀ = 290 K.",
+                    f"Ενεργή βαθμίδα {role} με δεδομένο Δείκτη Θορύβου NF_{k}· μετατροπή σε γραμμικό "
+                    f"F_{k} και ισοδύναμη θερμοκρασία θορύβου T_e,{k} στους T₀ = 290 K.",
                 )
 
         steps.append(
             DerivationStep(
-                subtitle=f"Stage {k}: {block.name} ({role})",
+                subtitle=L(f"Stage {k}: {block.name} ({role})", f"Βαθμίδα {k}: {block.name} ({role})"),
                 equations=tuple(eqs),
                 explanation=exp,
             )
         )
 
     return DerivationSection(
-        title="2. Stage-by-Stage Gain & Noise Parameters",
-        summary=f"Linear gain and noise conversions for {len(stage_blocks)} active/passive stage(s).",
+        title=L(
+            "2. Stage-by-Stage Gain & Noise Parameters",
+            "2. Παράμετροι Κέρδους & Θορύβου ανά Βαθμίδα",
+        ),
+        summary=L(
+            f"Linear gain and noise conversions for {len(stage_blocks)} active/passive stage(s).",
+            f"Γραμμικές μετατροπές κέρδους και θορύβου για {len(stage_blocks)} βαθμίδα(-ες).",
+        ),
         steps=tuple(steps),
     )
 
@@ -379,19 +405,22 @@ def _build_frequency_section(
                 rf"f_{{\mathrm{{out}},{k}}} = f_{{\mathrm{{in}},{k}}} + f_{{\mathrm{{LO}},{k}}} = {fin_s} + {flo_s} = {fout_s}",
                 f"f_out,{k} = {fout_s}",
             )
-            sb_desc = "Sum (upper sideband)"
+            sb_desc = L("Sum (upper sideband)", "Άθροισμα (άνω πλευρική)")
         elif block.sideband == MixerSideband.HIGH_SIDE:
             eq_conv = (
                 rf"f_{{\mathrm{{out}},{k}}} = |f_{{\mathrm{{LO}},{k}}} - f_{{\mathrm{{in}},{k}}}| = |{flo_s} - {fin_s}| = {fout_s}",
                 f"f_out,{k} = {fout_s}",
             )
-            sb_desc = "High-side difference injection (f_LO > f_in)"
+            sb_desc = L(
+                "High-side difference injection (f_LO > f_in)",
+                "Έγχυση άνω πλευράς (f_LO > f_in)",
+            )
         else:
             eq_conv = (
                 rf"f_{{\mathrm{{out}},{k}}} = |f_{{\mathrm{{in}},{k}}} - f_{{\mathrm{{LO}},{k}}}| = |{fin_s} - {flo_s}| = {fout_s}",
                 f"f_out,{k} = {fout_s}",
             )
-            sb_desc = "Low-side difference injection"
+            sb_desc = L("Low-side difference injection", "Έγχυση κάτω πλευράς")
 
         eqs = [eq_conv]
         if st.image_freq_hz is not None:
@@ -402,16 +431,21 @@ def _build_frequency_section(
                     f"f_img,{k} = {fimg_s}",
                 )
             )
-            exp = (
+            exp = L(
                 f"{sb_desc} translates the carrier from {format_frequency(st.input_freq_hz)} "
-                f"to {format_frequency(st.output_freq_hz)} while creating an image response symmetric across f_LO."
+                f"to {format_frequency(st.output_freq_hz)} while creating an image response symmetric across f_LO.",
+                f"Η {sb_desc} μεταφέρει το φέρον από {format_frequency(st.input_freq_hz)} "
+                f"στα {format_frequency(st.output_freq_hz)}, δημιουργώντας συμμετρική απόκριση ειδώλου ως προς f_LO.",
             )
         else:
-            exp = f"{sb_desc} mixes the input carrier with f_LO to produce the upper sideband."
+            exp = L(
+                f"{sb_desc} mixes the input carrier with f_LO to produce the upper sideband.",
+                f"Η {sb_desc} αναμειγνύει το φέρον εισόδου με f_LO παράγοντας την άνω πλευρική ζώνη.",
+            )
 
         steps.append(
             DerivationStep(
-                subtitle=f"Stage {k}: {block.name} ({role})",
+                subtitle=L(f"Stage {k}: {block.name} ({role})", f"Βαθμίδα {k}: {block.name} ({role})"),
                 equations=tuple(eqs),
                 explanation=exp,
             )
@@ -420,8 +454,14 @@ def _build_frequency_section(
     if not steps:
         return None
     return DerivationSection(
-        title="3. Frequency Conversion & Image Tracking",
-        summary=f"Final output carrier frequency: {format_frequency(analysis.final_freq_hz)}.",
+        title=L(
+            "3. Frequency Conversion & Image Tracking",
+            "3. Μετατροπή Συχνότητας & Συχνότητα Ειδώλου",
+        ),
+        summary=L(
+            f"Final output carrier frequency: {format_frequency(analysis.final_freq_hz)}.",
+            f"Τελική συχνότητα εξόδου φέροντος: {format_frequency(analysis.final_freq_hz)}.",
+        ),
         steps=tuple(steps),
     )
 
@@ -454,11 +494,13 @@ def _build_friis_section(
 
     steps: list[DerivationStep] = [
         DerivationStep(
-            subtitle="Friis Noise Cascade Formula",
+            subtitle=L("Friis Noise Cascade Formula", "Τύπος Αλυσιδωτού Θορύβου Friis"),
             equations=((sym_expr, "T_comp = sum_k Te_k / prod_{i<k} G_i"),),
-            explanation=(
+            explanation=L(
                 "Each stage's noise temperature T_e,k is divided by the cumulative linear power "
-                "gain of all preceding stages before entering the receiver input reference plane."
+                "gain of all preceding stages before entering the receiver input reference plane.",
+                "Η θερμοκρασία θορύβου T_e,k κάθε βαθμίδας διαιρείται με το αθροιστικό γραμμικό κέρδος "
+                "ισχύος όλων των προηγούμενων βαθμίδων κατά την αναγωγή στην είσοδο.",
             ),
         )
     ]
@@ -488,11 +530,16 @@ def _build_friis_section(
     dominant_pct = stage_metrics[dominant_idx].noise_contribution_pct
     steps.append(
         DerivationStep(
-            subtitle="Per-Stage Input-Referred Noise Contributions",
+            subtitle=L(
+                "Per-Stage Input-Referred Noise Contributions",
+                "Συνεισφορά Θορύβου ανά Βαθμίδα στην Είσοδο",
+            ),
             equations=tuple(contrib_eqs),
-            explanation=(
+            explanation=L(
                 f"Stage {dominant_idx + 1} ({dominant_name}) is the dominant electronics noise "
-                f"contributor at {dominant_pct:.1f}% of total T_sys."
+                f"contributor at {dominant_pct:.1f}% of total T_sys.",
+                f"Η Βαθμίδα {dominant_idx + 1} ({dominant_name}) κυριαρχεί στον ηλεκτρονικό θόρυβο "
+                f"με ποσοστό {dominant_pct:.1f}% επί της ολικής T_sys.",
             ),
         )
     )
@@ -519,18 +566,29 @@ def _build_friis_section(
     )
     steps.append(
         DerivationStep(
-            subtitle="Composite Receiver Noise Temperature & Noise Figure",
+            subtitle=L(
+                "Composite Receiver Noise Temperature & Noise Figure",
+                "Σύνθετη Θερμοκρασία Θορύβου & Δείκτης Θορύβου Δέκτη",
+            ),
             equations=tot_eqs,
-            explanation=(
+            explanation=L(
                 "Summing all input-referred stage terms yields the composite receiver noise "
-                "temperature T_comp, equivalent Noise Factor F_comp, and Noise Figure NF_comp."
+                "temperature T_comp, equivalent Noise Factor F_comp, and Noise Figure NF_comp.",
+                "Η άθροιση όλων των όρων αναγωγής εισόδου δίνει τη σύνθετη θερμοκρασία T_comp, "
+                "τον συντελεστή θορύβου F_comp και τον δείκτη NF_comp.",
             ),
         )
     )
 
     return DerivationSection(
-        title=f"{section_num}. Friis Cascade Noise Analysis",
-        summary=f"Composite receiver noise: T_comp = {analysis.t_comp_k:.2f} K (NF_comp = {analysis.nf_comp_db:.2f} dB).",
+        title=L(
+            f"{section_num}. Friis Cascade Noise Analysis",
+            f"{section_num}. Ανάλυση Θορύβου Friis",
+        ),
+        summary=L(
+            f"Composite receiver noise: T_comp = {analysis.t_comp_k:.2f} K (NF_comp = {analysis.nf_comp_db:.2f} dB).",
+            f"Σύνθετος θόρυβος δέκτη: T_comp = {analysis.t_comp_k:.2f} K (NF_comp = {analysis.nf_comp_db:.2f} dB).",
+        ),
         steps=tuple(steps),
     )
 
@@ -560,9 +618,11 @@ def _build_system_and_snr_sections(
                 rf"({_lnum(analysis.antenna_gain_dbi)} - {_lnum(total_pol_db)}) - 10\log_{{10}}({_lnum(analysis.t_sys_k)}) = {_lnum(analysis.g_over_t_db_k)}\ \mathrm{{dB/K}}",
                 f"G/T = {_lnum(analysis.g_over_t_db_k)} dB/K",
             )
-            gt_exp = (
+            gt_exp = L(
                 "System noise temperature combines effective antenna noise with cascaded receiver noise. "
-                "Earth-station G/T accounts for both antenna gain and Diplexer/OMT polarization mismatch loss."
+                "Earth-station G/T accounts for both antenna gain and Diplexer/OMT polarization mismatch loss.",
+                "Η θερμοκρασία θορύβου συστήματος συνδυάζει τον θόρυβο κεραίας με τον αλυσιδωτό θόρυβο δέκτη. "
+                "Το G/T επίγειου σταθμού συνυπολογίζει το κέρδος κεραίας και την απώλεια πόλωσης Diplexer/OMT.",
             )
         else:
             gt_eq = (
@@ -570,25 +630,36 @@ def _build_system_and_snr_sections(
                 rf"{_lnum(analysis.antenna_gain_dbi)} - 10\log_{{10}}({_lnum(analysis.t_sys_k)}) = {_lnum(analysis.g_over_t_db_k)}\ \mathrm{{dB/K}}",
                 f"G/T = {_lnum(analysis.g_over_t_db_k)} dB/K",
             )
-            gt_exp = (
+            gt_exp = L(
                 "System noise temperature T_sys sums antenna and composite receiver noise; G/T measures "
-                "receiver sensitivity in dB/K at the antenna reference plane."
+                "receiver sensitivity in dB/K at the antenna reference plane.",
+                "Η T_sys αθροίζει τον θόρυβο κεραίας και δέκτη· ο λόγος G/T μετρά την ευαισθησία του δέκτη "
+                "σε dB/K στο επίπεδο αναφοράς της κεραίας.",
             )
     else:
         gt_eq = (
             r"T_{\mathrm{sys}} = 0\ \mathrm{K} \;\Rightarrow\; \frac{G}{T} = +\infty\ \mathrm{dB/K}",
             "T_sys = 0 K => G/T = +inf dB/K",
         )
-        gt_exp = "With zero system noise temperature, ideal sensitivity G/T is infinite."
+        gt_exp = L(
+            "With zero system noise temperature, ideal sensitivity G/T is infinite.",
+            "Με μηδενική θερμοκρασία θορύβου συστήματος, η ιδανική ευαισθησία G/T τείνει στο άπειρο.",
+        )
 
     gt_str = f"{analysis.g_over_t_db_k:.2f}" if math.isfinite(analysis.g_over_t_db_k) else "+∞"
     sections.append(
         DerivationSection(
-            title=f"{start_num}. System Noise Temperature & Figure of Merit (G/T)",
+            title=L(
+                f"{start_num}. System Noise Temperature & Figure of Merit (G/T)",
+                f"{start_num}. Θερμοκρασία Θορύβου Συστήματος & Ευαισθησία (G/T)",
+            ),
             summary=f"T_sys = {analysis.t_sys_k:.2f} K, G/T = {gt_str} dB/K.",
             steps=(
                 DerivationStep(
-                    subtitle="Total Input-Referred System Noise & Sensitivity",
+                    subtitle=L(
+                        "Total Input-Referred System Noise & Sensitivity",
+                        "Συνολικός Θόρυβος Συστήματος & Λόγος G/T",
+                    ),
                     equations=(tsys_eq, gt_eq),
                     explanation=gt_exp,
                 ),
@@ -665,9 +736,11 @@ def _build_system_and_snr_sections(
                 f"C/N0 = {_lnum(analysis.c_n0_out_db_hz)} dB-Hz",
             )
         )
-        out_exp = (
+        out_exp = L(
             "Output signal and noise scale through total chain gain; ΔSNR_chain quantifies the SNR "
-            "degradation caused by internal receiver noise relative to antenna noise."
+            "degradation caused by internal receiver noise relative to antenna noise.",
+            "Το σήμα και ο θόρυβος εξόδου ενισχύονται κατά το συνολικό κέρδος· το ΔSNR_chain ποσοτικοποιεί "
+            "την υποβάθμιση του SNR λόγω του εσωτερικού θορύβου του δέκτη.",
         )
     else:
         out_eqs.append(
@@ -676,17 +749,26 @@ def _build_system_and_snr_sections(
                 "Nout = 0 W, SNR_out = +inf dB",
             )
         )
-        out_exp = "With zero total system noise temperature, output noise vanishes and output SNR is infinite."
+        out_exp = L(
+            "With zero total system noise temperature, output noise vanishes and output SNR is infinite.",
+            "Με μηδενική θερμοκρασία θορύβου συστήματος, ο θόρυβος εξόδου μηδενίζεται και το SNR_out είναι άπειρο.",
+        )
 
     snr_str = f"{analysis.snr_out_db:.2f}" if math.isfinite(analysis.snr_out_db) else "+∞"
     cn0_str = f"{analysis.c_n0_out_db_hz:.2f}" if math.isfinite(analysis.c_n0_out_db_hz) else "+∞"
     sections.append(
         DerivationSection(
-            title=f"{start_num + 1}. Net Gain, Output Powers, SNR & C/N₀",
+            title=L(
+                f"{start_num + 1}. Net Gain, Output Powers, SNR & C/N₀",
+                f"{start_num + 1}. Καθαρό Κέρδος, Ισχύς Εξόδου, SNR & C/N₀",
+            ),
             summary=f"SNR_out = {snr_str} dB, C/N₀ = {cn0_str} dB-Hz.",
             steps=(
                 DerivationStep(
-                    subtitle="End-to-End Link & Noise Budget",
+                    subtitle=L(
+                        "End-to-End Link & Noise Budget",
+                        "Συνολικός Ισολογισμός Σήματος & Θορύβου",
+                    ),
                     equations=tuple(out_eqs),
                     explanation=out_exp,
                 ),
@@ -725,15 +807,26 @@ def _build_system_and_snr_sections(
         dsnr_str = f"{comp.delta_snr_lna_db:+.2f}" if math.isfinite(comp.delta_snr_lna_db) else "0.00"
         sections.append(
             DerivationSection(
-                title=f"{start_num + 2}. Front-End Preamplifier Impact (With vs. Without LNA/LNB)",
-                summary=f"LNA/LNB improvement: ΔSNR = {dsnr_str} dB.",
+                title=L(
+                    f"{start_num + 2}. Front-End Preamplifier Impact (With vs. Without LNA/LNB)",
+                    f"{start_num + 2}. Επίδραση Προενισχυτή Εισόδου (Με vs. Χωρίς LNA/LNB)",
+                ),
+                summary=L(
+                    f"LNA/LNB improvement: ΔSNR = {dsnr_str} dB.",
+                    f"Βελτίωση από LNA/LNB: ΔSNR = {dsnr_str} dB.",
+                ),
                 steps=(
                     DerivationStep(
-                        subtitle="Bypassed LNA/LNB Reference Comparison",
+                        subtitle=L(
+                            "Bypassed LNA/LNB Reference Comparison",
+                            "Σύγκριση Αναφοράς Χωρίς Προενισχυτή LNA/LNB",
+                        ),
                         equations=tuple(comp_eqs),
-                        explanation=(
+                        explanation=L(
                             "Compares the active receiver against the identical chain with all LNA/LNB "
-                            "preamplifier stages removed; positive ΔSNR_LNA confirms front-end noise suppression."
+                            "preamplifier stages removed; positive ΔSNR_LNA confirms front-end noise suppression.",
+                            "Συγκρίνει τον ενεργό δέκτη με την ίδια αλυσίδα χωρίς LNA/LNB· θετικό ΔSNR_LNA "
+                            "επιβεβαιώνει την καταστολή θορύβου στο εμπρόσθιο τμήμα.",
                         ),
                     ),
                 ),
@@ -749,8 +842,12 @@ def _build_raw_latex(
     sections: tuple[DerivationSection, ...],
 ) -> str:
     """Assemble a clean, paste-ready LaTeX document from all derivation sections."""
+    arch_disp = translate_architecture(architecture_type)
     lines: list[str] = [
-        f"% KelvinRF Circuit Math Derivation — {topology_name} ({architecture_type})",
+        L(
+            f"% KelvinRF Circuit Math Derivation — {topology_name} ({arch_disp})",
+            f"% KelvinRF Μαθηματικές Πράξεις Κυκλώματος — {topology_name} ({arch_disp})",
+        ),
         "",
     ]
     for sec in sections:

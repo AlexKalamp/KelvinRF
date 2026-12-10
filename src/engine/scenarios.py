@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import math
 from typing import Literal, Optional, Sequence
 
+from src.i18n import L
+
 from .calculator import ChainAnalysisResult, analyze_topology, calculate_friis_chain
 from .constants import (
     K_BOLTZMANN,
@@ -149,11 +151,17 @@ def solve_cascaded_stages(
     )
 
     steps: list[str] = [
-        "Step 1 — Convert stage gains from dB to linear ratios:",
+        L(
+            "Step 1 — Convert stage gains from dB to linear ratios:",
+            "Βήμα 1 — Μετατροπή κερδών βαθμίδων από dB σε γραμμική αναλογία:",
+        ),
     ]
     for idx, (s, g) in enumerate(zip(stages, gains_lin), start=1):
         steps.append(
-            f"  Stage {idx} ({s.name}): G{idx} = 10^({s.gain_db:g}/10) = {g:.4g}, T{idx} = {s.noise_temp_k:g} K"
+            L(
+                f"  Stage {idx} ({s.name}): G{idx} = 10^({s.gain_db:g}/10) = {g:.4g}, T{idx} = {s.noise_temp_k:g} K",
+                f"  Βαθμίδα {idx} ({s.name}): G{idx} = 10^({s.gain_db:g}/10) = {g:.4g}, T{idx} = {s.noise_temp_k:g} K",
+            )
         )
 
     terms = [f"{stage_contributions_k[0]:.4g}"]
@@ -162,10 +170,16 @@ def solve_cascaded_stages(
         cum *= gains_lin[idx - 1]
         terms.append(f"{temps[idx]:g}/{cum:.4g} ({stage_contributions_k[idx]:.4g})")
     steps.append(
-        f"Step 2 — Composite noise temperature: T_comp = {' + '.join(terms)} = {t_comp_k:.2f} K"
+        L(
+            f"Step 2 — Composite noise temperature: T_comp = {' + '.join(terms)} = {t_comp_k:.2f} K",
+            f"Βήμα 2 — Σύνθετη θερμοκρασία θορύβου: T_comp = {' + '.join(terms)} = {t_comp_k:.2f} K",
+        )
     )
     steps.append(
-        f"  Composite Noise Factor: F_comp = 1 + {t_comp_k:.2f}/{T0_KELVIN:g} = {f_comp_linear:.4g} ({nf_comp_db:.2f} dB)"
+        L(
+            f"  Composite Noise Factor: F_comp = 1 + {t_comp_k:.2f}/{T0_KELVIN:g} = {f_comp_linear:.4g} ({nf_comp_db:.2f} dB)",
+            f"  Συντελεστής Θορύβου: F_comp = 1 + {t_comp_k:.2f}/{T0_KELVIN:g} = {f_comp_linear:.4g} ({nf_comp_db:.2f} dB)",
+        )
     )
 
     required_g1_linear: Optional[float] = None
@@ -182,25 +196,43 @@ def solve_cascaded_stages(
             required_g1_db = linear_to_db(required_g1_linear)
             new_t_comp_k = t1 + target_downstream_k
             steps.append(
-                f"Step 3 — Downstream numerator referred to Stage 1 output: T_rest = {t_rest:.2f} K"
+                L(
+                    f"Step 3 — Downstream numerator referred to Stage 1 output: T_rest = {t_rest:.2f} K",
+                    f"Βήμα 3 — Αριθμητής επόμενων βαθμίδων στην έξοδο της Βαθμίδας 1: T_rest = {t_rest:.2f} K",
+                )
             )
             steps.append(
-                f"Step 4 — Require T_rest / G1 = {target_downstream_pct:g}% * {t1:g} K = {target_downstream_k:.2f} K"
+                L(
+                    f"Step 4 — Require T_rest / G1 = {target_downstream_pct:g}% * {t1:g} K = {target_downstream_k:.2f} K",
+                    f"Βήμα 4 — Απαίτηση T_rest / G1 = {target_downstream_pct:g}% * {t1:g} K = {target_downstream_k:.2f} K",
+                )
             )
             steps.append(
-                f"  Required Stage-1 gain: G1 = {t_rest:.2f} / {target_downstream_k:.2f} = {required_g1_linear:.4g} ({required_g1_db:.2f} dB)"
+                L(
+                    f"  Required Stage-1 gain: G1 = {t_rest:.2f} / {target_downstream_k:.2f} = {required_g1_linear:.4g} ({required_g1_db:.2f} dB)",
+                    f"  Απαιτούμενο κέρδος Βαθμίδας 1: G1 = {t_rest:.2f} / {target_downstream_k:.2f} = {required_g1_linear:.4g} ({required_g1_db:.2f} dB)",
+                )
             )
             steps.append(
-                f"  Resulting composite noise temperature: T_comp(new) = {new_t_comp_k:.2f} K"
+                L(
+                    f"  Resulting composite noise temperature: T_comp(new) = {new_t_comp_k:.2f} K",
+                    f"  Νέα σύνθετη θερμοκρασία θορύβου: T_comp(new) = {new_t_comp_k:.2f} K",
+                )
             )
         elif t_rest == 0.0:
             new_t_comp_k = t1
             steps.append(
-                "Step 3 — Downstream stages are noiseless (T_rest = 0 K); Stage-1 gain does not affect T_comp."
+                L(
+                    "Step 3 — Downstream stages are noiseless (T_rest = 0 K); Stage-1 gain does not affect T_comp.",
+                    "Βήμα 3 — Οι επόμενες βαθμίδες είναι αθόρυβες (T_rest = 0 K)· το κέρδος G1 δεν επηρεάζει τη T_comp.",
+                )
             )
         else:
             steps.append(
-                "Step 3 — Stage 1 is noiseless (T1 = 0 K); a percentage of T1 cannot constrain downstream noise."
+                L(
+                    "Step 3 — Stage 1 is noiseless (T1 = 0 K); a percentage of T1 cannot constrain downstream noise.",
+                    "Βήμα 3 — Η Βαθμίδα 1 είναι αθόρυβη (T1 = 0 K)· ποσοστό της T1 δεν μπορεί να περιορίσει τον θόρυβο.",
+                )
             )
 
     return CascadedStagesResult(
@@ -363,21 +395,35 @@ def solve_preamp_lossy_line(
     delta_tsys_placement = res_before.t_sys_k - res_after.t_sys_k
 
     steps = [
-        "Step 1 — With Preamplifier (LNA -> Lossy Line -> Amplifier):",
+        L(
+            "Step 1 — With Preamplifier (LNA -> Lossy Line -> Amplifier):",
+            "Βήμα 1 — Με Προενισχυτή (LNA -> Γραμμή Απωλειών -> Δέκτης):",
+        ),
         f"  F_comp = {res_before.f_comp_linear:.3f} ({res_before.nf_comp_db:.2f} dB), "
         f"T_comp = {res_before.t_comp_k:.2f} K, T_sys = {res_before.t_sys_k:.2f} K, "
         f"SNR_out = {res_before.snr_out_db:.2f} dB",
-        "Step 2 — Preamplifier Removed (Lossy Line -> Amplifier):",
+        L(
+            "Step 2 — Preamplifier Removed (Lossy Line -> Amplifier):",
+            "Βήμα 2 — Χωρίς Προενισχυτή (Γραμμή Απωλειών -> Δέκτης):",
+        ),
         f"  F_comp = {res_none.f_comp_linear:.3f} ({res_none.nf_comp_db:.2f} dB), "
         f"T_comp = {res_none.t_comp_k:.2f} K, T_sys = {res_none.t_sys_k:.2f} K, "
         f"SNR_out = {res_none.snr_out_db:.2f} dB",
-        "Step 3 — Misplaced Preamplifier After Line (Lossy Line -> LNA -> Amplifier):",
+        L(
+            "Step 3 — Misplaced Preamplifier After Line (Lossy Line -> LNA -> Amplifier):",
+            "Βήμα 3 — Εσφαλμένος Προενισχυτής Μετά τη Γραμμή (Γραμμή -> LNA -> Δέκτης):",
+        ),
         f"  F_comp = {res_after.f_comp_linear:.3f} ({res_after.nf_comp_db:.2f} dB), "
         f"T_comp = {res_after.t_comp_k:.2f} K, T_sys = {res_after.t_sys_k:.2f} K, "
         f"SNR_out = {res_after.snr_out_db:.2f} dB",
-        f"Step 4 — Summary: Removing LNA degrades F_comp by {-delta_nf:.2f} dB "
-        f"and drops SNR_out by {delta_snr:.2f} dB; placing LNA before the line saves "
-        f"{-delta_tsys_placement:.2f} K compared to placing it after the line.",
+        L(
+            f"Step 4 — Summary: Removing LNA degrades F_comp by {-delta_nf:.2f} dB "
+            f"and drops SNR_out by {delta_snr:.2f} dB; placing LNA before the line saves "
+            f"{-delta_tsys_placement:.2f} K compared to placing it after the line.",
+            f"Βήμα 4 — Σύνοψη: Η αφαίρεση του LNA υποβαθμίζει το F_comp κατά {-delta_nf:.2f} dB "
+            f"και μειώνει το SNR_out κατά {delta_snr:.2f} dB· η τοποθέτηση πριν τη γραμμή εξοικονομεί "
+            f"{-delta_tsys_placement:.2f} K σε σχέση με τη θέση μετά τη γραμμή.",
+        ),
     ]
 
     return PreampComparisonResult(
@@ -572,17 +618,26 @@ def solve_lna_gain_sizing(
         target_nf_comp_db = temp_to_nf_db(target_tcomp_k)
 
     steps = [
-        "Step 1 — Baseline (Lossy Line + Receiver without LNA):",
+        L(
+            "Step 1 — Baseline (Lossy Line + Receiver without LNA):",
+            "Βήμα 1 — Αφετηρία (Γραμμή Απωλειών + Δέκτης χωρίς LNA):",
+        ),
         f"  F_comp0 = {baseline.f_comp_linear:.3f} ({baseline.nf_comp_db:.2f} dB), "
         f"T_comp0 = {t_comp0:.2f} K, T_sys0 = {t_sys0:.2f} K",
         f"  SNR_out0 = {baseline.snr_out_db:.2f} dB",
-        f"Step 2 — Target performance (+{target_delta_snr_db:.2f} dB -> {target_snr_out_db:.2f} dB):",
+        L(
+            f"Step 2 — Target performance (+{target_delta_snr_db:.2f} dB -> {target_snr_out_db:.2f} dB):",
+            f"Βήμα 2 — Επίδοση Στόχος (+{target_delta_snr_db:.2f} dB -> {target_snr_out_db:.2f} dB):",
+        ),
         f"  Required T_sys(target) = {target_tsys_k:.2f} K, "
         f"T_comp(target) = {target_tcomp_k:.2f} K",
     ]
     if target_fcomp_linear is not None and target_nf_comp_db is not None:
         steps.append(
-            f"  Required F_comp(target) = {target_fcomp_linear:.3f} ({target_nf_comp_db:.2f} dB)"
+            L(
+                f"  Required F_comp(target) = {target_fcomp_linear:.3f} ({target_nf_comp_db:.2f} dB)",
+                f"  Απαιτούμενο F_comp(target) = {target_fcomp_linear:.3f} ({target_nf_comp_db:.2f} dB)",
+            )
         )
 
     is_feasible = target_tsys_k > t_sys_min
@@ -612,38 +667,57 @@ def solve_lna_gain_sizing(
         with_lna_analysis = analyze_topology(solved_topo, compute_lna_comparison=True)
 
         steps.append(
-            f"Step 3 — Solve Friis for LNA gain (NF_LNA = {lna_nf_db:.2f} dB -> Te_LNA = {lna_temp_k:.2f} K):"
+            L(
+                f"Step 3 — Solve Friis for LNA gain (NF_LNA = {lna_nf_db:.2f} dB -> Te_LNA = {lna_temp_k:.2f} K):",
+                f"Βήμα 3 — Επίλυση Friis για κέρδος LNA (NF_LNA = {lna_nf_db:.2f} dB -> Te_LNA = {lna_temp_k:.2f} K):",
+            )
         )
         steps.append(
             f"  G_LNA = {t_comp0:.2f} / ({target_tsys_k:.2f} - {t_sys_min:.2f}) = "
             f"{required_lna_gain_linear:.4g} ({required_lna_gain_db:.2f} dB)"
         )
         steps.append(
-            f"Step 4 — Verification with LNA: T_sys = {with_lna_analysis.t_sys_k:.2f} K, "
-            f"SNR_out = {with_lna_analysis.snr_out_db:.2f} dB "
-            f"(ceiling as G_LNA -> inf is +{max_achievable_delta_snr_db:.2f} dB)"
+            L(
+                f"Step 4 — Verification with LNA: T_sys = {with_lna_analysis.t_sys_k:.2f} K, "
+                f"SNR_out = {with_lna_analysis.snr_out_db:.2f} dB "
+                f"(ceiling as G_LNA -> inf is +{max_achievable_delta_snr_db:.2f} dB)",
+                f"Βήμα 4 — Επαλήθευση με LNA: T_sys = {with_lna_analysis.t_sys_k:.2f} K, "
+                f"SNR_out = {with_lna_analysis.snr_out_db:.2f} dB "
+                f"(ανώτατο όριο για G_LNA -> άπειρο: +{max_achievable_delta_snr_db:.2f} dB)",
+            )
         )
     else:
         max_allowed_temp = target_tsys_k - antenna_temp_k
         if max_allowed_temp > 0.0:
             max_allowed_lna_nf_db = temp_to_nf_db(max_allowed_temp)
-            nf_hint = (
+            nf_hint = L(
                 f"To achieve +{target_delta_snr_db:.2f} dB with finite gain, "
-                f"LNA NF must be strictly below {max_allowed_lna_nf_db:.2f} dB."
+                f"LNA NF must be strictly below {max_allowed_lna_nf_db:.2f} dB.",
+                f"Για επίτευξη +{target_delta_snr_db:.2f} dB με πεπερασμένο κέρδος, "
+                f"το NF του LNA πρέπει να είναι αυστηρά κάτω από {max_allowed_lna_nf_db:.2f} dB.",
             )
         else:
-            nf_hint = (
+            nf_hint = L(
                 f"Even an ideal noiseless LNA (0 dB NF) cannot achieve +{target_delta_snr_db:.2f} dB "
-                f"because target T_sys ({target_tsys_k:.2f} K) <= TA ({antenna_temp_k:.2f} K)."
+                f"because target T_sys ({target_tsys_k:.2f} K) <= TA ({antenna_temp_k:.2f} K).",
+                f"Ακόμη και ιδανικός αθόρυβος LNA (0 dB NF) δεν πετυχαίνει +{target_delta_snr_db:.2f} dB, "
+                f"διότι το T_sys(target) ({target_tsys_k:.2f} K) <= TA ({antenna_temp_k:.2f} K).",
             )
 
-        infeasibility_reason = (
+        infeasibility_reason = L(
             f"Target improvement of +{target_delta_snr_db:.2f} dB exceeds the physical ceiling "
             f"of +{max_achievable_delta_snr_db:.2f} dB for NF_LNA = {lna_nf_db:.2f} dB "
-            f"(T_sys_min = TA + Te_LNA = {t_sys_min:.2f} K >= T_sys_target = {target_tsys_k:.2f} K). "
-            + nf_hint
+            f"(T_sys_min = TA + Te_LNA = {t_sys_min:.2f} K >= T_sys_target = {target_tsys_k:.2f} K). ",
+            f"Η επιθυμητή βελτίωση +{target_delta_snr_db:.2f} dB υπερβαίνει το φυσικό όριο "
+            f"+{max_achievable_delta_snr_db:.2f} dB για NF_LNA = {lna_nf_db:.2f} dB "
+            f"(T_sys_min = TA + Te_LNA = {t_sys_min:.2f} K >= T_sys_target = {target_tsys_k:.2f} K). ",
+        ) + nf_hint
+        steps.append(
+            L(
+                f"Step 3 — Infeasible Target: {infeasibility_reason}",
+                f"Βήμα 3 — Ανέφικτος Στόχος: {infeasibility_reason}",
+            )
         )
-        steps.append(f"Step 3 — Infeasible Target: {infeasibility_reason}")
 
     return LNASizingResult(
         baseline=baseline,

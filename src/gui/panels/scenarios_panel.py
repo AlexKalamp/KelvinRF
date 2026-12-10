@@ -49,6 +49,7 @@ from src.gui.glossary import (
 )
 from src.gui.math_render import latex_img_html, latex_num
 from src.gui.theme import COLORS, get_mono_font_family
+from src.i18n import L
 
 
 def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
@@ -68,7 +69,7 @@ def _eq_html(latex: str, alt: str = "") -> str:
 
 def _derivation_doc(body_html: str) -> str:
     return f"""<!DOCTYPE html>
-<html>
+<html lang="{L('en', 'el')}">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -157,7 +158,89 @@ class ScenariosPanel(QWidget):
         self._solve_scenario_2()
         self._solve_scenario_3()
 
+    @staticmethod
+    def _s1_headers() -> list[str]:
+        return [
+            L("Stage Name", "Όνομα Βαθμίδας"),
+            L("Power Gain (dB)", "Απολαβή Ισχύος (dB)"),
+            L("Noise Temp Te (K)", "Θερμ. Θορύβου Te (K)"),
+        ]
+
+    @staticmethod
+    def _s2_headers() -> list[str]:
+        return [
+            L("Configuration", "Διάταξη"),
+            "Fcomp",
+            "NFcomp (dB)",
+            "Tcomp (K)",
+            "Tsys (K)",
+            L("SNR Out (dB)", "SNR Εξόδου (dB)"),
+            "G/T (dB/K)",
+        ]
+
+    def retranslate_ui(self) -> None:
+        """Refresh tabs, group boxes, form labels, buttons, table headers, and solutions."""
+        self.scenario_tabs.setTabText(
+            0, L("1. Cascaded Stages (Friis & Stage-1 Gain)", "1. Βαθμίδες σε Διαδοχή (Friis & Απολαβή G1)")
+        )
+        self.scenario_tabs.setTabText(
+            1, L("2. LNA Placement vs. Lossy Line", "2. Τοποθέτηση LNA vs. Γραμμή Απωλειών")
+        )
+        self.scenario_tabs.setTabText(
+            2, L("3. Output SNR & Inverse LNA Sizing", "3. SNR Εξόδου & Αντίστροφος Υπολογισμός LNA")
+        )
+
+        # Scenario 1 static widgets
+        self._s1_left_box.setTitle(
+            L("Cascaded Stages & Target Specification", "Βαθμίδες σε Διαδοχή & Στόχος")
+        )
+        self._s1_right_box.setTitle(
+            L("Composite Noise Temperature & Inverse G1 Solution", "Σύνθετη Θερμοκρασία Θορύβου & Λύση G1")
+        )
+        self.s1_stages_table.setHorizontalHeaderLabels(self._s1_headers())
+        self.s1_add_btn.setText(L("+ Add Stage", "+ Προσθήκη Βαθμίδας"))
+        self.s1_remove_btn.setText(L("- Remove Stage", "- Αφαίρεση Βαθμίδας"))
+        self.s1_reset_btn.setText(L("Reset Defaults", "Επαναφορά Προεπιλογών"))
+        self._s1_target_lbl.setText(
+            L("Target Downstream Share (r):", "Στόχος Μεριδίου Επόμενων Βαθμίδων (r):")
+        )
+        self.s1_solve_btn.setText(L("Solve", "Επίλυση"))
+        self.s1_load_baseline_btn.setText(L("Load Baseline on Canvas", "Φόρτωση Αρχικής στον Καμβά"))
+        self.s1_load_solved_btn.setText(L("Load Solved (New G1) on Canvas", "Φόρτωση Επιλυμένης (Νέο G1)"))
+
+        # Scenario 2 static widgets
+        self._s2_left_box.setTitle(
+            L("Preamplifier, Lossy Line & Receiver Inputs", "Είσοδοι Προενισχυτή, Γραμμής Απωλειών & Δέκτη")
+        )
+        self._s2_right_box.setTitle(
+            L("3-Topology Comparison & Friis Derivation", "Σύγκριση 3 Διατάξεων & Παραγωγή Friis")
+        )
+        for lbl, (en_txt, el_txt) in self._retranslatable_labels:
+            lbl.setText(L(en_txt, el_txt))
+        self.s2_preset_wp2_btn.setText(L("Worked Problem 2", "Λυμένο Πρόβλημα 2"))
+        self.s2_preset_slides_btn.setText(L("Slides 75–76 (TA=25K)", "Διαφάνειες 75–76 (TA=25K)"))
+        self.s2_solve_btn.setText(L("Solve Comparison", "Επίλυση Σύγκρισης"))
+        self.s2_load_before_btn.setText(L("Load: LNA Before Line", "Φόρτωση: LNA Πριν τη Γραμμή"))
+        self.s2_load_none_btn.setText(L("Load: No LNA", "Φόρτωση: Χωρίς LNA"))
+        self.s2_load_after_btn.setText(L("Load: LNA After Line", "Φόρτωση: LNA Μετά τη Γραμμή"))
+        self.s2_compare_table.setHorizontalHeaderLabels(self._s2_headers())
+
+        # Scenario 3 static widgets
+        self._s3_left_box.setTitle(
+            L("Link, Feed Line, Receiver & Target ΔSNR", "Ζεύξη, Γραμμή Τροφοδοσίας, Δέκτης & Στόχος ΔSNR")
+        )
+        self._s3_right_box.setTitle(
+            L("Feasibility & Inverse LNA Gain Solution", "Εφικτότητα & Αντίστροφη Λύση Απολαβής LNA")
+        )
+        self.s3_solve_btn.setText(L("Solve LNA Gain", "Υπολογισμός Απολαβής LNA"))
+        self.s3_load_baseline_btn.setText(L("Load Baseline (No LNA)", "Φόρτωση Βάσης (Χωρίς LNA)"))
+        self.s3_load_solved_btn.setText(L("Load Solved Chain on Canvas", "Φόρτωση Επιλυμένης στον Καμβά"))
+        self.s3_reset_btn.setText(L("Reset Defaults", "Επαναφορά Προεπιλογών"))
+
+        self.refresh_theme()
+
     def _build_ui(self) -> None:
+        self._retranslatable_labels: list[tuple[QLabel, tuple[str, str]]] = []
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 8)
         root.setSpacing(6)
@@ -165,15 +248,15 @@ class ScenariosPanel(QWidget):
         self.scenario_tabs = QTabWidget()
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_1_tab()),
-            "1. Cascaded Stages (Friis & Stage-1 Gain)",
+            L("1. Cascaded Stages (Friis & Stage-1 Gain)", "1. Βαθμίδες σε Διαδοχή (Friis & Απολαβή G1)"),
         )
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_2_tab()),
-            "2. LNA Placement vs. Lossy Line",
+            L("2. LNA Placement vs. Lossy Line", "2. Τοποθέτηση LNA vs. Γραμμή Απωλειών"),
         )
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_3_tab()),
-            "3. Output SNR & Inverse LNA Sizing",
+            L("3. Output SNR & Inverse LNA Sizing", "3. SNR Εξόδου & Αντίστροφος Υπολογισμός LNA"),
         )
         root.addWidget(self.scenario_tabs)
 
@@ -201,14 +284,15 @@ class ScenariosPanel(QWidget):
         layout.setSpacing(12)
 
         # Left column: Editable stages table + target + actions
-        left_box = QGroupBox("Cascaded Stages & Target Specification")
+        left_box = QGroupBox(
+            L("Cascaded Stages & Target Specification", "Βαθμίδες σε Διαδοχή & Στόχος")
+        )
+        self._s1_left_box = left_box
         left_layout = QVBoxLayout(left_box)
         left_layout.setSpacing(8)
 
         self.s1_stages_table = QTableWidget(0, 3)
-        self.s1_stages_table.setHorizontalHeaderLabels(
-            ["Stage Name", "Power Gain (dB)", "Noise Temp Te (K)"]
-        )
+        self.s1_stages_table.setHorizontalHeaderLabels(self._s1_headers())
         for col_idx, g_key in enumerate(("stage_name", "stage_gain", "stage_te")):
             hdr_item = self.s1_stages_table.horizontalHeaderItem(col_idx)
             if hdr_item is not None:
@@ -225,9 +309,9 @@ class ScenariosPanel(QWidget):
 
         edit_row = QHBoxLayout()
         edit_row.setSpacing(6)
-        self.s1_add_btn = QPushButton("+ Add Stage")
-        self.s1_remove_btn = QPushButton("- Remove Stage")
-        self.s1_reset_btn = QPushButton("Reset Defaults")
+        self.s1_add_btn = QPushButton(L("+ Add Stage", "+ Προσθήκη Βαθμίδας"))
+        self.s1_remove_btn = QPushButton(L("- Remove Stage", "- Αφαίρεση Βαθμίδας"))
+        self.s1_reset_btn = QPushButton(L("Reset Defaults", "Επαναφορά Προεπιλογών"))
         edit_row.addWidget(self.s1_add_btn)
         edit_row.addWidget(self.s1_remove_btn)
         edit_row.addWidget(self.s1_reset_btn)
@@ -243,24 +327,33 @@ class ScenariosPanel(QWidget):
         self.s1_target_pct_spin.setValue(10.0)
         bind_glossary(self.s1_target_pct_spin, "target_downstream_pct")
         s1_target_lbl = make_glossary_label(
-            "Target Downstream Share (r):", "target_downstream_pct"
+            L("Target Downstream Share (r):", "Στόχος Μεριδίου Επόμενων Βαθμίδων (r):"),
+            "target_downstream_pct",
         )
+        self._s1_target_lbl = s1_target_lbl
         target_form.addRow(s1_target_lbl, self.s1_target_pct_spin)
         left_layout.addLayout(target_form)
 
         action_row = QHBoxLayout()
         action_row.setSpacing(6)
-        self.s1_solve_btn = QPushButton("Solve")
+        self.s1_solve_btn = QPushButton(L("Solve", "Επίλυση"))
         self.s1_solve_btn.setObjectName("primaryButton")
-        self.s1_load_baseline_btn = QPushButton("Load Baseline on Canvas")
-        self.s1_load_solved_btn = QPushButton("Load Solved (New G1) on Canvas")
+        self.s1_load_baseline_btn = QPushButton(
+            L("Load Baseline on Canvas", "Φόρτωση Αρχικής στον Καμβά")
+        )
+        self.s1_load_solved_btn = QPushButton(
+            L("Load Solved (New G1) on Canvas", "Φόρτωση Επιλυμένης (Νέο G1)")
+        )
         action_row.addWidget(self.s1_solve_btn)
         action_row.addWidget(self.s1_load_baseline_btn)
         action_row.addWidget(self.s1_load_solved_btn)
         left_layout.addLayout(action_row)
 
         # Right column: Result summary + step-by-step LaTeX derivation
-        right_box = QGroupBox("Composite Noise Temperature & Inverse G1 Solution")
+        right_box = QGroupBox(
+            L("Composite Noise Temperature & Inverse G1 Solution", "Σύνθετη Θερμοκρασία Θορύβου & Λύση G1")
+        )
+        self._s1_right_box = right_box
         right_layout = QVBoxLayout(right_box)
         right_layout.setSpacing(8)
 
@@ -315,7 +408,10 @@ class ScenariosPanel(QWidget):
         layout.setSpacing(12)
 
         # Left column: Parameters + quick presets + load triggers
-        left_box = QGroupBox("Preamplifier, Lossy Line & Receiver Inputs")
+        left_box = QGroupBox(
+            L("Preamplifier, Lossy Line & Receiver Inputs", "Είσοδοι Προενισχυτή, Γραμμής Απωλειών & Δέκτη")
+        )
+        self._s2_left_box = left_box
         left_layout = QVBoxLayout(left_box)
         left_layout.setSpacing(8)
 
@@ -331,6 +427,11 @@ class ScenariosPanel(QWidget):
             sp.setValue(val)
             return sp
 
+        def _add_g_label(en_txt: str, el_txt: str, key: str, row: int, col: int) -> None:
+            lbl = make_glossary_label(L(en_txt, el_txt), key)
+            self._retranslatable_labels.append((lbl, (en_txt, el_txt)))
+            grid.addWidget(lbl, row, col)
+
         self.s2_lna_gain_spin = _make_spin(-20.0, 80.0, 20.0, " dB")
         self.s2_lna_nf_spin = _make_spin(0.0, 40.0, 6.0, " dB", dec=4)
         self.s2_line_loss_spin = _make_spin(0.0, 60.0, 3.0, " dB")
@@ -339,36 +440,38 @@ class ScenariosPanel(QWidget):
         self.s2_rx_nf_spin = _make_spin(0.0, 50.0, 16.0, " dB", dec=4)
         self.s2_ta_spin = _make_spin(0.0, 5000.0, 290.0, " K")
 
-        grid.addWidget(make_glossary_label("LNA Power Gain (G<sub>LNA</sub>):", "stage_gain"), 0, 0)
+        _add_g_label("LNA Power Gain (G<sub>LNA</sub>):", "Απολαβή Ισχύος LNA (G<sub>LNA</sub>):", "stage_gain", 0, 0)
         bind_glossary(self.s2_lna_gain_spin, "stage_gain")
         grid.addWidget(self.s2_lna_gain_spin, 0, 1)
-        grid.addWidget(make_glossary_label("LNA Noise Fig. (NF<sub>LNA</sub>):", "stage_nf"), 0, 2)
+        _add_g_label("LNA Noise Fig. (NF<sub>LNA</sub>):", "Δείκτης Θορύβου LNA (NF<sub>LNA</sub>):", "stage_nf", 0, 2)
         bind_glossary(self.s2_lna_nf_spin, "stage_nf")
         grid.addWidget(self.s2_lna_nf_spin, 0, 3)
 
-        grid.addWidget(make_glossary_label("Feed Line Loss (L):", "cable_loss"), 1, 0)
+        _add_g_label("Feed Line Loss (L):", "Απώλειες Γραμμής (L):", "cable_loss", 1, 0)
         bind_glossary(self.s2_line_loss_spin, "cable_loss")
         grid.addWidget(self.s2_line_loss_spin, 1, 1)
-        grid.addWidget(make_glossary_label("Line Phys. Temp (T<sub>phys</sub>):", "t_phys"), 1, 2)
+        _add_g_label("Line Phys. Temp (T<sub>phys</sub>):", "Φυσ. Θερμ. Γραμμής (T<sub>phys</sub>):", "t_phys", 1, 2)
         bind_glossary(self.s2_line_temp_spin, "t_phys")
         grid.addWidget(self.s2_line_temp_spin, 1, 3)
 
-        grid.addWidget(make_glossary_label("Receiver Gain (G<sub>Rx</sub>):", "stage_gain"), 2, 0)
+        _add_g_label("Receiver Gain (G<sub>Rx</sub>):", "Απολαβή Δέκτη (G<sub>Rx</sub>):", "stage_gain", 2, 0)
         bind_glossary(self.s2_rx_gain_spin, "stage_gain")
         grid.addWidget(self.s2_rx_gain_spin, 2, 1)
-        grid.addWidget(make_glossary_label("Receiver Noise Fig. (NF<sub>Rx</sub>):", "stage_nf"), 2, 2)
+        _add_g_label("Receiver Noise Fig. (NF<sub>Rx</sub>):", "Δείκτης Θορύβου Δέκτη (NF<sub>Rx</sub>):", "stage_nf", 2, 2)
         bind_glossary(self.s2_rx_nf_spin, "stage_nf")
         grid.addWidget(self.s2_rx_nf_spin, 2, 3)
 
-        grid.addWidget(make_glossary_label("Antenna Noise Temp (T<sub>A</sub>):", "t_ant"), 3, 0)
+        _add_g_label("Antenna Noise Temp (T<sub>A</sub>):", "Θερμ. Θορύβου Κεραίας (T<sub>A</sub>):", "t_ant", 3, 0)
         bind_glossary(self.s2_ta_spin, "t_ant")
         grid.addWidget(self.s2_ta_spin, 3, 1)
         left_layout.addLayout(grid)
 
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
-        self.s2_preset_wp2_btn = QPushButton("Worked Problem 2")
-        self.s2_preset_slides_btn = QPushButton("Slides 75–76 (TA=25K)")
+        self.s2_preset_wp2_btn = QPushButton(L("Worked Problem 2", "Λυμένο Πρόβλημα 2"))
+        self.s2_preset_slides_btn = QPushButton(
+            L("Slides 75–76 (TA=25K)", "Διαφάνειες 75–76 (TA=25K)")
+        )
         preset_row.addWidget(self.s2_preset_wp2_btn)
         preset_row.addWidget(self.s2_preset_slides_btn)
         preset_row.addStretch()
@@ -376,11 +479,15 @@ class ScenariosPanel(QWidget):
 
         load_row = QHBoxLayout()
         load_row.setSpacing(6)
-        self.s2_solve_btn = QPushButton("Solve Comparison")
+        self.s2_solve_btn = QPushButton(L("Solve Comparison", "Επίλυση Σύγκρισης"))
         self.s2_solve_btn.setObjectName("primaryButton")
-        self.s2_load_before_btn = QPushButton("Load: LNA Before Line")
-        self.s2_load_none_btn = QPushButton("Load: No LNA")
-        self.s2_load_after_btn = QPushButton("Load: LNA After Line")
+        self.s2_load_before_btn = QPushButton(
+            L("Load: LNA Before Line", "Φόρτωση: LNA Πριν τη Γραμμή")
+        )
+        self.s2_load_none_btn = QPushButton(L("Load: No LNA", "Φόρτωση: Χωρίς LNA"))
+        self.s2_load_after_btn = QPushButton(
+            L("Load: LNA After Line", "Φόρτωση: LNA Μετά τη Γραμμή")
+        )
         load_row.addWidget(self.s2_solve_btn)
         load_row.addWidget(self.s2_load_before_btn)
         load_row.addWidget(self.s2_load_none_btn)
@@ -389,22 +496,15 @@ class ScenariosPanel(QWidget):
         left_layout.addStretch()
 
         # Right column: 3-way comparison table + LaTeX steps
-        right_box = QGroupBox("3-Topology Comparison & Friis Derivation")
+        right_box = QGroupBox(
+            L("3-Topology Comparison & Friis Derivation", "Σύγκριση 3 Διατάξεων & Παραγωγή Friis")
+        )
+        self._s2_right_box = right_box
         right_layout = QVBoxLayout(right_box)
         right_layout.setSpacing(8)
 
         self.s2_compare_table = QTableWidget(3, 7)
-        self.s2_compare_table.setHorizontalHeaderLabels(
-            [
-                "Configuration",
-                "Fcomp",
-                "NFcomp (dB)",
-                "Tcomp (K)",
-                "Tsys (K)",
-                "SNR Out (dB)",
-                "G/T (dB/K)",
-            ]
-        )
+        self.s2_compare_table.setHorizontalHeaderLabels(self._s2_headers())
         for col_idx, g_key in enumerate(
             ("stage_name", "f_comp", "nf_comp", "t_comp", "t_sys", "stage_snr", "g_over_t")
         ):
@@ -445,7 +545,10 @@ class ScenariosPanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(12)
 
-        left_box = QGroupBox("Link, Feed Line, Receiver & Target ΔSNR")
+        left_box = QGroupBox(
+            L("Link, Feed Line, Receiver & Target ΔSNR", "Ζεύξη, Γραμμή Τροφοδοσίας, Δέκτης & Στόχος ΔSNR")
+        )
+        self._s3_left_box = left_box
         left_layout = QVBoxLayout(left_box)
         left_layout.setSpacing(8)
 
@@ -461,6 +564,11 @@ class ScenariosPanel(QWidget):
             sp.setValue(val)
             return sp
 
+        def _add_g_label(en_txt: str, el_txt: str, key: str, row: int, col: int) -> None:
+            lbl = make_glossary_label(L(en_txt, el_txt), key)
+            self._retranslatable_labels.append((lbl, (en_txt, el_txt)))
+            grid.addWidget(lbl, row, col)
+
         self.s3_ta_spin = _make_spin(0.0, 5000.0, 150.0, " K")
         self.s3_si_dbw_spin = _make_spin(-250.0, 30.0, -110.0, " dBW")
         self.s3_si_dbw_spin.setToolTip("10 pW = 1e-11 W = -110 dBW")
@@ -472,46 +580,50 @@ class ScenariosPanel(QWidget):
         self.s3_lna_nf_spin = _make_spin(0.0, 40.0, 2.0, " dB")
         self.s3_target_dsnr_spin = _make_spin(0.05, 60.0, 5.0, " dB")
 
-        grid.addWidget(make_glossary_label("Antenna Noise Temp (T<sub>A</sub>):", "t_ant"), 0, 0)
+        _add_g_label("Antenna Noise Temp (T<sub>A</sub>):", "Θερμ. Θορύβου Κεραίας (T<sub>A</sub>):", "t_ant", 0, 0)
         bind_glossary(self.s3_ta_spin, "t_ant")
         grid.addWidget(self.s3_ta_spin, 0, 1)
-        grid.addWidget(make_glossary_label("Input Signal Power (S<sub>i</sub>):", "signal_power"), 0, 2)
+        _add_g_label("Input Signal Power (S<sub>i</sub>):", "Ισχύς Σήματος Εισόδου (S<sub>i</sub>):", "signal_power", 0, 2)
         bind_glossary(self.s3_si_dbw_spin, "signal_power")
         grid.addWidget(self.s3_si_dbw_spin, 0, 3)
 
-        grid.addWidget(make_glossary_label("Channel Bandwidth (B):", "bandwidth"), 1, 0)
+        _add_g_label("Channel Bandwidth (B):", "Εύρος Ζώνης Καναλιού (B):", "bandwidth", 1, 0)
         bind_glossary(self.s3_bw_mhz_spin, "bandwidth")
         grid.addWidget(self.s3_bw_mhz_spin, 1, 1)
-        grid.addWidget(make_glossary_label("Feed Line Loss (L):", "cable_loss"), 1, 2)
+        _add_g_label("Feed Line Loss (L):", "Απώλειες Γραμμής (L):", "cable_loss", 1, 2)
         bind_glossary(self.s3_line_loss_spin, "cable_loss")
         grid.addWidget(self.s3_line_loss_spin, 1, 3)
 
-        grid.addWidget(make_glossary_label("Line Phys. Temp (T<sub>phys</sub>):", "t_phys"), 2, 0)
+        _add_g_label("Line Phys. Temp (T<sub>phys</sub>):", "Φυσ. Θερμ. Γραμμής (T<sub>phys</sub>):", "t_phys", 2, 0)
         bind_glossary(self.s3_line_temp_spin, "t_phys")
         grid.addWidget(self.s3_line_temp_spin, 2, 1)
-        grid.addWidget(make_glossary_label("Receiver Gain (G<sub>Rx</sub>):", "stage_gain"), 2, 2)
+        _add_g_label("Receiver Gain (G<sub>Rx</sub>):", "Απολαβή Δέκτη (G<sub>Rx</sub>):", "stage_gain", 2, 2)
         bind_glossary(self.s3_rx_gain_spin, "stage_gain")
         grid.addWidget(self.s3_rx_gain_spin, 2, 3)
 
-        grid.addWidget(make_glossary_label("Receiver Noise Fig. (NF<sub>Rx</sub>):", "stage_nf"), 3, 0)
+        _add_g_label("Receiver Noise Fig. (NF<sub>Rx</sub>):", "Δείκτης Θορύβου Δέκτη (NF<sub>Rx</sub>):", "stage_nf", 3, 0)
         bind_glossary(self.s3_rx_nf_spin, "stage_nf")
         grid.addWidget(self.s3_rx_nf_spin, 3, 1)
-        grid.addWidget(make_glossary_label("LNA Noise Fig. (NF<sub>LNA</sub>):", "stage_nf"), 3, 2)
+        _add_g_label("LNA Noise Fig. (NF<sub>LNA</sub>):", "Δείκτης Θορύβου LNA (NF<sub>LNA</sub>):", "stage_nf", 3, 2)
         bind_glossary(self.s3_lna_nf_spin, "stage_nf")
         grid.addWidget(self.s3_lna_nf_spin, 3, 3)
 
-        grid.addWidget(make_glossary_label("Target SNR Gain (ΔSNR):", "target_delta_snr"), 4, 0)
+        _add_g_label("Target SNR Gain (ΔSNR):", "Στόχος Βελτίωσης SNR (ΔSNR):", "target_delta_snr", 4, 0)
         bind_glossary(self.s3_target_dsnr_spin, "target_delta_snr")
         grid.addWidget(self.s3_target_dsnr_spin, 4, 1)
         left_layout.addLayout(grid)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
-        self.s3_solve_btn = QPushButton("Solve LNA Gain")
+        self.s3_solve_btn = QPushButton(L("Solve LNA Gain", "Υπολογισμός Απολαβής LNA"))
         self.s3_solve_btn.setObjectName("primaryButton")
-        self.s3_load_baseline_btn = QPushButton("Load Baseline (No LNA)")
-        self.s3_load_solved_btn = QPushButton("Load Solved Chain on Canvas")
-        self.s3_reset_btn = QPushButton("Reset Defaults")
+        self.s3_load_baseline_btn = QPushButton(
+            L("Load Baseline (No LNA)", "Φόρτωση Βάσης (Χωρίς LNA)")
+        )
+        self.s3_load_solved_btn = QPushButton(
+            L("Load Solved Chain on Canvas", "Φόρτωση Επιλυμένης στον Καμβά")
+        )
+        self.s3_reset_btn = QPushButton(L("Reset Defaults", "Επαναφορά Προεπιλογών"))
         btn_row.addWidget(self.s3_solve_btn)
         btn_row.addWidget(self.s3_load_baseline_btn)
         btn_row.addWidget(self.s3_load_solved_btn)
@@ -519,7 +631,10 @@ class ScenariosPanel(QWidget):
         left_layout.addLayout(btn_row)
         left_layout.addStretch()
 
-        right_box = QGroupBox("Feasibility & Inverse LNA Gain Solution")
+        right_box = QGroupBox(
+            L("Feasibility & Inverse LNA Gain Solution", "Εφικτότητα & Αντίστροφη Λύση Απολαβής LNA")
+        )
+        self._s3_right_box = right_box
         right_layout = QVBoxLayout(right_box)
         right_layout.setSpacing(8)
 
@@ -616,7 +731,10 @@ class ScenariosPanel(QWidget):
                 te_k = float(te_str)
             except ValueError as exc:
                 raise ValueError(
-                    f"Row {r + 1} ({name}): Gain and Te must be valid numbers."
+                    L(
+                        f"Row {r + 1} ({name}): Gain and Te must be valid numbers.",
+                        f"Γραμμή {r + 1} ({name}): Η Απολαβή και η Te πρέπει να είναι έγκυροι αριθμοί.",
+                    )
                 ) from exc
             specs.append(CascadedStageSpec(name=name, gain_db=gain_db, noise_temp_k=te_k))
         return specs
@@ -626,7 +744,7 @@ class ScenariosPanel(QWidget):
         step1_lines: list[str] = []
         for idx, (s, g_lin) in enumerate(zip(res.stages, gains_lin), start=1):
             step1_lines.append(
-                f"<div class='step-note'><b>Stage {idx}:</b> {html.escape(s.name)}</div>"
+                f"<div class='step-note'><b>{L('Stage', 'Βαθμίδα')} {idx}:</b> {html.escape(s.name)}</div>"
                 + _eq_html(
                     rf"G_{idx} = 10^{{{latex_num(s.gain_db)}/10}} = {latex_num(g_lin, 4)},\quad T_{{e{idx}}} = {latex_num(s.noise_temp_k)}\ \mathrm{{K}}",
                     f"G{idx} = {g_lin:.4g}, Te{idx} = {s.noise_temp_k:g} K",
@@ -649,12 +767,12 @@ class ScenariosPanel(QWidget):
         )
 
         cards = [
-            f"<div class='step-card'><div class='step-title'>Step 1 — Convert Stage Gains (dB → Linear)</div>{''.join(step1_lines)}</div>",
+            f"<div class='step-card'><div class='step-title'>{L('Step 1 — Convert Stage Gains (dB → Linear)', 'Βήμα 1 — Μετατροπή Απολαβών Βαθμίδων (dB → Γραμμική)')}</div>{''.join(step1_lines)}</div>",
             (
-                f"<div class='step-card'><div class='step-title'>Step 2 — Friis Composite Noise Temperature &amp; Factor</div>"
+                f"<div class='step-card'><div class='step-title'>{L('Step 2 — Friis Composite Noise Temperature &amp; Factor', 'Βήμα 2 — Σύνθετη Θερμοκρασία &amp; Συντελεστής Θορύβου Friis')}</div>"
                 f"{_eq_html(tcomp_expr, f'T_comp = {res.t_comp_k:.2f} K')}"
                 f"{_eq_html(fcomp_expr, f'F_comp = {res.f_comp_linear:.4g} ({res.nf_comp_db:.2f} dB)')}"
-                f"<div class='step-note'>Composite Noise Temperature: <b>T<sub>comp</sub> = {res.t_comp_k:.2f} K</b> · "
+                f"<div class='step-note'>{L('Composite Noise Temperature:', 'Σύνθετη Θερμοκρασία Θορύβου:')} <b>T<sub>comp</sub> = {res.t_comp_k:.2f} K</b> · "
                 f"F<sub>comp</sub> = {res.f_comp_linear:.4g} ({res.nf_comp_db:.2f} dB)</div></div>"
             ),
         ]
@@ -670,7 +788,7 @@ class ScenariosPanel(QWidget):
                 target_downstream_k = (res.target_downstream_pct / 100.0) * t1
                 cards.append(
                     "<div class='step-card step-card-ok'>"
-                    "<div class='step-title step-title-ok'>Steps 3 &amp; 4 — Inverse Stage-1 Gain Sizing</div>"
+                    f"<div class='step-title step-title-ok'>{L('Steps 3 &amp; 4 — Inverse Stage-1 Gain Sizing', 'Βήματα 3 &amp; 4 — Αντίστροφος Υπολογισμός Απολαβής G1')}</div>"
                     + _eq_html(
                         rf"T_{{\mathrm{{rest}}}} = {latex_num(t_rest)}\ \mathrm{{K}},\quad \frac{{T_{{\mathrm{{rest}}}}}}{{G_1}} = {latex_num(res.target_downstream_pct)}\% \cdot {latex_num(t1)}\ \mathrm{{K}} = {latex_num(target_downstream_k)}\ \mathrm{{K}}",
                         f"T_rest = {t_rest:.2f} K",
@@ -687,11 +805,11 @@ class ScenariosPanel(QWidget):
                 )
             else:
                 extra_notes = "<br>".join(
-                    html.escape(s) for s in res.steps if s.startswith("Step 3")
+                    html.escape(s) for s in res.steps if s.startswith(("Step 3", "Βήμα 3"))
                 )
                 if extra_notes:
                     cards.append(
-                        f"<div class='step-card'><div class='step-title'>Step 3 — Sizing Note</div>"
+                        f"<div class='step-card'><div class='step-title'>{L('Step 3 — Sizing Note', 'Βήμα 3 — Σημείωση Υπολογισμού')}</div>"
                         f"<div class='step-note'>{extra_notes}</div></div>"
                     )
 
@@ -706,7 +824,9 @@ class ScenariosPanel(QWidget):
         except ValueError as exc:
             self.s1_last_result = None
             self.s1_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s1_summary_lbl.setText(f"Input Error: {html.escape(str(exc))}")
+            self.s1_summary_lbl.setText(
+                f"{L('Input Error:', 'Σφάλμα Εισόδου:')} {html.escape(str(exc))}"
+            )
             self.s1_steps_text.setHtml("")
             self.s1_load_baseline_btn.setEnabled(False)
             self.s1_load_solved_btn.setEnabled(False)
@@ -717,17 +837,19 @@ class ScenariosPanel(QWidget):
         self.s1_load_baseline_btn.setEnabled(bool(stages))
         self.s1_load_solved_btn.setEnabled(res.required_g1_db is not None)
 
+        lin_word = L("linear", "γραμμική")
+        new_t_lbl = L("New T<sub>comp</sub>", "Νέα T<sub>comp</sub>")
         req_str = (
-            f"{res.required_g1_db:.2f} dB ({res.required_g1_linear:.3g} linear) → New T<sub>comp</sub> = {res.new_t_comp_k:.2f} K"
+            f"{res.required_g1_db:.2f} dB ({res.required_g1_linear:.3g} {lin_word}) → {new_t_lbl} = {res.new_t_comp_k:.2f} K"
             if res.required_g1_db is not None and res.required_g1_linear is not None and res.new_t_comp_k is not None
-            else "N/A (see derivation below)"
+            else L("N/A (see derivation below)", "Μη διαθέσιμο (δείτε την ανάλυση παρακάτω)")
         )
         self.s1_summary_lbl.setStyleSheet(f"color: {COLORS['ok']};")
         self.s1_summary_lbl.setText(
             f"<b>T<sub>comp</sub></b> = {res.t_comp_k:.2f} K &nbsp;|&nbsp; "
             f"<b>F<sub>comp</sub></b> = {res.f_comp_linear:.3f} ({res.nf_comp_db:.2f} dB)<br>"
-            f"Downstream noise share = {res.downstream_share_of_first_pct:.2f}% of T<sub>1</sub><br>"
-            f"Required G<sub>1</sub> (for {res.target_downstream_pct:g}% share): {req_str}"
+            f"{L('Downstream noise share =', 'Μερίδιο θορύβου επόμενων βαθμίδων =')} {res.downstream_share_of_first_pct:.2f}% {L('of', 'της')} T<sub>1</sub><br>"
+            f"{L('Required', 'Απαιτούμενη')} G<sub>1</sub> ({L('for', 'για')} {res.target_downstream_pct:g}% {L('share', 'μερίδιο')}): {req_str}"
         )
         self.s1_steps_text.setHtml(self._render_s1_derivation_html(res))
 
@@ -737,9 +859,9 @@ class ScenariosPanel(QWidget):
             return
         override = self.s1_last_result.required_g1_db if solved else None
         title = (
-            f"Scenario 1 Solved (G1={override:.2f} dB)"
+            L(f"Scenario 1 Solved (G1={override:.2f} dB)", f"Σενάριο 1 Επιλυμένο (G1={override:.2f} dB)")
             if override is not None
-            else "Scenario 1 Baseline"
+            else L("Scenario 1 Baseline", "Σενάριο 1 Βάση")
         )
         topo = build_cascaded_stages_topology(
             self._s1_last_stages,
@@ -786,21 +908,30 @@ class ScenariosPanel(QWidget):
     def _render_s2_derivation_html(self, res: PreampComparisonResult) -> str:
         cases = [
             (
-                "1. With Preamplifier (LNA → Lossy Line → Receiver)",
+                L(
+                    "1. With Preamplifier (LNA → Lossy Line → Receiver)",
+                    "1. Με Προενισχυτή (LNA → Γραμμή Απωλειών → Δέκτης)",
+                ),
                 res.with_lna_before_line,
                 "step-card step-card-ok",
                 "step-title step-title-ok",
                 r"T_{\mathrm{comp}} = T_{e,\mathrm{LNA}} + \frac{T_{e,\mathrm{line}}}{G_{\mathrm{LNA}}} + \frac{T_{e,\mathrm{Rx}}}{G_{\mathrm{LNA}}\,G_{\mathrm{line}}}",
             ),
             (
-                "2. Without Preamplifier (Lossy Line → Receiver)",
+                L(
+                    "2. Without Preamplifier (Lossy Line → Receiver)",
+                    "2. Χωρίς Προενισχυτή (Γραμμή Απωλειών → Δέκτης)",
+                ),
                 res.without_lna,
                 "step-card",
                 "step-title",
                 r"T_{\mathrm{comp}} = T_{e,\mathrm{line}} + \frac{T_{e,\mathrm{Rx}}}{G_{\mathrm{line}}}",
             ),
             (
-                "3. Misplaced Preamplifier (Lossy Line → LNA → Receiver)",
+                L(
+                    "3. Misplaced Preamplifier (Lossy Line → LNA → Receiver)",
+                    "3. Εσφαλμένη Τοποθέτηση Προενισχυτή (Γραμμή Απωλειών → LNA → Δέκτης)",
+                ),
                 res.with_lna_after_line,
                 "step-card step-card-err",
                 "step-title step-title-err",
@@ -828,10 +959,10 @@ class ScenariosPanel(QWidget):
             rf"\Delta\mathrm{{SNR}} = {latex_num(res.delta_snr_with_vs_without_db, signed=True)}\ \mathrm{{dB}}"
         )
         cards.append(
-            "<div class='step-card'><div class='step-title'>4. Summary — LNA Placement Advantage</div>"
-            + _eq_html(summary_tex, "LNA advantage")
-            + f"<div class='step-note'>Placing the LNA before the line saves "
-            f"<b>{-res.delta_tsys_before_vs_after_line_k:.2f} K</b> compared to placing it after the line.</div></div>"
+            f"<div class='step-card'><div class='step-title'>{L('4. Summary — LNA Placement Advantage', '4. Σύνοψη — Πλεονέκτημα Τοποθέτησης LNA')}</div>"
+            + _eq_html(summary_tex, L("LNA advantage", "Πλεονέκτημα LNA"))
+            + f"<div class='step-note'>{L('Placing the LNA before the line saves', 'Η τοποθέτηση του LNA πριν τη γραμμή εξοικονομεί')} "
+            f"<b>{-res.delta_tsys_before_vs_after_line_k:.2f} K</b> {L('compared to placing it after the line.', 'σε σύγκριση με την τοποθέτηση μετά τη γραμμή.')}</div></div>"
         )
         return _derivation_doc("".join(cards))
 
@@ -841,15 +972,17 @@ class ScenariosPanel(QWidget):
         except ValueError as exc:
             self.s2_last_result = None
             self.s2_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s2_summary_lbl.setText(f"Input Error: {html.escape(str(exc))}")
+            self.s2_summary_lbl.setText(
+                f"{L('Input Error:', 'Σφάλμα Εισόδου:')} {html.escape(str(exc))}"
+            )
             self.s2_steps_text.setHtml("")
             return
 
         self.s2_last_result = res
         rows = [
-            ("LNA Before Line", res.with_lna_before_line, COLORS["ok"]),
-            ("Without LNA", res.without_lna, COLORS["warning"]),
-            ("LNA After Line", res.with_lna_after_line, COLORS["error"]),
+            (L("LNA Before Line", "LNA Πριν τη Γραμμή"), res.with_lna_before_line, COLORS["ok"]),
+            (L("Without LNA", "Χωρίς LNA"), res.without_lna, COLORS["warning"]),
+            (L("LNA After Line", "LNA Μετά τη Γραμμή"), res.with_lna_after_line, COLORS["error"]),
         ]
         for r_idx, (label, chain_res, color_hex) in enumerate(rows):
             vals = [
@@ -877,7 +1010,7 @@ class ScenariosPanel(QWidget):
 
         self.s2_summary_lbl.setStyleSheet(f"color: {COLORS['accent']};")
         self.s2_summary_lbl.setText(
-            f"<b>LNA Advantage (Before Line vs. No LNA):</b> "
+            f"<b>{L('LNA Advantage (Before Line vs. No LNA):', 'Πλεονέκτημα LNA (Πριν τη Γραμμή vs. Χωρίς LNA):')}</b> "
             f"ΔNF = {_fmt(res.delta_nf_with_vs_without_db, 2, signed=True)} dB &nbsp;|&nbsp; "
             f"ΔT<sub>sys</sub> = {_fmt(res.delta_tsys_with_vs_without_k, 2, signed=True)} K &nbsp;|&nbsp; "
             f"ΔSNR = {_fmt(res.delta_snr_with_vs_without_db, 2, signed=True)} dB"
@@ -928,7 +1061,7 @@ class ScenariosPanel(QWidget):
 
         cards = [
             (
-                "<div class='step-card'><div class='step-title'>Step 1 — Baseline Chain (Without LNA)</div>"
+                f"<div class='step-card'><div class='step-title'>{L('Step 1 — Baseline Chain (Without LNA)', 'Βήμα 1 — Αρχική Αλυσίδα (Χωρίς LNA)')}</div>"
                 + _eq_html(
                     rf"F_{{\mathrm{{comp}},0}} = {latex_num(b.f_comp_linear, 3)}\ ({latex_num(b.nf_comp_db)}\ \mathrm{{dB}}),\quad "
                     rf"T_{{\mathrm{{comp}},0}} = {latex_num(b.t_comp_k)}\ \mathrm{{K}},\quad "
@@ -942,7 +1075,7 @@ class ScenariosPanel(QWidget):
                 + "</div>"
             ),
             (
-                f"<div class='step-card'><div class='step-title'>Step 2 — Target Performance (+{res.target_delta_snr_db:.2f} dB → {res.target_snr_out_db:.2f} dB)</div>"
+                f"<div class='step-card'><div class='step-title'>{L('Step 2 — Target Performance', 'Βήμα 2 — Στόχος Απόδοσης')} (+{res.target_delta_snr_db:.2f} dB → {res.target_snr_out_db:.2f} dB)</div>"
                 + _eq_html(
                     rf"T_{{\mathrm{{sys,target}}}} = \frac{{T_{{\mathrm{{sys}},0}}}}{{10^{{{latex_num(res.target_delta_snr_db)}/10}}}} = {latex_num(res.target_tsys_k)}\ \mathrm{{K}},\quad "
                     rf"T_{{\mathrm{{comp,target}}}} = T_{{\mathrm{{sys,target}}}} - T_A = {latex_num(res.target_tcomp_k)}\ \mathrm{{K}}",
@@ -969,7 +1102,7 @@ class ScenariosPanel(QWidget):
         ):
             cards.append(
                 "<div class='step-card step-card-ok'>"
-                "<div class='step-title step-title-ok'>Step 3 — Inverse Friis Solution for Required LNA Gain</div>"
+                f"<div class='step-title step-title-ok'>{L('Step 3 — Inverse Friis Solution for Required LNA Gain', 'Βήμα 3 — Αντίστροφη Λύση Friis για Απαιτούμενη Απολαβή LNA')}</div>"
                 + _eq_html(
                     rf"T_{{e,\mathrm{{LNA}}}} = T_0\!\left(10^{{{latex_num(res.lna_nf_db)}/10}} - 1\right) = {latex_num(res.lna_temp_k)}\ \mathrm{{K}}",
                     f"Te,LNA = {res.lna_temp_k:.2f} K",
@@ -985,7 +1118,7 @@ class ScenariosPanel(QWidget):
             w = res.with_lna_analysis
             cards.append(
                 "<div class='step-card step-card-ok'>"
-                "<div class='step-title step-title-ok'>Step 4 — Closed-Loop Verification &amp; Physical Ceiling</div>"
+                f"<div class='step-title step-title-ok'>{L('Step 4 — Closed-Loop Verification &amp; Physical Ceiling', 'Βήμα 4 — Επαλήθευση &amp; Φυσικό Όριο')}</div>"
                 + _eq_html(
                     rf"T_{{\mathrm{{sys}}}} = {latex_num(w.t_sys_k)}\ \mathrm{{K}},\quad "
                     rf"\mathrm{{SNR}}_{{\mathrm{{out}}}} = {latex_num(w.snr_out_db)}\ \mathrm{{dB}},\quad "
@@ -997,7 +1130,7 @@ class ScenariosPanel(QWidget):
         else:
             cards.append(
                 "<div class='step-card step-card-err'>"
-                "<div class='step-title step-title-err'>Step 3 — Infeasible Target (Physical Ceiling Exceeded)</div>"
+                f"<div class='step-title step-title-err'>{L('Step 3 — Infeasible Target (Physical Ceiling Exceeded)', 'Βήμα 3 — Ανέφικτος Στόχος (Υπέρβαση Φυσικού Ορίου)')}</div>"
                 + _eq_html(
                     rf"T_{{\mathrm{{sys,min}}}} = T_A + T_{{e,\mathrm{{LNA}}}} = {latex_num(t_sys_min)}\ \mathrm{{K}} \geq T_{{\mathrm{{sys,target}}}} = {latex_num(res.target_tsys_k)}\ \mathrm{{K}}",
                     f"T_sys,min = {t_sys_min:.2f} K >= T_sys,target = {res.target_tsys_k:.2f} K",
@@ -1022,7 +1155,9 @@ class ScenariosPanel(QWidget):
                 f"border: 1px solid {COLORS['error']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s3_summary_lbl.setText(f"Input Error: {html.escape(str(exc))}")
+            self.s3_summary_lbl.setText(
+                f"{L('Input Error:', 'Σφάλμα Εισόδου:')} {html.escape(str(exc))}"
+            )
             self.s3_steps_text.setHtml("")
             self.s3_load_baseline_btn.setEnabled(False)
             self.s3_load_solved_btn.setEnabled(False)
@@ -1038,12 +1173,13 @@ class ScenariosPanel(QWidget):
                 f"border: 1px solid {COLORS['ok']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['ok']};")
+            lin_word = L("linear", "γραμμική")
             self.s3_summary_lbl.setText(
-                f"<b>FEASIBLE</b> · Required LNA Gain = <b>{res.required_lna_gain_db:.2f} dB</b> "
-                f"({res.required_lna_gain_linear:.3g} linear)<br>"
-                f"Baseline SNR<sub>out</sub> = {_fmt(res.baseline.snr_out_db)} dB → "
-                f"Target = {_fmt(res.target_snr_out_db)} dB (+{res.target_delta_snr_db:.2f} dB) &nbsp;|&nbsp; "
-                f"Physical Ceiling = +{_fmt(res.max_achievable_delta_snr_db)} dB"
+                f"<b>{L('FEASIBLE', 'ΕΦΙΚΤΟ')}</b> · {L('Required LNA Gain =', 'Απαιτούμενη Απολαβή LNA =')} <b>{res.required_lna_gain_db:.2f} dB</b> "
+                f"({res.required_lna_gain_linear:.3g} {lin_word})<br>"
+                f"{L('Baseline', 'Βάση')} SNR<sub>out</sub> = {_fmt(res.baseline.snr_out_db)} dB → "
+                f"{L('Target', 'Στόχος')} = {_fmt(res.target_snr_out_db)} dB (+{res.target_delta_snr_db:.2f} dB) &nbsp;|&nbsp; "
+                f"{L('Physical Ceiling =', 'Φυσικό Όριο =')} +{_fmt(res.max_achievable_delta_snr_db)} dB"
             )
         else:
             self.s3_status_card.setStyleSheet(
@@ -1052,8 +1188,8 @@ class ScenariosPanel(QWidget):
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.s3_summary_lbl.setText(
-                f"<b>INFEASIBLE TARGET</b> (+{res.target_delta_snr_db:.2f} dB &gt; "
-                f"+{_fmt(res.max_achievable_delta_snr_db)} dB ceiling)<br>"
+                f"<b>{L('INFEASIBLE TARGET', 'ΑΝΕΦΙΚΤΟΣ ΣΤΟΧΟΣ')}</b> (+{res.target_delta_snr_db:.2f} dB &gt; "
+                f"+{_fmt(res.max_achievable_delta_snr_db)} dB {L('ceiling', 'όριο')})<br>"
                 f"{html.escape(res.infeasibility_reason or '')}"
             )
 

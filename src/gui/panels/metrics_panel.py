@@ -25,6 +25,7 @@ from src.engine.calculator import ChainAnalysisResult
 from src.engine.constants import format_frequency
 from src.gui.glossary import bind_glossary, glossary_tooltip_html, refresh_glossary_widgets
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS, get_mono_font_family
+from src.i18n import L, translate_architecture
 
 
 def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
@@ -79,13 +80,17 @@ class _KpiCard(QFrame):
 
         self.value_lbl = QLabel("—")
         self.value_lbl.setObjectName("monoTelemetry")
-        self.sub_lbl = QLabel("Waiting for valid chain")
+        self.sub_lbl = QLabel(L("Waiting for valid chain", "Αναμονή έγκυρης αλυσίδας"))
         self.sub_lbl.setTextFormat(Qt.TextFormat.RichText)
 
         layout.addLayout(top_row)
         layout.addWidget(self.value_lbl)
         layout.addWidget(self.sub_lbl)
         self.refresh_theme()
+
+    def set_title(self, title: str) -> None:
+        """Update KPI card title label for the active language."""
+        self.title_lbl.setText(title)
 
     def refresh_theme(self) -> None:
         """Apply active dark/light palette colors to this KPI card."""
@@ -143,23 +148,25 @@ class MetricsPanel(QWidget):
 
     stageRowClicked = Signal(str)
 
-    _COLUMNS = [
-        "#",
-        "Stage",
-        "Block Type",
-        "Gain (dB)",
-        "Noise Temp (K)",
-        "Noise Fig. (dB)",
-        "Prev. Gain (dB)",
-        "Friis ΔT (K)",
-        "Noise Share",
-        "Cum. Noise (K)",
-        "Cum. NF (dB)",
-        "Signal Out (dBW)",
-        "Noise Out (dBW)",
-        "SNR Out (dB)",
-        "Output Freq",
-    ]
+    @staticmethod
+    def _columns() -> list[str]:
+        return [
+            "#",
+            L("Stage", "Βαθμίδα"),
+            L("Block Type", "Τύπος"),
+            L("Gain (dB)", "Απολαβή (dB)"),
+            L("Noise Temp (K)", "Θερμ. Θορύβου (K)"),
+            L("Noise Fig. (dB)", "Δείκτης Θορύβου (dB)"),
+            L("Prev. Gain (dB)", "Προηγ. Απολαβή (dB)"),
+            L("Friis ΔT (K)", "Συμβολή Friis ΔT (K)"),
+            L("Noise Share", "Ποσοστό Θορύβου"),
+            L("Cum. Noise (K)", "Αθρ. Θόρυβος (K)"),
+            L("Cum. NF (dB)", "Αθρ. NF (dB)"),
+            L("Signal Out (dBW)", "Έξοδος Σήματος (dBW)"),
+            L("Noise Out (dBW)", "Έξοδος Θορύβου (dBW)"),
+            L("SNR Out (dB)", "SNR Εξόδου (dB)"),
+            L("Output Freq", "Συχνότητα Εξόδου"),
+        ]
 
     _COLUMN_GLOSSARY_KEYS = [
         "stage_index",
@@ -202,12 +209,19 @@ class MetricsPanel(QWidget):
         # Header / status banner
         header_row = QHBoxLayout()
         header_row.setSpacing(10)
-        self.arch_lbl = QLabel("RECEIVER CHAIN METRICS")
+        self.arch_lbl = QLabel(L("RECEIVER CHAIN METRICS", "ΜΕΤΡΙΚΕΣ ΑΛΥΣΙΔΑΣ ΔΕΚΤΗ"))
         self.arch_lbl.setObjectName("sectionHeader")
-        self.summary_strip_lbl = QLabel("No active simulation results.")
+        self.summary_strip_lbl = QLabel(
+            L("No active simulation results.", "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης.")
+        )
         self.summary_strip_lbl.setObjectName("monoTelemetry")
         self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
-        self._hover_hint = QLabel("ⓘ Hover any metric or column header for its definition & LaTeX formula")
+        self._hover_hint = QLabel(
+            L(
+                "ⓘ Hover any metric or column header for its definition & LaTeX formula",
+                "ⓘ Περάστε το δείκτη πάνω από κάθε μετρική ή στήλη για ορισμό & τύπο LaTeX",
+            )
+        )
         header_row.addWidget(self.arch_lbl)
         header_row.addSpacing(8)
         header_row.addWidget(self.summary_strip_lbl, 1)
@@ -219,49 +233,49 @@ class MetricsPanel(QWidget):
         kpi_grid.setSpacing(8)
 
         self.card_tcomp = _KpiCard(
-            "Composite Noise Temp (T<sub>comp</sub>)",
+            L("Composite Noise Temp (T<sub>comp</sub>)", "Σύνθετη Θερμ. Θορύβου (T<sub>comp</sub>)"),
             COLORS["accent"],
             accent_key="accent",
             glossary_key="t_comp",
         )
         self.card_nfcomp = _KpiCard(
-            "Composite Noise Figure (NF<sub>comp</sub>)",
+            L("Composite Noise Figure (NF<sub>comp</sub>)", "Σύνθετος Δείκτης Θορύβου (NF<sub>comp</sub>)"),
             COLORS["info"],
             accent_key="info",
             glossary_key="nf_comp",
         )
         self.card_tsys = _KpiCard(
-            "System Noise Temp (T<sub>sys</sub>)",
+            L("System Noise Temp (T<sub>sys</sub>)", "Θερμ. Θορύβου Συστήματος (T<sub>sys</sub>)"),
             COLORS["ok"],
             accent_key="ok",
             glossary_key="t_sys",
         )
         self.card_gt = _KpiCard(
-            "Figure of Merit (G/T)",
+            L("Figure of Merit (G/T)", "Δείκτης Απόδοσης (G/T)"),
             COLORS["kpi_purple"],
             accent_key="kpi_purple",
             glossary_key="g_over_t",
         )
         self.card_n0 = _KpiCard(
-            "Noise Spectral Density (N<sub>0</sub>)",
+            L("Noise Spectral Density (N<sub>0</sub>)", "Φασματική Πυκνότητα Θορύβου (N<sub>0</sub>)"),
             COLORS["warning"],
             accent_key="warning",
             glossary_key="n0",
         )
         self.card_noise_pwr = _KpiCard(
-            "Total Noise Power (N<sub>out</sub>)",
+            L("Total Noise Power (N<sub>out</sub>)", "Συνολική Ισχύς Θορύβου (N<sub>out</sub>)"),
             COLORS["warning"],
             accent_key="warning",
             glossary_key="noise_power",
         )
         self.card_snr = _KpiCard(
-            "Output SNR &amp; Chain ΔSNR",
+            L("Output SNR &amp; Chain ΔSNR", "SNR Εξόδου &amp; ΔSNR Αλυσίδας"),
             COLORS["ok"],
             accent_key="ok",
             glossary_key="snr",
         )
         self.card_gain = _KpiCard(
-            "Net Chain Gain (G/L)",
+            L("Net Chain Gain (G/L)", "Καθαρή Απολαβή Αλυσίδας (G/L)"),
             COLORS["kpi_blue"],
             accent_key="kpi_blue",
             glossary_key="net_gain",
@@ -290,7 +304,9 @@ class MetricsPanel(QWidget):
         lna_layout.setSpacing(6)
 
         lna_top = QHBoxLayout()
-        self._lna_badge = QLabel("WITH LNA vs. WITHOUT LNA IMPACT")
+        self._lna_badge = QLabel(
+            L("WITH LNA vs. WITHOUT LNA IMPACT", "ΕΠΙΔΡΑΣΗ LNA: ΜΕ LNA vs. ΧΩΡΙΣ LNA")
+        )
         self.lna_delta_snr_lbl = QLabel("ΔSNR = —")
         self.lna_delta_snr_lbl.setObjectName("monoTelemetry")
         lna_top.addWidget(self._lna_badge)
@@ -307,17 +323,25 @@ class MetricsPanel(QWidget):
 
         # Stage-by-Stage Table
         table_header_row = QHBoxLayout()
-        table_title = QLabel("STAGE-BY-STAGE FRIIS BREAKDOWN")
-        table_title.setObjectName("sectionHeader")
-        self._table_hint = QLabel("Click any row to highlight & inspect that stage • ★ = Dominant noise contributor (>50%)")
-        table_header_row.addWidget(table_title)
+        self._table_title = QLabel(
+            L("STAGE-BY-STAGE FRIIS BREAKDOWN", "ΑΝΑΛΥΣΗ FRIIS ΑΝΑ ΒΑΘΜΙΔΑ")
+        )
+        self._table_title.setObjectName("sectionHeader")
+        self._table_hint = QLabel(
+            L(
+                "Click any row to highlight & inspect that stage • ★ = Dominant noise contributor (>50%)",
+                "Κάντε κλικ σε γραμμή για επιλογή & επιθεώρηση βαθμίδας • ★ = Κυρίαρχος θόρυβος (>50%)",
+            )
+        )
+        table_header_row.addWidget(self._table_title)
         table_header_row.addSpacing(8)
         table_header_row.addWidget(self._table_hint)
         table_header_row.addStretch()
         layout.addLayout(table_header_row)
 
-        self.stage_table = QTableWidget(0, len(self._COLUMNS))
-        self.stage_table.setHorizontalHeaderLabels(self._COLUMNS)
+        cols = self._columns()
+        self.stage_table = QTableWidget(0, len(cols))
+        self.stage_table.setHorizontalHeaderLabels(cols)
         for col_idx, glossary_key in enumerate(self._COLUMN_GLOSSARY_KEYS):
             hdr_item = self.stage_table.horizontalHeaderItem(col_idx)
             if hdr_item is not None:
@@ -369,16 +393,70 @@ class MetricsPanel(QWidget):
         self._apply_theme_styles()
         self.update_metrics(self._last_analysis)
 
+    def retranslate_ui(self) -> None:
+        """Refresh headers, KPI card titles, table columns, and glossary tooltips."""
+        self.arch_lbl.setText(L("RECEIVER CHAIN METRICS", "ΜΕΤΡΙΚΕΣ ΑΛΥΣΙΔΑΣ ΔΕΚΤΗ"))
+        self._hover_hint.setText(
+            L(
+                "ⓘ Hover any metric or column header for its definition & LaTeX formula",
+                "ⓘ Περάστε το δείκτη πάνω από κάθε μετρική ή στήλη για ορισμό & τύπο LaTeX",
+            )
+        )
+        self.card_tcomp.set_title(
+            L("Composite Noise Temp (T<sub>comp</sub>)", "Σύνθετη Θερμ. Θορύβου (T<sub>comp</sub>)")
+        )
+        self.card_nfcomp.set_title(
+            L("Composite Noise Figure (NF<sub>comp</sub>)", "Σύνθετος Δείκτης Θορύβου (NF<sub>comp</sub>)")
+        )
+        self.card_tsys.set_title(
+            L("System Noise Temp (T<sub>sys</sub>)", "Θερμ. Θορύβου Συστήματος (T<sub>sys</sub>)")
+        )
+        self.card_gt.set_title(L("Figure of Merit (G/T)", "Δείκτης Απόδοσης (G/T)"))
+        self.card_n0.set_title(
+            L("Noise Spectral Density (N<sub>0</sub>)", "Φασματική Πυκνότητα Θορύβου (N<sub>0</sub>)")
+        )
+        self.card_noise_pwr.set_title(
+            L("Total Noise Power (N<sub>out</sub>)", "Συνολική Ισχύς Θορύβου (N<sub>out</sub>)")
+        )
+        self.card_snr.set_title(
+            L("Output SNR &amp; Chain ΔSNR", "SNR Εξόδου &amp; ΔSNR Αλυσίδας")
+        )
+        self.card_gain.set_title(
+            L("Net Chain Gain (G/L)", "Καθαρή Απολαβή Αλυσίδας (G/L)")
+        )
+        self._lna_badge.setText(
+            L("WITH LNA vs. WITHOUT LNA IMPACT", "ΕΠΙΔΡΑΣΗ LNA: ΜΕ LNA vs. ΧΩΡΙΣ LNA")
+        )
+        self._table_title.setText(
+            L("STAGE-BY-STAGE FRIIS BREAKDOWN", "ΑΝΑΛΥΣΗ FRIIS ΑΝΑ ΒΑΘΜΙΔΑ")
+        )
+        self._table_hint.setText(
+            L(
+                "Click any row to highlight & inspect that stage • ★ = Dominant noise contributor (>50%)",
+                "Κάντε κλικ σε γραμμή για επιλογή & επιθεώρηση βαθμίδας • ★ = Κυρίαρχος θόρυβος (>50%)",
+            )
+        )
+        self.stage_table.setHorizontalHeaderLabels(self._columns())
+        for col_idx, glossary_key in enumerate(self._COLUMN_GLOSSARY_KEYS):
+            hdr_item = self.stage_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None:
+                hdr_item.setToolTip(glossary_tooltip_html(glossary_key))
+        refresh_glossary_widgets(self)
+        self.update_metrics(self._last_analysis)
+
     def update_metrics(self, result: Optional[ChainAnalysisResult]) -> None:
         """Populate all KPI cards, LNA comparison card, and stage-by-stage table."""
         self._last_analysis = result
         if result is None:
             self.summary_strip_lbl.setText(
-                "Simulation unavailable — resolve errors in the Diagnostics tab."
+                L(
+                    "Simulation unavailable — resolve errors in the Diagnostics tab.",
+                    "Μη διαθέσιμη προσομοίωση — επιλύστε τα σφάλματα στην καρτέλα Διαγνωστικά.",
+                )
             )
             self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['warning']};")
             for card in self._kpi_cards:
-                card.set_values("—", "No valid chain result")
+                card.set_values("—", L("No valid chain result", "Χωρίς έγκυρη αλυσίδα"))
             self.lna_comparison_card.setVisible(False)
             self.stage_table.setRowCount(0)
             return
@@ -387,20 +465,25 @@ class MetricsPanel(QWidget):
         out_txt = format_frequency(result.final_freq_hz)
         bw_txt = format_frequency(result.bandwidth_hz)
         self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+        arch_disp = translate_architecture(result.architecture_type)
+        mixer_word = (
+            L(f"mixer{'s' if result.mixer_count != 1 else ''}", "μίκτης" if result.mixer_count == 1 else "μίκτες")
+        )
+        stage_word = L("stages", "βαθμίδες")
         self.summary_strip_lbl.setText(
-            f"{result.architecture_type} ({result.mixer_count} mixer{'s' if result.mixer_count != 1 else ''}) | "
-            f"{rf_txt} → {out_txt} | B = {bw_txt} | {len(result.stages)} stages"
+            f"{arch_disp} ({result.mixer_count} {mixer_word}) | "
+            f"{rf_txt} → {out_txt} | B = {bw_txt} | {len(result.stages)} {stage_word}"
         )
 
         # Populate 8 KPI cards
         self.card_tcomp.set_values(
             f"{_fmt(result.t_comp_k)} K",
-            f"F<sub>comp</sub> = {_fmt(result.f_comp_linear, 4)} (receiver only)",
+            f"F<sub>comp</sub> = {_fmt(result.f_comp_linear, 4)} ({L('receiver only', 'μόνο δέκτης')})",
             value_color_key="accent",
         )
         self.card_nfcomp.set_values(
             f"{_fmt(result.nf_comp_db)} dB",
-            "Cascaded Noise Figure (RF → IF)",
+            L("Cascaded Noise Figure (RF → IF)", "Συνολικός Δείκτης Θορύβου (RF → IF)"),
             value_color_key="info",
         )
         self.card_tsys.set_values(
@@ -410,17 +493,18 @@ class MetricsPanel(QWidget):
         )
         self.card_gt.set_values(
             f"{_fmt(result.g_over_t_db_k)} dB/K",
-            f"Antenna Gain G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} dBi",
+            f"{L('Antenna Gain', 'Απολαβή Κεραίας')} G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} dBi",
             value_color_key="kpi_purple_val",
         )
+        in_lbl = L("In:", "Είσ.:")
         self.card_n0.set_values(
             f"{_fmt(result.n0_output_dbw_per_hz)} dBW/Hz",
-            f"In: {_fmt(result.n0_input_dbw_per_hz)} dBW/Hz ({result.n0_output_w_per_hz:.2e} W/Hz)",
+            f"{in_lbl} {_fmt(result.n0_input_dbw_per_hz)} dBW/Hz ({result.n0_output_w_per_hz:.2e} W/Hz)",
             value_color_key="warning",
         )
         self.card_noise_pwr.set_values(
             f"{_fmt(result.noise_out_dbw)} dBW",
-            f"In: {_fmt(result.noise_in_dbw)} dBW | {result.noise_out_dbm:.2f} dBm",
+            f"{in_lbl} {_fmt(result.noise_in_dbw)} dBW | {result.noise_out_dbm:.2f} dBm",
             value_color_key="warning",
         )
         snr_key = "ok" if result.snr_out_db >= 10.0 else "warning"
@@ -448,16 +532,19 @@ class MetricsPanel(QWidget):
                 f"font-size: 13px; font-weight: 700; color: {delta_color};"
             )
             self.lna_delta_snr_lbl.setText(
-                f"SNR Gain with LNA: {_fmt(comp.delta_snr_lna_db, signed=True)} dB"
+                f"{L('SNR Gain with LNA:', 'Κέρδος SNR με LNA:')} {_fmt(comp.delta_snr_lna_db, signed=True)} dB"
             )
+            w_lna = L("with LNA", "με LNA")
+            wo_lna = L("no LNA", "χωρίς LNA")
+            vs_txt = L("vs", "έναντι")
             self.lna_details_lbl.setText(
-                f"<b>NF<sub>comp</sub>:</b> {_fmt(comp.with_lna_nf_comp_db)} dB (with LNA) vs "
-                f"{_fmt(comp.without_lna_nf_comp_db)} dB (no LNA) [Δ = {_fmt(comp.delta_nf_db, signed=True)} dB] &nbsp;|&nbsp; "
-                f"<b>T<sub>comp</sub>:</b> {_fmt(comp.with_lna_t_comp_k)} K vs {_fmt(comp.without_lna_t_comp_k)} K<br>"
-                f"<b>T<sub>sys</sub>:</b> {_fmt(comp.with_lna_t_sys_k)} K vs {_fmt(comp.without_lna_t_sys_k)} K "
+                f"<b>NF<sub>comp</sub>:</b> {_fmt(comp.with_lna_nf_comp_db)} dB ({w_lna}) {vs_txt} "
+                f"{_fmt(comp.without_lna_nf_comp_db)} dB ({wo_lna}) [Δ = {_fmt(comp.delta_nf_db, signed=True)} dB] &nbsp;|&nbsp; "
+                f"<b>T<sub>comp</sub>:</b> {_fmt(comp.with_lna_t_comp_k)} K {vs_txt} {_fmt(comp.without_lna_t_comp_k)} K<br>"
+                f"<b>T<sub>sys</sub>:</b> {_fmt(comp.with_lna_t_sys_k)} K {vs_txt} {_fmt(comp.without_lna_t_sys_k)} K "
                 f"[Δ = {_fmt(comp.delta_tsys_k, signed=True)} K] &nbsp;|&nbsp; "
-                f"<b>SNR<sub>out</sub>:</b> {_fmt(comp.with_lna_snr_out_db)} dB vs {_fmt(comp.without_lna_snr_out_db)} dB &nbsp;|&nbsp; "
-                f"<b>G/T:</b> {_fmt(comp.with_lna_g_over_t_db_k)} vs {_fmt(comp.without_lna_g_over_t_db_k)} dB/K"
+                f"<b>SNR<sub>out</sub>:</b> {_fmt(comp.with_lna_snr_out_db)} dB {vs_txt} {_fmt(comp.without_lna_snr_out_db)} dB &nbsp;|&nbsp; "
+                f"<b>G/T:</b> {_fmt(comp.with_lna_g_over_t_db_k)} {vs_txt} {_fmt(comp.without_lna_g_over_t_db_k)} dB/K"
             )
 
         # Stage-by-Stage Table

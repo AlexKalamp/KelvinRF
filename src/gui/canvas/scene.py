@@ -33,6 +33,7 @@ from src.engine.models import (
 )
 from src.engine.validator import Severity, ValidationReport
 from src.gui.theme import BLOCK_LABELS, COLORS
+from src.i18n import L
 
 from .block_item import BlockGraphicsItem, GRID_SIZE, PortItem, PortRole
 from .wire_item import TempWireItem, WireGraphicsItem
@@ -396,42 +397,68 @@ class ReceiverCanvasScene(QGraphicsScene):
         blk_b = port_b.parent_block_item.block
         if blk_a is blk_b:
             return (
-                "Cannot connect a block to itself",
-                f"Drag the wire from '{blk_a.name}' to a compatible port on another block.",
+                L("Cannot connect a block to itself", "Αδύνατη η σύνδεση μιας βαθμίδας με τον εαυτό της"),
+                L(
+                    f"Drag the wire from '{blk_a.name}' to a compatible port on another block.",
+                    f"Σύρετε το καλώδιο από το '{blk_a.name}' σε συμβατή θύρα άλλης βαθμίδας.",
+                ),
             )
         if (isinstance(blk_a, LocalOscillatorBlock) and isinstance(blk_b, LNBBlock)) or (
             isinstance(blk_b, LocalOscillatorBlock) and isinstance(blk_a, LNBBlock)
         ):
             lnb = blk_b if isinstance(blk_b, LNBBlock) else blk_a
             return (
-                "LNB uses an internal Local Oscillator",
-                f"'{lnb.name}' has an integrated LO (adjust it in the Inspector). "
-                "External Local Oscillators only connect to a Mixer's bottom LO port.",
+                L("LNB uses an internal Local Oscillator", "Το LNB διαθέτει εσωτερικό Τοπικό Ταλαντωτή"),
+                L(
+                    f"'{lnb.name}' has an integrated LO (adjust it in the Inspector). "
+                    "External Local Oscillators only connect to a Mixer's bottom LO port.",
+                    f"Το '{lnb.name}' έχει ενσωματωμένο LO (ρυθμίστε το στον Επιθεωρητή). "
+                    "Οι εξωτερικοί Τοπικοί Ταλαντωτές συνδέονται μόνο στην κάτω θύρα LO ενός Μίκτη.",
+                ),
             )
         if port_a.connection_kind != port_b.connection_kind:
             return (
-                "Cannot connect LO port to RF/IF Signal port",
-                "Connect a Local Oscillator's top pink port strictly to a Mixer's bottom LO port, "
-                "and wire RF/IF stages left-to-right via blue Signal ports.",
+                L(
+                    "Cannot connect LO port to RF/IF Signal port",
+                    "Αδύνατη η σύνδεση θύρας LO με θύρα σήματος RF/IF",
+                ),
+                L(
+                    "Connect a Local Oscillator's top pink port strictly to a Mixer's bottom LO port, "
+                    "and wire RF/IF stages left-to-right via blue Signal ports.",
+                    "Συνδέστε την επάνω ροζ θύρα του Τοπικού Ταλαντωτή αποκλειστικά με την κάτω θύρα LO ενός Μίκτη "
+                    "και συνδέστε τις βαθμίδες RF/IF από αριστερά προς τα δεξιά μέσω των μπλε θυρών σήματος.",
+                ),
             )
         if port_a.is_output and port_b.is_output:
             if port_a.connection_kind == ConnectionKind.LO:
                 return (
-                    "Cannot connect two LO output ports",
-                    "Drag from a Local Oscillator's top LO output to a Mixer's bottom LO input.",
+                    L("Cannot connect two LO output ports", "Αδύνατη η σύνδεση δύο θυρών εξόδου LO"),
+                    L(
+                        "Drag from a Local Oscillator's top LO output to a Mixer's bottom LO input.",
+                        "Σύρετε από την επάνω έξοδο LO ενός Τοπικού Ταλαντωτή προς την κάτω είσοδο LO ενός Μίκτη.",
+                    ),
                 )
             return (
-                "Cannot connect two Signal Output ports",
-                f"Connect '{blk_a.name}' Signal Out (right port) to a stage's Signal In (left port).",
+                L("Cannot connect two Signal Output ports", "Αδύνατη η σύνδεση δύο θυρών εξόδου σήματος"),
+                L(
+                    f"Connect '{blk_a.name}' Signal Out (right port) to a stage's Signal In (left port).",
+                    f"Συνδέστε την έξοδο σήματος του '{blk_a.name}' (δεξιά θύρα) στην είσοδο σήματος μιας βαθμίδας (αριστερή θύρα).",
+                ),
             )
         if port_a.connection_kind == ConnectionKind.LO:
             return (
-                "Cannot connect two LO input ports",
-                "Drag from a Local Oscillator's top LO output to a Mixer's bottom LO input.",
+                L("Cannot connect two LO input ports", "Αδύνατη η σύνδεση δύο θυρών εισόδου LO"),
+                L(
+                    "Drag from a Local Oscillator's top LO output to a Mixer's bottom LO input.",
+                    "Σύρετε από την επάνω έξοδο LO ενός Τοπικού Ταλαντωτή προς την κάτω είσοδο LO ενός Μίκτη.",
+                ),
             )
         return (
-            "Cannot connect two Signal Input ports",
-            "Drag from an upstream stage's right Signal Out port to the next stage's left Signal In port.",
+            L("Cannot connect two Signal Input ports", "Αδύνατη η σύνδεση δύο θυρών εισόδου σήματος"),
+            L(
+                "Drag from an upstream stage's right Signal Out port to the next stage's left Signal In port.",
+                "Σύρετε από τη δεξιά θύρα εξόδου σήματος μιας προηγούμενης βαθμίδας στην αριστερή θύρα εισόδου σήματος της επόμενης.",
+            ),
         )
 
     def delete_block(self, block_id: str) -> None:
@@ -782,6 +809,12 @@ class ReceiverCanvasScene(QGraphicsScene):
         self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
         self.update()
 
+    def retranslate_ui(self) -> None:
+        """Refresh all block cards for the active language."""
+        for item in self.block_items.values():
+            item.retranslate_ui()
+        self.update()
+
     def focus_block(self, block_id: str) -> None:
         """Select a block on the canvas and center active views on it."""
         item = self.block_items.get(block_id)
@@ -847,13 +880,19 @@ class ReceiverCanvasScene(QGraphicsScene):
         wire_sev: dict[str, Severity] = {}
         wire_msgs: dict[str, list[str]] = {}
         if report is not None:
+            sev_tags = {
+                Severity.ERROR: L("ERROR", "ΣΦΑΛΜΑ"),
+                Severity.WARNING: L("WARNING", "ΠΡΟΕΙΔΟΠΟΙΗΣΗ"),
+                Severity.INFO: L("INFO", "ΠΛΗΡΟΦΟΡΙΑ"),
+            }
             for issue in report.issues:
-                parts = [f"[{issue.severity.value.upper()}] {issue.title}"]
+                sev_lbl = sev_tags.get(issue.severity, issue.severity.value.upper())
+                parts = [f"[{sev_lbl}] {issue.title}"]
                 if issue.location:
-                    parts.append(f"Location: {issue.location}")
+                    parts.append(f"{L('Location:', 'Θέση:')} {issue.location}")
                 parts.append(issue.message)
                 if issue.suggestion:
-                    parts.append(f"Suggested fix: {issue.suggestion}")
+                    parts.append(f"{L('Suggested fix:', 'Προτεινόμενη λύση:')} {issue.suggestion}")
                 tip = "\n".join(parts)
 
                 for bid in issue.block_ids:

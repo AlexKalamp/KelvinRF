@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from src.engine.validator import DiagnosticIssue, Severity, ValidationReport
 from src.gui.theme import COLORS
+from src.i18n import L
 
 
 _SEVERITY_ORDER: dict[Severity, int] = {
@@ -29,10 +30,10 @@ _SEVERITY_ORDER: dict[Severity, int] = {
 def _severity_meta(severity: Severity) -> tuple[str, str, str]:
     """Return (label, foreground hex, background hex) for diagnostic severity in active theme."""
     if severity == Severity.ERROR:
-        return ("ERROR", COLORS["error"], COLORS["error_bg"])
+        return (L("ERROR", "ΣΦΑΛΜΑ"), COLORS["error"], COLORS["error_bg"])
     if severity == Severity.WARNING:
-        return ("WARNING", COLORS["warning"], COLORS["warning_bg"])
-    return ("INFO", COLORS["info"], COLORS["info_bg"])
+        return (L("WARNING", "ΠΡΟΕΙΔΟΠΟΙΗΣΗ"), COLORS["warning"], COLORS["warning_bg"])
+    return (L("INFO", "ΠΛΗΡΟΦΟΡΙΑ"), COLORS["info"], COLORS["info_bg"])
 
 
 class DiagnosticsPanel(QWidget):
@@ -52,6 +53,11 @@ class DiagnosticsPanel(QWidget):
         """Rebuild diagnostic cards and status pills using active theme colors."""
         self.update_report(self._last_report)
 
+    def retranslate_ui(self) -> None:
+        """Refresh static labels and rebuild diagnostic cards for active language."""
+        self._title_lbl.setText(L("TOPOLOGY & SANITY DIAGNOSTICS", "ΔΙΑΓΝΩΣΤΙΚΑ ΤΟΠΟΛΟΓΙΑΣ & ΕΛΕΓΧΟΙ"))
+        self.update_report(self._last_report)
+
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 10, 12, 10)
@@ -64,15 +70,16 @@ class DiagnosticsPanel(QWidget):
         bar_layout.setContentsMargins(12, 8, 12, 8)
         bar_layout.setSpacing(10)
 
-        title = QLabel("TOPOLOGY & SANITY DIAGNOSTICS")
+        title = QLabel(L("TOPOLOGY & SANITY DIAGNOSTICS", "ΔΙΑΓΝΩΣΤΙΚΑ ΤΟΠΟΛΟΓΙΑΣ & ΕΛΕΓΧΟΙ"))
         title.setObjectName("sectionHeader")
+        self._title_lbl = title
         bar_layout.addWidget(title)
         bar_layout.addSpacing(8)
 
-        self.errors_count_lbl = QLabel("0 Errors")
-        self.warnings_count_lbl = QLabel("0 Warnings")
-        self.infos_count_lbl = QLabel("0 Info")
-        self.overall_status_lbl = QLabel("Waiting for validation")
+        self.errors_count_lbl = QLabel(L("0 Errors", "0 Σφάλματα"))
+        self.warnings_count_lbl = QLabel(L("0 Warnings", "0 Προειδοποιήσεις"))
+        self.infos_count_lbl = QLabel(L("0 Info", "0 Πληροφορίες"))
+        self.overall_status_lbl = QLabel(L("Waiting for validation", "Αναμονή επικύρωσης"))
         self.overall_status_lbl.setStyleSheet(
             f"font-size: 12px; font-weight: 600; color: {COLORS['text_secondary']};"
         )
@@ -122,10 +129,10 @@ class DiagnosticsPanel(QWidget):
             self._style_count_pill(self.errors_count_lbl, 0, COLORS["error"], COLORS["error_bg"])
             self._style_count_pill(self.warnings_count_lbl, 0, COLORS["warning"], COLORS["warning_bg"])
             self._style_count_pill(self.infos_count_lbl, 0, COLORS["info"], COLORS["info_bg"])
-            self.errors_count_lbl.setText("0 Errors")
-            self.warnings_count_lbl.setText("0 Warnings")
-            self.infos_count_lbl.setText("0 Info")
-            self.overall_status_lbl.setText("No topology loaded")
+            self.errors_count_lbl.setText(L("0 Errors", "0 Σφάλματα"))
+            self.warnings_count_lbl.setText(L("0 Warnings", "0 Προειδοποιήσεις"))
+            self.infos_count_lbl.setText(L("0 Info", "0 Πληροφορίες"))
+            self.overall_status_lbl.setText(L("No topology loaded", "Δεν φορτώθηκε τοπολογία"))
             self.overall_status_lbl.setStyleSheet(f"color: {COLORS['text_muted']}; font-weight: 600;")
             return
 
@@ -133,27 +140,54 @@ class DiagnosticsPanel(QWidget):
         n_warn = len(report.warnings)
         n_info = len(report.infos)
 
-        self.errors_count_lbl.setText(f"{n_err} Error{'s' if n_err != 1 else ''}")
-        self.warnings_count_lbl.setText(f"{n_warn} Warning{'s' if n_warn != 1 else ''}")
-        self.infos_count_lbl.setText(f"{n_info} Info")
+        self.errors_count_lbl.setText(
+            L(
+                f"{n_err} Error{'s' if n_err != 1 else ''}",
+                f"{n_err} Σφάλμα" if n_err == 1 else f"{n_err} Σφάλματα",
+            )
+        )
+        self.warnings_count_lbl.setText(
+            L(
+                f"{n_warn} Warning{'s' if n_warn != 1 else ''}",
+                f"{n_warn} Προειδοποίηση" if n_warn == 1 else f"{n_warn} Προειδοποιήσεις",
+            )
+        )
+        self.infos_count_lbl.setText(
+            L(
+                f"{n_info} Info",
+                f"{n_info} Πληροφορία" if n_info == 1 else f"{n_info} Πληροφορίες",
+            )
+        )
 
         self._style_count_pill(self.errors_count_lbl, n_err, COLORS["error"], COLORS["error_bg"])
         self._style_count_pill(self.warnings_count_lbl, n_warn, COLORS["warning"], COLORS["warning_bg"])
         self._style_count_pill(self.infos_count_lbl, n_info, COLORS["info"], COLORS["info_bg"])
 
         if not report.can_simulate:
-            self.overall_status_lbl.setText("Simulation Blocked (Fix Errors)")
+            self.overall_status_lbl.setText(
+                L("Simulation Blocked (Fix Errors)", "Αποκλεισμός Προσομοίωσης (Διορθώστε τα Σφάλματα)")
+            )
             self.overall_status_lbl.setStyleSheet(f"color: {COLORS['error']}; font-weight: 700;")
         elif n_err > 0:
             self.overall_status_lbl.setText(
-                f"{n_err} Critical Design Error{'s' if n_err != 1 else ''}"
+                L(
+                    f"{n_err} Critical Design Error{'s' if n_err != 1 else ''}",
+                    f"{n_err} Κρίσιμο Σφάλμα Σχεδίασης" if n_err == 1 else f"{n_err} Κρίσιμα Σφάλματα Σχεδίασης",
+                )
             )
             self.overall_status_lbl.setStyleSheet(f"color: {COLORS['error']}; font-weight: 700;")
         elif n_warn > 0:
-            self.overall_status_lbl.setText(f"Valid with {n_warn} Warning{'s' if n_warn != 1 else ''}")
+            self.overall_status_lbl.setText(
+                L(
+                    f"Valid with {n_warn} Warning{'s' if n_warn != 1 else ''}",
+                    f"Έγκυρο με {n_warn} Προειδοποίηση" if n_warn == 1 else f"Έγκυρο με {n_warn} Προειδοποιήσεις",
+                )
+            )
             self.overall_status_lbl.setStyleSheet(f"color: {COLORS['warning']}; font-weight: 700;")
         else:
-            self.overall_status_lbl.setText("All Sanity Checks Passed")
+            self.overall_status_lbl.setText(
+                L("All Sanity Checks Passed", "Όλοι οι Έλεγχοι Ορθότητας Πέτυχαν")
+            )
             self.overall_status_lbl.setStyleSheet(f"color: {COLORS['ok']}; font-weight: 700;")
 
         if not report.issues:
@@ -169,13 +203,19 @@ class DiagnosticsPanel(QWidget):
             ok_layout = QVBoxLayout(ok_card)
             ok_layout.setContentsMargins(12, 10, 12, 10)
             ok_layout.setSpacing(4)
-            ok_title = QLabel("No Topology or Parameter Issues Detected")
+            ok_title = QLabel(
+                L("No Topology or Parameter Issues Detected", "Δεν Εντοπίστηκαν Προβλήματα Τοπολογίας ή Παραμέτρων")
+            )
             ok_title.setStyleSheet(
                 f"font-size: 13px; font-weight: 700; color: {COLORS['ok']};"
             )
             ok_body = QLabel(
-                "The receiver chain has a valid Rx Antenna → Output signal path, valid LO "
-                "connections for all Mixers, proper LNA placement, and physical RF parameters."
+                L(
+                    "The receiver chain has a valid Rx Antenna → Output signal path, valid LO "
+                    "connections for all Mixers, proper LNA placement, and physical RF parameters.",
+                    "Η αλυσίδα δέκτη διαθέτει έγκυρη διαδρομή σήματος Κεραία Λήψης → Έξοδος, "
+                    "έγκυρες συνδέσεις LO για όλους τους Μίκτες, σωστή τοποθέτηση LNA και φυσικές παραμέτρους RF.",
+                )
             )
             ok_body.setWordWrap(True)
             ok_body.setStyleSheet(f"font-size: 12px; color: {COLORS['text_secondary']};")
@@ -240,7 +280,7 @@ class DiagnosticsPanel(QWidget):
         head_row.addWidget(title_lbl, 1)
 
         if issue.blocks_simulation:
-            blocked_lbl = QLabel("BLOCKS SIMULATION")
+            blocked_lbl = QLabel(L("BLOCKS SIMULATION", "ΑΠΟΚΛΕΙΣΜΟΣ ΠΡΟΣΟΜΟΙΩΣΗΣ"))
             blocked_lbl.setStyleSheet(
                 f"color: {COLORS['error']}; font-size: 10px; font-weight: 700; "
                 f"border: 1px solid {COLORS['error']}; border-radius: 4px; padding: 1px 6px;"
@@ -250,7 +290,7 @@ class DiagnosticsPanel(QWidget):
         layout.addLayout(head_row)
 
         if issue.location:
-            loc_lbl = QLabel(f"Location: {issue.location}")
+            loc_lbl = QLabel(f"{L('Location:', 'Θέση:')} {issue.location}")
             loc_lbl.setWordWrap(True)
             loc_lbl.setObjectName("monoTelemetry")
             loc_lbl.setStyleSheet(
@@ -275,7 +315,8 @@ class DiagnosticsPanel(QWidget):
             sugg_layout = QVBoxLayout(sugg_box)
             sugg_layout.setContentsMargins(9, 6, 9, 6)
             sugg_lbl = QLabel(
-                f"<span style='color:{COLORS['accent']}; font-weight:700;'>Suggested fix:</span> "
+                f"<span style='color:{COLORS['accent']}; font-weight:700;'>"
+                f"{L('Suggested fix:', 'Προτεινόμενη λύση:')}</span> "
                 f"{html.escape(issue.suggestion)}"
             )
             sugg_lbl.setTextFormat(Qt.TextFormat.RichText)
@@ -294,7 +335,9 @@ class DiagnosticsPanel(QWidget):
             foot_row = QHBoxLayout()
             foot_row.setSpacing(8)
             if not issue.location and issue.block_ids:
-                affected_lbl = QLabel(f"Affected block(s): {', '.join(issue.block_ids)}")
+                affected_lbl = QLabel(
+                    f"{L('Affected block(s):', 'Επηρεαζόμενες βαθμίδες:')} {', '.join(issue.block_ids)}"
+                )
                 affected_lbl.setObjectName("monoTelemetry")
                 affected_lbl.setStyleSheet(
                     f"font-size: 11px; color: {COLORS['text_secondary']};"
@@ -302,9 +345,12 @@ class DiagnosticsPanel(QWidget):
                 foot_row.addWidget(affected_lbl)
             foot_row.addStretch()
 
-            locate_btn = QPushButton("Locate on Canvas →")
+            locate_btn = QPushButton(L("Locate on Canvas →", "Εντοπισμός στον Καμβά →"))
             locate_btn.setToolTip(
-                "Select and focus all affected blocks and wires on the canvas"
+                L(
+                    "Select and focus all affected blocks and wires on the canvas",
+                    "Επιλογή και εστίαση όλων των επηρεαζόμενων βαθμίδων και συνδέσεων στον καμβά",
+                )
             )
             locate_btn.clicked.connect(
                 lambda _checked=False, iss=issue: self._emit_locate(iss)

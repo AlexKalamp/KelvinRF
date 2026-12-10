@@ -9,6 +9,8 @@ import math
 from pathlib import Path
 from typing import Optional, Sequence
 
+from src.i18n import L, block_label, translate_architecture
+
 from .calculator import ChainAnalysisResult
 from .constants import format_frequency
 from .models import ReceiverTopology
@@ -41,67 +43,77 @@ def _png_data_uri(png_bytes: bytes) -> str:
 
 
 def _stage_type_label(raw_value: str) -> str:
-    labels = {
-        "rx_antenna": "Rx Antenna",
-        "diplexer_omt": "Diplexer / OMT",
-        "lna": "LNA",
-        "lnb": "LNB",
-        "bandpass_filter": "Band-Pass Filter",
-        "cable": "Cable / Lossy Line",
-        "mixer": "Mixer",
-        "local_oscillator": "Local Oscillator",
-        "if_amplifier": "IF Amplifier",
-    }
-    return labels.get(raw_value, raw_value)
+    return block_label(raw_value)
 
 
 def _build_kpi_rows(analysis: ChainAnalysisResult) -> list[tuple[str, str, str, str]]:
     """Return 8 (title_html, primary_value, subtitle_html, accent_hex) KPI entries."""
     return [
         (
-            "Composite Noise Temp (T<sub>comp</sub>)",
+            L(
+                "Composite Noise Temp (T<sub>comp</sub>)",
+                "Σύνθετη Θερμοκρασία Θορύβου (T<sub>comp</sub>)",
+            ),
             f"{_fmt(analysis.t_comp_k)} K",
             f"F<sub>comp</sub> = {_fmt(analysis.f_comp_linear, 4)}",
             "#0284C7",
         ),
         (
-            "Composite Noise Figure (NF<sub>comp</sub>)",
+            L(
+                "Composite Noise Figure (NF<sub>comp</sub>)",
+                "Σύνθετος Δείκτης Θορύβου (NF<sub>comp</sub>)",
+            ),
             f"{_fmt(analysis.nf_comp_db)} dB",
-            "Cascaded RF → IF Noise Figure",
+            L("Cascaded RF → IF Noise Figure", "Αλυσιδωτός Δείκτης Θορύβου RF → IF"),
             "#0EA5E9",
         ),
         (
-            "System Noise Temp (T<sub>sys</sub>)",
+            L(
+                "System Noise Temp (T<sub>sys</sub>)",
+                "Θερμοκρασία Θορύβου Συστήματος (T<sub>sys</sub>)",
+            ),
             f"{_fmt(analysis.t_sys_k)} K",
             f"T<sub>A,eff</sub> = {_fmt(analysis.antenna_temp_k)} K + T<sub>comp</sub> = {_fmt(analysis.t_comp_k)} K",
             "#059669",
         ),
         (
-            "Figure of Merit (G/T)",
+            L("Figure of Merit (G/T)", "Δείκτης Αξίας (G/T)"),
             f"{_fmt(analysis.g_over_t_db_k)} dB/K",
-            f"Antenna Gain G<sub>rx,eff</sub> = {_fmt(analysis.antenna_gain_dbi)} dBi",
+            L(
+                f"Antenna Gain G<sub>rx,eff</sub> = {_fmt(analysis.antenna_gain_dbi)} dBi",
+                f"Κέρδος Κεραίας G<sub>rx,eff</sub> = {_fmt(analysis.antenna_gain_dbi)} dBi",
+            ),
             "#7C3AED",
         ),
         (
-            "Noise Spectral Density (N<sub>0</sub>)",
+            L(
+                "Noise Spectral Density (N<sub>0</sub>)",
+                "Φασματική Πυκνότητα Θορύβου (N<sub>0</sub>)",
+            ),
             f"{_fmt(analysis.n0_output_dbw_per_hz)} dBW/Hz",
-            f"Input N<sub>0</sub> = {_fmt(analysis.n0_input_dbw_per_hz)} dBW/Hz",
+            L(
+                f"Input N<sub>0</sub> = {_fmt(analysis.n0_input_dbw_per_hz)} dBW/Hz",
+                f"Είσοδος N<sub>0</sub> = {_fmt(analysis.n0_input_dbw_per_hz)} dBW/Hz",
+            ),
             "#D97706",
         ),
         (
-            "Total Noise Power (N<sub>out</sub>)",
+            L("Total Noise Power (N<sub>out</sub>)", "Συνολική Ισχύς Θορύβου (N<sub>out</sub>)"),
             f"{_fmt(analysis.noise_out_dbw)} dBW",
-            f"In = {_fmt(analysis.noise_in_dbw)} dBW | Out = {_fmt(analysis.noise_out_dbm)} dBm",
+            L(
+                f"In = {_fmt(analysis.noise_in_dbw)} dBW | Out = {_fmt(analysis.noise_out_dbm)} dBm",
+                f"Είσ. = {_fmt(analysis.noise_in_dbw)} dBW | Έξ. = {_fmt(analysis.noise_out_dbm)} dBm",
+            ),
             "#D97706",
         ),
         (
-            "Output SNR &amp; Chain ΔSNR",
+            L("Output SNR &amp; Chain ΔSNR", "SNR Εξόδου &amp; ΔSNR Αλυσίδας"),
             f"{_fmt(analysis.snr_out_db)} dB",
             f"SNR<sub>in</sub> = {_fmt(analysis.snr_in_db)} dB | ΔSNR = {_fmt(analysis.delta_snr_chain_db, signed=True)} dB",
             "#059669" if analysis.snr_out_db >= 10.0 else "#D97706",
         ),
         (
-            "Net Chain Gain (G/L)",
+            L("Net Chain Gain (G/L)", "Καθαρό Κέρδος Αλυσίδας (G/L)"),
             f"{_fmt(analysis.total_gain_db, signed=True)} dB",
             f"S<sub>out</sub> = {_fmt(analysis.signal_out_dbw)} dBW | C/N<sub>0</sub> = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz",
             "#2563EB",
@@ -114,11 +126,11 @@ def _build_lna_table_html(analysis: ChainAnalysisResult) -> str:
     if comp is None:
         return ""
     rows = [
-        ("Composite Noise Temp (T<sub>comp</sub>)", _fmt(comp.with_lna_t_comp_k), _fmt(comp.without_lna_t_comp_k), _fmt(comp.with_lna_t_comp_k - comp.without_lna_t_comp_k, signed=True), "K"),
-        ("System Noise Temp (T<sub>sys</sub>)", _fmt(comp.with_lna_t_sys_k), _fmt(comp.without_lna_t_sys_k), _fmt(comp.delta_tsys_k, signed=True), "K"),
-        ("Composite Noise Figure (NF<sub>comp</sub>)", _fmt(comp.with_lna_nf_comp_db), _fmt(comp.without_lna_nf_comp_db), _fmt(comp.delta_nf_db, signed=True), "dB"),
-        ("Output SNR (SNR<sub>out</sub>)", _fmt(comp.with_lna_snr_out_db), _fmt(comp.without_lna_snr_out_db), _fmt(comp.delta_snr_lna_db, signed=True), "dB"),
-        ("Figure of Merit (G/T)", _fmt(comp.with_lna_g_over_t_db_k), _fmt(comp.without_lna_g_over_t_db_k), _fmt(comp.delta_g_over_t_db, signed=True), "dB/K"),
+        (L("Composite Noise Temp (T<sub>comp</sub>)", "Σύνθετη Θερμοκρασία Θορύβου (T<sub>comp</sub>)"), _fmt(comp.with_lna_t_comp_k), _fmt(comp.without_lna_t_comp_k), _fmt(comp.with_lna_t_comp_k - comp.without_lna_t_comp_k, signed=True), "K"),
+        (L("System Noise Temp (T<sub>sys</sub>)", "Θερμοκρασία Θορύβου Συστήματος (T<sub>sys</sub>)"), _fmt(comp.with_lna_t_sys_k), _fmt(comp.without_lna_t_sys_k), _fmt(comp.delta_tsys_k, signed=True), "K"),
+        (L("Composite Noise Figure (NF<sub>comp</sub>)", "Σύνθετος Δείκτης Θορύβου (NF<sub>comp</sub>)"), _fmt(comp.with_lna_nf_comp_db), _fmt(comp.without_lna_nf_comp_db), _fmt(comp.delta_nf_db, signed=True), "dB"),
+        (L("Output SNR (SNR<sub>out</sub>)", "SNR Εξόδου (SNR<sub>out</sub>)"), _fmt(comp.with_lna_snr_out_db), _fmt(comp.without_lna_snr_out_db), _fmt(comp.delta_snr_lna_db, signed=True), "dB"),
+        (L("Figure of Merit (G/T)", "Δείκτης Αξίας (G/T)"), _fmt(comp.with_lna_g_over_t_db_k), _fmt(comp.without_lna_g_over_t_db_k), _fmt(comp.delta_g_over_t_db, signed=True), "dB/K"),
     ]
     row_html = "\n".join(
         f"<tr><td>{metric}</td><td class='num'>{_esc(w)}</td><td class='num'>{_esc(wo)}</td>"
@@ -126,15 +138,15 @@ def _build_lna_table_html(analysis: ChainAnalysisResult) -> str:
         for metric, w, wo, delta, unit in rows
     )
     return f"""
-    <h2>With-LNA vs. Without-LNA Impact</h2>
+    <h2>{L("With-LNA vs. Without-LNA Impact", "Σύγκριση Με LNA vs. Χωρίς LNA")}</h2>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Metric</th>
-          <th class="num">With LNA</th>
-          <th class="num">Without LNA</th>
-          <th class="num">Delta (With - Without)</th>
-          <th>Unit</th>
+          <th>{L("Metric", "Μέγεθος")}</th>
+          <th class="num">{L("With LNA", "Με LNA")}</th>
+          <th class="num">{L("Without LNA", "Χωρίς LNA")}</th>
+          <th class="num">{L("Delta (With - Without)", "Διαφορά (Με - Χωρίς)")}</th>
+          <th>{L("Unit", "Μονάδα")}</th>
         </tr>
       </thead>
       <tbody>
@@ -147,20 +159,20 @@ def _build_lna_table_html(analysis: ChainAnalysisResult) -> str:
 def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = False) -> str:
     headers = [
         "#",
-        "Stage",
-        "Block Type",
-        "Gain (dB)",
-        "Noise Temp (K)",
-        "Noise Fig. (dB)",
-        "Prev. Gain (dB)",
-        "Friis ΔT (K)",
-        "Noise Share",
-        "Cum. Noise (K)",
-        "Cum. NF (dB)",
-        "Signal Out (dBW)",
-        "Noise Out (dBW)",
-        "SNR Out (dB)",
-        "Output Freq",
+        L("Stage", "Βαθμίδα"),
+        L("Block Type", "Τύπος Μπλοκ"),
+        L("Gain (dB)", "Κέρδος (dB)"),
+        L("Noise Temp (K)", "Θερμ. Θορύβου (K)"),
+        L("Noise Fig. (dB)", "Δείκτης NF (dB)"),
+        L("Prev. Gain (dB)", "Προηγ. Κέρδος (dB)"),
+        L("Friis ΔT (K)", "Friis ΔT (K)"),
+        L("Noise Share", "Ποσοστό Θορ."),
+        L("Cum. Noise (K)", "Αθρ. Θόρυβος (K)"),
+        L("Cum. NF (dB)", "Αθρ. NF (dB)"),
+        L("Signal Out (dBW)", "Σήμα Έξ. (dBW)"),
+        L("Noise Out (dBW)", "Θόρυβος Έξ. (dBW)"),
+        L("SNR Out (dB)", "SNR Έξ. (dB)"),
+        L("Output Freq", "Συχνότητα Εξ."),
     ]
     th_cells = "".join(
         f"<th{' class=\"num\"' if (i == 0 or i >= 3) else ''}>{_esc(h)}</th>"
@@ -197,6 +209,7 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
         body_rows.append(f"<tr{row_cls}>{td_cells}</tr>")
 
     table_cls = "data-table stage-table-pdf" if compact_pdf else "data-table stage-table"
+    stage_heading = L("Stage-by-Stage Friis Breakdown", "Αναλυτικός Πίνακας Friis ανά Βαθμίδα")
     table_html = f"""
     <table class="{table_cls}">
       <thead><tr>{th_cells}</tr></thead>
@@ -204,21 +217,25 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
         {"".join(body_rows)}
       </tbody>
     </table>
-    <p class="caption">★ Highlights the dominant input-referred noise contributor (&gt; 50% of Tcomp).</p>
+    <p class="caption">{L("★ Highlights the dominant input-referred noise contributor (&gt; 50% of Tcomp).", "★ Επισημαίνει την κυρίαρχη πηγή θορύβου αναγωγής εισόδου (&gt; 50% της Tcomp).")}</p>
     """
     if compact_pdf:
-        return f"<h2>Stage-by-Stage Friis Breakdown</h2>\n{table_html}"
-    return f"<h2>Stage-by-Stage Friis Breakdown</h2>\n<div class='table-wrap'>{table_html}</div>"
+        return f"<h2>{stage_heading}</h2>\n{table_html}"
+    return f"<h2>{stage_heading}</h2>\n<div class='table-wrap'>{table_html}</div>"
 
 
 def _build_diagnostics_html(report: Optional[ValidationReport]) -> str:
     if report is None:
         return ""
+    diag_heading = L("Topology &amp; Sanity Diagnostics", "Διαγνωστικά Τοπολογίας &amp; Ορθότητας")
     if not report.issues:
-        return """
-        <h2>Topology &amp; Sanity Diagnostics</h2>
+        return f"""
+        <h2>{diag_heading}</h2>
         <div class="status-ok">
-          <strong>All checks passed (0 issues):</strong> Topology, connectivity, parameters, LNA placement, and frequency conversion checks are clean.
+          {L(
+              "<strong>All checks passed (0 issues):</strong> Topology, connectivity, parameters, LNA placement, and frequency conversion checks are clean.",
+              "<strong>Όλοι οι έλεγχοι πέρασαν (0 σφάλματα):</strong> Η τοπολογία, οι συνδέσεις, οι παράμετροι, η θέση του LNA και η μετατροπή συχνότητας είναι ορθές.",
+          )}
         </div>
         """
 
@@ -227,38 +244,44 @@ def _build_diagnostics_html(report: Optional[ValidationReport]) -> str:
         Severity.WARNING: ("#FEF3C7", "#92400E"),
         Severity.INFO: ("#E0F2FE", "#075985"),
     }
+    sev_names = {
+        Severity.ERROR: L("ERROR", "ΣΦΑΛΜΑ"),
+        Severity.WARNING: L("WARNING", "ΠΡΟΕΙΔΟΠΟΙΗΣΗ"),
+        Severity.INFO: L("INFO", "ΠΛΗΡΟΦΟΡΙΑ"),
+    }
     rows: list[str] = []
     for issue in report.issues:
         bg, fg = badge_colors.get(issue.severity, ("#F1F5F9", "#334155"))
+        sev_txt = sev_names.get(issue.severity, issue.severity.value.upper())
         detail_parts: list[str] = []
         if issue.location:
             detail_parts.append(
                 f"<div style='margin-bottom:2px;color:#475569;'>"
-                f"<strong>Location:</strong> {_esc(issue.location)}</div>"
+                f"<strong>{L('Location:', 'Θέση:')}</strong> {_esc(issue.location)}</div>"
             )
         detail_parts.append(f"<div>{_esc(issue.message)}</div>")
         if issue.suggestion:
             detail_parts.append(
                 f"<div style='margin-top:3px;color:#0F766E;'>"
-                f"<strong>Suggested fix:</strong> {_esc(issue.suggestion)}</div>"
+                f"<strong>{L('Suggested fix:', 'Προτεινόμενη λύση:')}</strong> {_esc(issue.suggestion)}</div>"
             )
         rows.append(
             f"<tr>"
-            f"<td><span style='background:{bg};color:{fg};padding:2px 6px;border-radius:4px;font-weight:bold;font-size:10px;'>{_esc(issue.severity.value.upper())}</span></td>"
+            f"<td><span style='background:{bg};color:{fg};padding:2px 6px;border-radius:4px;font-weight:bold;font-size:10px;'>{_esc(sev_txt)}</span></td>"
             f"<td><code>{_esc(issue.code)}</code></td>"
             f"<td><strong>{_esc(issue.title)}</strong></td>"
             f"<td>{''.join(detail_parts)}</td>"
             f"</tr>"
         )
     return f"""
-    <h2>Topology &amp; Sanity Diagnostics</h2>
+    <h2>{diag_heading}</h2>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Severity</th>
-          <th>Code</th>
-          <th>Diagnostic</th>
-          <th>Details</th>
+          <th>{L("Severity", "Επίπεδο")}</th>
+          <th>{L("Code", "Κωδικός")}</th>
+          <th>{L("Diagnostic", "Διαγνωστικό")}</th>
+          <th>{L("Details", "Λεπτομέρειες")}</th>
         </tr>
       </thead>
       <tbody>
@@ -292,37 +315,37 @@ def _build_equations_appendix_html(
     else:
         items = [
             (
-                "Boltzmann & Reference Constants",
+                L("Boltzmann & Reference Constants", "Σταθερά Boltzmann & Θερμοκρασία Αναφοράς"),
                 "k<sub>B</sub> = 1.380649 × 10<sup>−23</sup> J/K (−228.60 dBW/Hz/K), &nbsp; T<sub>0</sub> = 290.0 K",
                 "k_B = 1.380649e-23 J/K (-228.60 dBW/Hz/K), T0 = 290.0 K",
             ),
             (
-                "Noise Figure ↔ Equivalent Temp",
+                L("Noise Figure ↔ Equivalent Temp", "Δείκτης Θορύβου NF ↔ Θερμοκρασία Θορύβου Te"),
                 "F = 1 + T<sub>e</sub> / T<sub>0</sub>, &nbsp; NF [dB] = 10·log<sub>10</sub>(F), &nbsp; T<sub>e</sub> = T<sub>0</sub>·(10<sup>NF/10</sup> − 1)",
                 "F = 1 + T_e / T0, NF [dB] = 10*log10(F), T_e = T0*(10^(NF/10) - 1)",
             ),
             (
-                "Passive Lossy Line (Attenuator)",
+                L("Passive Lossy Line (Attenuator)", "Παθητική Γραμμή Απωλειών (Εξασθενητής)"),
                 "L = 10<sup>L<sub>dB</sub>/10</sup>, &nbsp; G = 1 / L, &nbsp; T<sub>e</sub> = (L − 1)·T<sub>phys</sub>",
                 "L = 10^(L_dB/10), G = 1/L, T_e = (L - 1)*T_phys",
             ),
             (
-                "Friis Composite Noise Temp",
+                L("Friis Composite Noise Temp", "Σύνθετη Θερμοκρασία Θορύβου Friis"),
                 "T<sub>comp</sub> = T<sub>e1</sub> + T<sub>e2</sub>/G<sub>1</sub> + T<sub>e3</sub>/(G<sub>1</sub>·G<sub>2</sub>) + …, &nbsp; F<sub>comp</sub> = 1 + T<sub>comp</sub> / T<sub>0</sub>",
                 "T_comp = T_e1 + T_e2/G_1 + T_e3/(G_1*G_2) + ..., F_comp = 1 + T_comp/T0",
             ),
             (
-                "System Noise Temp & Figure of Merit",
+                L("System Noise Temp & Figure of Merit", "Θερμοκρασία Θορύβου Συστήματος & G/T"),
                 "T<sub>sys</sub> = T<sub>A,eff</sub> + T<sub>comp</sub>, &nbsp; G/T [dB/K] = G<sub>rx,eff</sub> [dBi] − 10·log<sub>10</sub>(T<sub>sys</sub>)",
                 "T_sys = T_A,eff + T_comp, G/T [dB/K] = G_rx,eff [dBi] - 10*log10(T_sys)",
             ),
             (
-                "Noise Power & Output SNR",
+                L("Noise Power & Output SNR", "Ισχύς Θορύβου & SNR Εξόδου"),
                 "N<sub>0</sub> = k<sub>B</sub>·T<sub>sys</sub>·G<sub>tot</sub>, &nbsp; N = N<sub>0</sub>·B, &nbsp; SNR<sub>out</sub> = S<sub>out</sub> / N<sub>out</sub>, &nbsp; ΔSNR = SNR<sub>out</sub> − SNR<sub>in</sub>",
                 "N0 = k_B*T_sys*G_tot, N = N0*B, SNR_out = S_out/N_out, dSNR = SNR_out - SNR_in",
             ),
             (
-                "Polarization Mismatch & BPF Selectivity",
+                L("Polarization Mismatch & BPF Selectivity", "Ασυμφωνία Πόλωσης & Επιλεκτικότητα BPF"),
                 "L<sub>pol</sub> [dB] = −20·log<sub>10</sub>(cos ψ<sub>p</sub>), &nbsp; B<sub>eff</sub> = min(B<sub>ant</sub>, B<sub>BPF</sub>), &nbsp; f<sub>img</sub> = |2·f<sub>LO</sub> − f<sub>in</sub>|",
                 "L_pol [dB] = -20*log10(cos psi_p), B_eff = min(B_ant, B_BPF), f_img = |2*f_LO - f_in|",
             ),
@@ -332,9 +355,9 @@ def _build_equations_appendix_html(
             for name, eq, plain in items
         )
     return f"""
-    <h2>Applied RF Equations &amp; Physical Constants</h2>
+    <h2>{L("Applied RF Equations &amp; Physical Constants", "Εφαρμοζόμενες Εξισώσεις RF &amp; Φυσικές Σταθερές")}</h2>
     <table class="data-table">
-      <thead><tr><th>Quantity</th><th>Formula / Value</th></tr></thead>
+      <thead><tr><th>{L("Quantity", "Μέγεθος")}</th><th>{L("Formula / Value", "Τύπος / Τιμή")}</th></tr></thead>
       <tbody>{rows}</tbody>
     </table>
     """
@@ -359,7 +382,11 @@ def build_lab_report_html(
     image widths tuned for ``QTextDocument.print_(QPdfWriter)``.
     """
     timestamp = generated_at or datetime.now().strftime("%Y-%m-%d %H:%M")
-    title_str = f"{app_name} v{app_version} — Receiver Lab Report: {analysis.topology_name}"
+    title_str = L(
+        f"{app_name} v{app_version} — Receiver Lab Report: {analysis.topology_name}",
+        f"{app_name} v{app_version} — Εργαστηριακή Αναφορά Δέκτη: {analysis.topology_name}",
+    )
+    arch_disp = translate_architecture(analysis.architecture_type)
     rf_txt = format_frequency(analysis.rf_freq_hz)
     out_txt = format_frequency(analysis.final_freq_hz)
     bw_txt = format_frequency(analysis.bandwidth_hz)
@@ -379,13 +406,13 @@ def build_lab_report_html(
         img_tag = (
             f"<img src='{_png_data_uri(schematic_png_bytes)}' width='630' />"
             if qt_pdf_mode
-            else f"<img class='figure-img' src='{_png_data_uri(schematic_png_bytes)}' alt='Receiver Schematic' />"
+            else f"<img class='figure-img' src='{_png_data_uri(schematic_png_bytes)}' alt='{_esc(L('Receiver Schematic', 'Σχηματικό Δέκτη'))}' />"
         )
         schematic_html = f"""
-        <h2>Receiver Chain Schematic</h2>
+        <h2>{L("Receiver Chain Schematic", "Σχηματικό Διάγραμμα Δέκτη")}</h2>
         <div class="figure-box">
           {img_tag}
-          <p class="caption">Active Signal Path: {_esc(chain_caption)}</p>
+          <p class="caption">{L("Active Signal Path:", "Ενεργή Διαδρομή Σήματος:")} {_esc(chain_caption)}</p>
         </div>
         """
 
@@ -402,7 +429,7 @@ def build_lab_report_html(
             blocks.append(
                 f"<div class='figure-box'><h3>{_esc(chart_title)}</h3>{c_img}</div>"
             )
-        charts_html = f"<h2>Analytics Charts</h2>\n{''.join(blocks)}"
+        charts_html = f"<h2>{L('Analytics Charts', 'Αναλυτικά Γραφήματα')}</h2>\n{''.join(blocks)}"
 
     lna_html = _build_lna_table_html(analysis)
     stage_html = _build_stage_table_html(analysis, compact_pdf=qt_pdf_mode)
@@ -457,26 +484,26 @@ def build_lab_report_html(
 </head>
 <body>
   <div class="banner">
-    <div style="font-size:8.5pt;font-weight:bold;color:#0284C7;">{_esc(app_name)} v{_esc(app_version)} · RF Receiver Noise &amp; Link Margin Lab Report</div>
+    <div style="font-size:8.5pt;font-weight:bold;color:#0284C7;">{_esc(app_name)} v{_esc(app_version)} · {L("RF Receiver Noise &amp; Link Margin Lab Report", "Εργαστηριακή Αναφορά Θορύβου &amp; Περιθωρίου Ζεύξης RF")}</div>
     <h1>{_esc(analysis.topology_name)}</h1>
     {desc_html}
     <table class="meta-table">
       <tr>
-        <td><strong>Architecture:</strong> {_esc(analysis.architecture_type)}</td>
-        <td><strong>Frequency Path:</strong> {_esc(rf_txt)} → {_esc(out_txt)}</td>
-        <td><strong>Bandwidth B:</strong> {_esc(bw_txt)}</td>
+        <td><strong>{L("Architecture:", "Αρχιτεκτονική:")}</strong> {_esc(arch_disp)}</td>
+        <td><strong>{L("Frequency Path:", "Διαδρομή Συχνότητας:")}</strong> {_esc(rf_txt)} → {_esc(out_txt)}</td>
+        <td><strong>{L("Bandwidth B:", "Εύρος Ζώνης B:")}</strong> {_esc(bw_txt)}</td>
       </tr>
       <tr>
-        <td><strong>Active Stages:</strong> {len(analysis.stages)}</td>
-        <td><strong>Mixers:</strong> {analysis.mixer_count}</td>
-        <td><strong>Generated:</strong> {_esc(timestamp)}</td>
+        <td><strong>{L("Active Stages:", "Ενεργές Βαθμίδες:")}</strong> {len(analysis.stages)}</td>
+        <td><strong>{L("Mixers:", "Μείκτες:")}</strong> {analysis.mixer_count}</td>
+        <td><strong>{L("Generated:", "Δημιουργία:")}</strong> {_esc(timestamp)}</td>
       </tr>
     </table>
   </div>
 
   {schematic_html}
 
-  <h2>System Performance Summary</h2>
+  <h2>{L("System Performance Summary", "Σύνοψη Επίδοσης Συστήματος")}</h2>
   <table class="kpi-table">
     {"".join(kpi_rows_html)}
   </table>
@@ -501,7 +528,7 @@ def build_lab_report_html(
     )
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{L('en', 'el')}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -633,22 +660,22 @@ def build_lab_report_html(
 <body>
   <div class="page">
     <div class="banner">
-      <div class="brand-tag">{_esc(app_name)} v{_esc(app_version)} · RF Receiver Noise &amp; Link Margin Lab Report</div>
+      <div class="brand-tag">{_esc(app_name)} v{_esc(app_version)} · {L("RF Receiver Noise &amp; Link Margin Lab Report", "Εργαστηριακή Αναφορά Θορύβου &amp; Περιθωρίου Ζεύξης RF")}</div>
       <h1>{_esc(analysis.topology_name)}</h1>
       {desc_html}
       <div class="meta-grid">
-        <span><strong>Architecture:</strong> {_esc(analysis.architecture_type)}</span>
-        <span><strong>Frequency Path:</strong> {_esc(rf_txt)} → {_esc(out_txt)}</span>
-        <span><strong>Bandwidth B:</strong> {_esc(bw_txt)}</span>
-        <span><strong>Active Stages:</strong> {len(analysis.stages)}</span>
-        <span><strong>Mixers:</strong> {analysis.mixer_count}</span>
-        <span><strong>Generated:</strong> {_esc(timestamp)}</span>
+        <span><strong>{L("Architecture:", "Αρχιτεκτονική:")}</strong> {_esc(arch_disp)}</span>
+        <span><strong>{L("Frequency Path:", "Διαδρομή Συχνότητας:")}</strong> {_esc(rf_txt)} → {_esc(out_txt)}</span>
+        <span><strong>{L("Bandwidth B:", "Εύρος Ζώνης B:")}</strong> {_esc(bw_txt)}</span>
+        <span><strong>{L("Active Stages:", "Ενεργές Βαθμίδες:")}</strong> {len(analysis.stages)}</span>
+        <span><strong>{L("Mixers:", "Μείκτες:")}</strong> {analysis.mixer_count}</span>
+        <span><strong>{L("Generated:", "Δημιουργία:")}</strong> {_esc(timestamp)}</span>
       </div>
     </div>
 
     {schematic_html}
 
-    <h2>System Performance Summary</h2>
+    <h2>{L("System Performance Summary", "Σύνοψη Επίδοσης Συστήματος")}</h2>
     <div class="kpi-grid">
       {kpi_cards_html}
     </div>

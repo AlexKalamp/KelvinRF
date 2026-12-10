@@ -10,6 +10,7 @@ from typing import Iterator, Optional
 from PySide6.QtCore import QMarginsF, QPointF, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QCloseEvent,
     QKeySequence,
     QPageLayout,
@@ -73,11 +74,14 @@ from src.gui.panels.scenarios_panel import ScenariosPanel
 from src.gui.theme import (
     BLOCK_LABELS,
     COLORS,
+    apply_language,
     apply_theme,
     get_theme_mode,
     normalize_theme_mode,
+    save_language,
     save_theme_mode,
 )
+from src.i18n import L, get_language, translate_architecture
 
 
 class MainWindow(QMainWindow):
@@ -153,7 +157,7 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
 
-        self._preset_lbl = QLabel("Preset:")
+        self._preset_lbl = QLabel(L("Preset:", "Προεπιλογή:"))
         self._preset_lbl.setStyleSheet(
             f"color: {COLORS['text_secondary']}; font-weight: 600; margin-right: 4px;"
         )
@@ -162,8 +166,7 @@ class MainWindow(QMainWindow):
         self.preset_combo = QComboBox()
         self.preset_combo.setMinimumWidth(185)
         self.preset_combo.setMaximumWidth(220)
-        for info in list_presets():
-            self.preset_combo.addItem(f"[{info.category}] {info.name}", userData=info.id)
+        self._rebuild_preset_combo(preserve_current=False)
         tb.addWidget(self.preset_combo)
         tb.setStyleSheet(
             "QToolBar { spacing: 3px; padding: 5px 8px; } "
@@ -288,8 +291,12 @@ class MainWindow(QMainWindow):
         hint_layout = QHBoxLayout(self._hint_bar)
         hint_layout.setContentsMargins(12, 6, 12, 6)
         self._hint_lbl = QLabel(
-            "Drag RF blocks onto the canvas · Drag between ports to wire · "
-            "Drop a block onto a wire to insert inline · Scroll to zoom, Space+Drag to pan"
+            L(
+                "Drag RF blocks onto the canvas · Drag between ports to wire · "
+                "Drop a block onto a wire to insert inline · Scroll to zoom, Space+Drag to pan",
+                "Σύρετε βαθμίδες RF στον καμβά · Σύρετε μεταξύ θυρών για σύνδεση · "
+                "Αφήστε βαθμίδα πάνω σε καλώδιο για παρεμβολή · Κύλιση για ζουμ, Space+Σύρσιμο για μετατόπιση",
+            )
         )
         self._hint_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
         hint_layout.addWidget(self._hint_lbl)
@@ -433,18 +440,7 @@ class MainWindow(QMainWindow):
 
         # Presets menu grouped by category
         self.presets_menu = mb.addMenu("&Presets")
-        cat_menus: dict[str, QMenu] = {}
-        for info in list_presets():
-            sub = cat_menus.get(info.category)
-            if sub is None:
-                sub = self.presets_menu.addMenu(info.category)
-                cat_menus[info.category] = sub
-            act = QAction(info.name, self)
-            act.setToolTip(info.description)
-            act.triggered.connect(
-                lambda _checked=False, pid=info.id: self._on_preset_requested_interactive(pid)
-            )
-            sub.addAction(act)
+        self._rebuild_presets_menu()
 
         # Math menu
         self.math_menu = mb.addMenu("&Math")
@@ -467,6 +463,24 @@ class MainWindow(QMainWindow):
             "Toggle Light Mode / Dark Mode (Dark Mode is default; preference is saved)"
         )
         self.settings_menu.addAction(self.act_light_mode)
+
+        self.language_menu = self.settings_menu.addMenu(L("&Language", "&Γλώσσα"))
+        self._language_action_group = QActionGroup(self)
+        self._language_action_group.setExclusive(True)
+        cur_lang = get_language()
+        self.act_lang_en = QAction("English", self)
+        self.act_lang_en.setCheckable(True)
+        self.act_lang_en.setData("en")
+        self.act_lang_en.setChecked(cur_lang == "en")
+        self.act_lang_el = QAction("Ελληνικά (Greek)", self)
+        self.act_lang_el.setCheckable(True)
+        self.act_lang_el.setData("el")
+        self.act_lang_el.setChecked(cur_lang == "el")
+        self._language_action_group.addAction(self.act_lang_en)
+        self._language_action_group.addAction(self.act_lang_el)
+        self.language_menu.addAction(self.act_lang_en)
+        self.language_menu.addAction(self.act_lang_el)
+
         self.settings_menu.addSeparator()
         self.act_about = QAction(f"&About {APP_NAME}", self)
         self.act_about.setMenuRole(QAction.MenuRole.NoRole)
@@ -481,10 +495,253 @@ class MainWindow(QMainWindow):
         self.act_shortcuts.setShortcut(QKeySequence("F1"))
         self.help_menu.addAction(self.act_shortcuts)
 
+        self._apply_chrome_translations()
+
     def _build_statusbar(self) -> None:
         sb = QStatusBar(self)
         self.setStatusBar(sb)
-        sb.showMessage("Ready")
+        sb.showMessage(L("Ready", "Έτοιμο"))
+
+    def _rebuild_preset_combo(self, *, preserve_current: bool = True) -> None:
+        self._syncing_preset_combo = True
+        try:
+            current_pid = self.preset_combo.currentData() if preserve_current else None
+            self.preset_combo.clear()
+            for info in list_presets():
+                self.preset_combo.addItem(f"[{info.category}] {info.name}", userData=info.id)
+            if isinstance(current_pid, str):
+                idx = self.preset_combo.findData(current_pid)
+                if idx >= 0:
+                    self.preset_combo.setCurrentIndex(idx)
+                    self._last_preset_index = idx
+        finally:
+            self._syncing_preset_combo = False
+
+    def _rebuild_presets_menu(self) -> None:
+        self.presets_menu.clear()
+        cat_menus: dict[str, QMenu] = {}
+        for info in list_presets():
+            sub = cat_menus.get(info.category)
+            if sub is None:
+                sub = self.presets_menu.addMenu(info.category)
+                cat_menus[info.category] = sub
+            act = QAction(info.name, self)
+            act.setToolTip(info.description)
+            act.triggered.connect(
+                lambda _checked=False, pid=info.id: self._on_preset_requested_interactive(pid)
+            )
+            sub.addAction(act)
+
+    def _apply_chrome_translations(self) -> None:
+        self._preset_lbl.setText(L("Preset:", "Προεπιλογή:"))
+        self._hint_lbl.setText(
+            L(
+                "Drag RF blocks onto the canvas · Drag between ports to wire · "
+                "Drop a block onto a wire to insert inline · Scroll to zoom, Space+Drag to pan",
+                "Σύρετε βαθμίδες RF στον καμβά · Σύρετε μεταξύ θυρών για σύνδεση · "
+                "Αφήστε βαθμίδα πάνω σε καλώδιο για παρεμβολή · Κύλιση για ζουμ, Space+Σύρσιμο για μετατόπιση",
+            )
+        )
+
+        # Top-level menu titles (exact EN contracts preserved)
+        self.file_menu.setTitle(L("&File", "&Αρχείο"))
+        self.edit_menu.setTitle(L("&Edit", "&Επεξεργασία"))
+        self.view_menu.setTitle(L("&View", "&Προβολή"))
+        self.presets_menu.setTitle(L("&Presets", "&Προεπιλογές"))
+        self.math_menu.setTitle(L("&Math", "&Μαθηματικά"))
+        self.settings_menu.setTitle(L("&Settings", "&Ρυθμίσεις"))
+        self.language_menu.setTitle(L("&Language", "&Γλώσσα"))
+        self.help_menu.setTitle(L("&Help", "&Βοήθεια"))
+
+        # File actions
+        self.act_new.setText(L("&New Empty Topology", "&Νέα Κενή Τοπολογία"))
+        self.act_new.setIconText(L("New", "Νέο"))
+        self.act_new.setToolTip(
+            L(
+                "Clear the canvas to build a custom topology from scratch (Ctrl+N)",
+                "Καθαρισμός καμβά για δημιουργία νέας τοπολογίας από την αρχή (Ctrl+N)",
+            )
+        )
+        self.act_open.setText(L("&Open Project (JSON)...", "&Άνοιγμα Έργου (JSON)..."))
+        self.act_open.setIconText(L("Open", "Άνοιγμα"))
+        self.act_open.setToolTip(
+            L(
+                "Open a saved receiver topology JSON project (Ctrl+O)",
+                "Άνοιγμα αποθηκευμένου έργου τοπολογίας JSON (Ctrl+O)",
+            )
+        )
+        self.act_save.setText(L("&Save Project (JSON)", "&Αποθήκευση Έργου (JSON)"))
+        self.act_save.setIconText(L("Save", "Αποθήκευση"))
+        self.act_save.setToolTip(
+            L(
+                "Save current receiver topology to JSON (Ctrl+S)",
+                "Αποθήκευση τρέχουσας τοπολογίας δέκτη σε JSON (Ctrl+S)",
+            )
+        )
+        self.act_save_as.setText(L("Save Project &As...", "Αποθήκευση Έργου &Ως..."))
+        self.act_export_csv.setText(
+            L("&Export Metrics && Stages (CSV)...", "&Εξαγωγή Μετρικών && Βαθμίδων (CSV)...")
+        )
+        self.act_export_csv.setIconText("CSV")
+        self.act_export_csv.setToolTip(
+            L(
+                "Export KPI summary and stage-by-stage breakdown to CSV (Ctrl+Shift+E)",
+                "Εξαγωγή σύνοψης KPI και ανάλυσης ανά βαθμίδα σε CSV (Ctrl+Shift+E)",
+            )
+        )
+        self.act_export_png.setText(
+            L("Export Active Chart (&PNG)...", "Εξαγωγή Ενεργού Διαγράμματος (&PNG)...")
+        )
+        self.act_export_schematic.setText(
+            L("Export &Schematic (PNG / SVG)...", "Εξαγωγή &Σχηματικού (PNG / SVG)...")
+        )
+        self.act_export_schematic.setToolTip(
+            L(
+                "Export the receiver schematic diagram as a PNG image or SVG vector file (Ctrl+Shift+I)",
+                "Εξαγωγή του σχηματικού διαγράμματος δέκτη ως εικόνα PNG ή διανυσματικό SVG (Ctrl+Shift+I)",
+            )
+        )
+        self.act_export_report.setText(
+            L("Export Lab &Report (HTML / PDF)...", "Εξαγωγή Εργαστηριακής &Αναφοράς (HTML / PDF)...")
+        )
+        self.act_export_report.setToolTip(
+            L(
+                "Export a complete lab report with schematic, KPIs, stage table, diagnostics, and charts (Ctrl+Shift+R)",
+                "Εξαγωγή πλήρους εργαστηριακής αναφοράς με σχηματικό, KPIs, πίνακα βαθμίδων, διαγνωστικά & διαγράμματα (Ctrl+Shift+R)",
+            )
+        )
+        self.act_quit.setText(L("E&xit", "Έ&ξοδος"))
+
+        # Edit actions
+        self.act_undo.setText(L("Undo", "Αναίρεση"))
+        self.act_redo.setText(L("Redo", "Επανάληψη"))
+        self.act_duplicate.setText(L("&Duplicate Block", "&Δημιουργία Αντιγράφου"))
+        self.act_duplicate.setToolTip(
+            L(
+                "Duplicate the selected block on the canvas (Ctrl+D)",
+                "Δημιουργία αντιγράφου της επιλεγμένης βαθμίδας στον καμβά (Ctrl+D)",
+            )
+        )
+        self.act_auto_layout.setText(L("Auto-Layout", "Αυτόματη Διάταξη"))
+        self.act_auto_layout.setIconText(L("Layout", "Διάταξη"))
+        self.act_auto_layout.setToolTip(
+            L(
+                "Arrange signal chain left-to-right and align LOs (Ctrl+L)",
+                "Τακτοποίηση αλυσίδας σήματος αριστερά-δεξιά και ευθυγράμμιση LO (Ctrl+L)",
+            )
+        )
+        self.act_move_left.setText(L("Move Left", "Μετακίνηση Αριστερά"))
+        self.act_move_left.setIconText(L("← Move", "← Μετακ."))
+        self.act_move_left.setToolTip(
+            L(
+                "Swap selected stage upstream / left in the chain (Alt+Left)",
+                "Μετακίνηση επιλεγμένης βαθμίδας προς τα αριστερά στην αλυσίδα (Alt+Left)",
+            )
+        )
+        self.act_move_right.setText(L("Move Right", "Μετακίνηση Δεξιά"))
+        self.act_move_right.setIconText(L("Move →", "Μετακ. →"))
+        self.act_move_right.setToolTip(
+            L(
+                "Swap selected stage downstream / right in the chain (Alt+Right)",
+                "Μετακίνηση επιλεγμένης βαθμίδας προς τα δεξιά στην αλυσίδα (Alt+Right)",
+            )
+        )
+        self.act_toggle_bypass.setText(L("Bypass / Enable", "Παράκαμψη / Ενεργοποίηση"))
+        self.act_toggle_bypass.setIconText(L("Bypass", "Παράκαμψη"))
+        self.act_toggle_bypass.setToolTip(
+            L(
+                "Toggle bypass state for the selected block (Ctrl+B)",
+                "Εναλλαγή κατάστασης παράκαμψης για την επιλεγμένη βαθμίδα (Ctrl+B)",
+            )
+        )
+        self.act_delete.setText(L("Delete", "Διαγραφή"))
+        self.act_delete.setToolTip(
+            L(
+                "Delete selected blocks or wires (Del / Backspace on canvas)",
+                "Διαγραφή επιλεγμένων βαθμίδων ή συνδέσεων (Del / Backspace στον καμβά)",
+            )
+        )
+
+        # View & Tab actions
+        self.act_fit.setText(L("Fit View", "Προσαρμογή Προβολής"))
+        self.act_fit.setIconText(L("Fit", "Προσαρμ."))
+        self.act_fit.setToolTip(
+            L("Fit full topology to viewport (Ctrl+0)", "Προσαρμογή ολόκληρης της τοπολογίας στο παράθυρο (Ctrl+0)")
+        )
+        self.act_zoom_out.setText(L("Zoom -", "Σμίκρυνση -"))
+        self.act_zoom_in.setText(L("Zoom +", "Μεγέθυνση +"))
+        self.act_tab_metrics.setText(L("Metrics && KPIs Tab", "Καρτέλα Μετρικών && KPIs"))
+        self.act_tab_diagnostics.setText(L("Diagnostics Tab", "Καρτέλα Διαγνωστικών"))
+        self.act_tab_charts.setText(L("Charts Tab", "Καρτέλα Διαγραμμάτων"))
+        self.act_tab_scenarios.setText(L("Theory Scenarios Tab", "Καρτέλα Σεναρίων Θεωρίας"))
+
+        # Math, Settings & Help
+        self.act_circuit_math.setText(
+            L("&Active Circuit Math (LaTeX)...", "&Μαθηματικά Ενεργού Κυκλώματος (LaTeX)...")
+        )
+        self.act_circuit_math.setIconText(L("Math", "Μαθημ."))
+        self.act_circuit_math.setToolTip(
+            L(
+                "Show step-by-step LaTeX mathematical derivations for the active circuit (Ctrl+Shift+M)",
+                "Προβολή αναλυτικών μαθηματικών υπολογισμών LaTeX για το ενεργό κύκλωμα (Ctrl+Shift+M)",
+            )
+        )
+        self.act_formula_ref.setText(L("&Formula Reference...", "&Πίνακας Τύπων..."))
+        self.act_formula_ref.setToolTip(
+            L(
+                "Open the RF Noise & Link Margin Formula Reference sheet (F2)",
+                "Άνοιγμα του πίνακα τύπων Θορύβου RF & Περιθωρίου Ζεύξης (F2)",
+            )
+        )
+        self.act_light_mode.setText(L("&Light Mode", "&Φωτεινό Θέμα"))
+        self.act_light_mode.setToolTip(
+            L(
+                "Toggle Light Mode / Dark Mode (Dark Mode is default; preference is saved)",
+                "Εναλλαγή Φωτεινού / Σκοτεινού Θέματος (το Σκοτεινό Θέμα είναι προεπιλογή και αποθηκεύεται)",
+            )
+        )
+        self.act_about.setText(L(f"&About {APP_NAME}", f"&Σχετικά με το {APP_NAME}"))
+        self.act_about.setToolTip(
+            L(
+                f"Show application, creator, and license details for {APP_NAME}",
+                f"Προβολή πληροφοριών εφαρμογής, δημιουργού και άδειας για το {APP_NAME}",
+            )
+        )
+        self.act_shortcuts.setText(
+            L("&Keyboard Shortcuts && Quick Guide", "&Συντομεύσεις Πληκτρολογίου && Γρήγορος Οδηγός")
+        )
+
+        # Guidance bar buttons & tooltips
+        self.guidance_prev_btn.setToolTip(L("Previous diagnostic", "Προηγούμενο διαγνωστικό"))
+        self.guidance_next_btn.setToolTip(L("Next diagnostic", "Επόμενο διαγνωστικό"))
+        self.guidance_locate_btn.setText(L("Locate", "Εντοπισμός"))
+        self.guidance_locate_btn.setToolTip(
+            L(
+                "Select and focus affected blocks/wires on canvas",
+                "Επιλογή και εστίαση των επηρεαζόμενων βαθμίδων/συνδέσεων στον καμβά",
+            )
+        )
+        self.guidance_details_btn.setText(L("Diagnostics", "Διαγνωστικά"))
+        self.guidance_details_btn.setToolTip(L("Open Diagnostics tab (Ctrl+2)", "Άνοιγμα καρτέλας Διαγνωστικών (Ctrl+2)"))
+        self.guidance_dismiss_btn.setToolTip(
+            L("Dismiss banner for current issues", "Απόκρυψη ενημερωτικής γραμμής για τα τρέχοντα θέματα")
+        )
+        self.status_badge.setToolTip(
+            L("Click to view Diagnostics and suggested fixes", "Κλικ για προβολή Διαγνωστικών και προτεινόμενων λύσεων")
+        )
+
+        # Bottom tabs
+        self.bottom_tabs.setTabText(0, L("Metrics & KPIs", "Μετρικές & KPIs"))
+        diag_lbl = L("Diagnostics", "Διαγνωστικά")
+        if self.last_report is not None:
+            diag_lbl = f"{diag_lbl} ({len(self.last_report.issues)})"
+        self.bottom_tabs.setTabText(1, diag_lbl)
+        self.bottom_tabs.setTabText(2, L("Charts", "Διαγράμματα"))
+        self.bottom_tabs.setTabText(3, L("Theory Scenarios", "Σενάρια Θεωρίας"))
+
+        sb = self.statusBar()
+        if sb is not None and sb.currentMessage() in ("Ready", "Έτοιμο", ""):
+            sb.showMessage(L("Ready", "Έτοιμο"))
 
     def _connect_signals(self) -> None:
         self.preset_combo.currentIndexChanged.connect(self._on_preset_combo_changed)
@@ -522,6 +779,12 @@ class MainWindow(QMainWindow):
         self.act_circuit_math.triggered.connect(self._show_circuit_math_dialog)
         self.act_formula_ref.triggered.connect(self._show_formula_reference_dialog)
         self.act_light_mode.toggled.connect(self._on_light_mode_toggled)
+        self.act_lang_en.triggered.connect(
+            lambda _checked=False: self.set_language_mode("en", persist=True)
+        )
+        self.act_lang_el.triggered.connect(
+            lambda _checked=False: self.set_language_mode("el", persist=True)
+        )
         self.act_shortcuts.triggered.connect(self._show_shortcuts_dialog)
         self.act_about.triggered.connect(self._show_about_dialog)
 
@@ -576,7 +839,7 @@ class MainWindow(QMainWindow):
             return False
         topo, selected_id, undone_label = res
         self._apply_history_snapshot(topo, selected_id)
-        self.statusBar().showMessage(f"Undid: {undone_label}", 3000)
+        self.statusBar().showMessage(f"{L('Undid:', 'Αναίρεση:')} {undone_label}", 3000)
         return True
 
     def redo(self) -> bool:
@@ -586,7 +849,7 @@ class MainWindow(QMainWindow):
             return False
         topo, selected_id, redone_label = res
         self._apply_history_snapshot(topo, selected_id)
-        self.statusBar().showMessage(f"Redid: {redone_label}", 3000)
+        self.statusBar().showMessage(f"{L('Redid:', 'Επανάληψη:')} {redone_label}", 3000)
         return True
 
     def _confirm_discard_changes(self, action_description: str) -> bool:
@@ -595,9 +858,13 @@ class MainWindow(QMainWindow):
             return True
         reply = QMessageBox.question(
             self,
-            "Unsaved Changes",
-            f"You have unsaved changes to '{self.scene.topology.name}'.\n"
-            f"Do you want to save them before {action_description}?",
+            L("Unsaved Changes", "Μη Αποθηκευμένες Αλλαγές"),
+            L(
+                f"You have unsaved changes to '{self.scene.topology.name}'.\n"
+                f"Do you want to save them before {action_description}?",
+                f"Υπάρχουν μη αποθηκευμένες αλλαγές στο '{self.scene.topology.name}'.\n"
+                f"Θέλετε να αποθηκευτούν πριν {action_description};",
+            ),
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
@@ -610,7 +877,7 @@ class MainWindow(QMainWindow):
         return False
 
     def closeEvent(self, event: QCloseEvent) -> None:  # type: ignore[override]
-        if not self._confirm_discard_changes("closing"):
+        if not self._confirm_discard_changes(L("closing", "το κλείσιμο")):
             event.ignore()
             return
         event.accept()
@@ -627,7 +894,9 @@ class MainWindow(QMainWindow):
         self._history.mark_clean()
         self._update_window_title()
         self._update_toolbar_actions()
-        self.statusBar().showMessage(f"Saved project to {target.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Saved project to', 'Αποθηκεύτηκε το έργο στο')} {target.name}", 4000
+        )
         return target
 
     def load_project_file(self, path: str | Path) -> ReceiverTopology:
@@ -644,23 +913,34 @@ class MainWindow(QMainWindow):
         self._history.reset(self.scene.topology, label=f"Open {source.name}")
         self._update_window_title()
         self._update_toolbar_actions()
-        self.statusBar().showMessage(f"Opened project: {source.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Opened project:', 'Ανοίχτηκε έργο:')} {source.name}", 4000
+        )
         return topo
 
     def export_metrics_csv(self, path: str | Path) -> Path:
         """Export current chain analysis results and per-stage KPIs to CSV."""
         if self.last_analysis is None:
-            raise ValueError("No active simulation results available to export.")
+            raise ValueError(
+                L(
+                    "No active simulation results available to export.",
+                    "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης προς εξαγωγή.",
+                )
+            )
         target = Path(path)
         export_analysis_csv(self.last_analysis, target)
-        self.statusBar().showMessage(f"Exported CSV report to {target.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Exported CSV report to', 'Εξήχθη αναφορά CSV στο')} {target.name}", 4000
+        )
         return target
 
     def export_active_chart_png(self, path: str | Path) -> Path:
         """Export the active Matplotlib analytics view as a PNG image."""
         target = Path(path)
         self.charts_panel.save_figure_png(target)
-        self.statusBar().showMessage(f"Exported chart PNG to {target.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Exported chart PNG to', 'Εξήχθη διάγραμμα PNG στο')} {target.name}", 4000
+        )
         return target
 
     def export_schematic(self, path: str | Path) -> Path:
@@ -670,7 +950,9 @@ class MainWindow(QMainWindow):
             self.scene.export_schematic_svg(target)
         else:
             self.scene.export_schematic_png(target)
-        self.statusBar().showMessage(f"Exported schematic to {target.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Exported schematic to', 'Εξήχθη σχηματικό στο')} {target.name}", 4000
+        )
         return target
 
     def _report_chart_indices(self) -> tuple[int, ...]:
@@ -681,7 +963,12 @@ class MainWindow(QMainWindow):
     def export_lab_report_html(self, path: str | Path) -> Path:
         """Export a self-contained HTML lab report with embedded schematic & charts."""
         if self.last_analysis is None:
-            raise ValueError("No active simulation results available to export.")
+            raise ValueError(
+                L(
+                    "No active simulation results available to export.",
+                    "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης προς εξαγωγή.",
+                )
+            )
         target = Path(path)
         schematic_png = self.scene.render_schematic_png_bytes(scale=2.0)
         chart_imgs = self.charts_panel.render_views_png_bytes(
@@ -699,13 +986,21 @@ class MainWindow(QMainWindow):
             app_name=APP_NAME,
             app_version=APP_VERSION,
         )
-        self.statusBar().showMessage(f"Exported HTML lab report to {target.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Exported HTML lab report to', 'Εξήχθη εργαστηριακή αναφορά HTML στο')} {target.name}",
+            4000,
+        )
         return target
 
     def export_lab_report_pdf(self, path: str | Path) -> Path:
         """Export a formatted multi-page A4 PDF lab report."""
         if self.last_analysis is None:
-            raise ValueError("No active simulation results available to export.")
+            raise ValueError(
+                L(
+                    "No active simulation results available to export.",
+                    "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης προς εξαγωγή.",
+                )
+            )
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         schematic_png = self.scene.render_schematic_png_bytes(scale=2.0)
@@ -740,25 +1035,28 @@ class MainWindow(QMainWindow):
 
         if not target.exists() or target.stat().st_size == 0:
             raise OSError(f"Failed to write PDF report to '{target}'.")
-        self.statusBar().showMessage(f"Exported PDF lab report to {target.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Exported PDF lab report to', 'Εξήχθη εργαστηριακή αναφορά PDF στο')} {target.name}",
+            4000,
+        )
         return target
 
     def open_project_dialog(self) -> None:
-        if not self._confirm_discard_changes("opening another project"):
+        if not self._confirm_discard_changes(L("opening another project", "το άνοιγμα άλλου έργου")):
             return
         start_dir = str(self._current_file_path.parent) if self._current_file_path else ""
         selected, _ = QFileDialog.getOpenFileName(
             self,
-            "Open Receiver Project",
+            L("Open Receiver Project", "Άνοιγμα Έργου Δέκτη"),
             start_dir,
-            "Receiver Project (*.json);;All Files (*)",
+            L("Receiver Project (*.json);;All Files (*)", "Έργο Δέκτη (*.json);;Όλα τα Αρχεία (*)"),
         )
         if not selected:
             return
         try:
             self.load_project_file(selected)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Open Project Failed", str(exc))
+            QMessageBox.warning(self, L("Open Project Failed", "Αποτυχία Ανοίγματος Έργου"), str(exc))
 
     def save_project(self) -> bool:
         if self._current_file_path is None:
@@ -767,7 +1065,7 @@ class MainWindow(QMainWindow):
             self.save_project_file(self._current_file_path)
             return True
         except OSError as exc:
-            QMessageBox.warning(self, "Save Project Failed", str(exc))
+            QMessageBox.warning(self, L("Save Project Failed", "Αποτυχία Αποθήκευσης Έργου"), str(exc))
             return False
 
     def save_project_as_dialog(self) -> bool:
@@ -778,9 +1076,9 @@ class MainWindow(QMainWindow):
         )
         selected, _ = QFileDialog.getSaveFileName(
             self,
-            "Save Receiver Project As",
+            L("Save Receiver Project As", "Αποθήκευση Έργου Δέκτη Ως"),
             default_path,
-            "Receiver Project (*.json);;All Files (*)",
+            L("Receiver Project (*.json);;All Files (*)", "Έργο Δέκτη (*.json);;Όλα τα Αρχεία (*)"),
         )
         if not selected:
             return False
@@ -790,22 +1088,25 @@ class MainWindow(QMainWindow):
             self.save_project_file(selected)
             return True
         except OSError as exc:
-            QMessageBox.warning(self, "Save Project Failed", str(exc))
+            QMessageBox.warning(self, L("Save Project Failed", "Αποτυχία Αποθήκευσης Έργου"), str(exc))
             return False
 
     def export_csv_dialog(self) -> None:
         if self.last_analysis is None:
             QMessageBox.information(
                 self,
-                "Export CSV Unavailable",
-                "Resolve any blocking errors so a valid simulation exists before exporting CSV.",
+                L("Export CSV Unavailable", "Μη Διαθέσιμη Εξαγωγή CSV"),
+                L(
+                    "Resolve any blocking errors so a valid simulation exists before exporting CSV.",
+                    "Επιλύστε τα σφάλματα αποκλεισμού ώστε να υπάρχει έγκυρη προσομοίωση πριν την εξαγωγή CSV.",
+                ),
             )
             return
         selected, _ = QFileDialog.getSaveFileName(
             self,
-            "Export Metrics & Stage Breakdown (CSV)",
+            L("Export Metrics & Stage Breakdown (CSV)", "Εξαγωγή Μετρικών & Ανάλυσης Βαθμίδων (CSV)"),
             "receiver_analysis.csv",
-            "CSV Files (*.csv);;All Files (*)",
+            L("CSV Files (*.csv);;All Files (*)", "Αρχεία CSV (*.csv);;Όλα τα Αρχεία (*)"),
         )
         if not selected:
             return
@@ -814,14 +1115,14 @@ class MainWindow(QMainWindow):
         try:
             self.export_metrics_csv(selected)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "CSV Export Failed", str(exc))
+            QMessageBox.warning(self, L("CSV Export Failed", "Αποτυχία Εξαγωγής CSV"), str(exc))
 
     def export_chart_png_dialog(self) -> None:
         selected, _ = QFileDialog.getSaveFileName(
             self,
-            "Export Active Chart (PNG)",
+            L("Export Active Chart (PNG)", "Εξαγωγή Ενεργού Διαγράμματος (PNG)"),
             "receiver_chart.png",
-            "PNG Images (*.png);;All Files (*)",
+            L("PNG Images (*.png);;All Files (*)", "Εικόνες PNG (*.png);;Όλα τα Αρχεία (*)"),
         )
         if not selected:
             return
@@ -830,14 +1131,17 @@ class MainWindow(QMainWindow):
         try:
             self.export_active_chart_png(selected)
         except OSError as exc:
-            QMessageBox.warning(self, "PNG Export Failed", str(exc))
+            QMessageBox.warning(self, L("PNG Export Failed", "Αποτυχία Εξαγωγής PNG"), str(exc))
 
     def export_schematic_dialog(self) -> None:
         selected, selected_filter = QFileDialog.getSaveFileName(
             self,
-            "Export Receiver Schematic",
+            L("Export Receiver Schematic", "Εξαγωγή Σχηματικού Δέκτη"),
             "receiver_schematic.png",
-            "PNG Image (*.png);;SVG Vector (*.svg);;All Files (*)",
+            L(
+                "PNG Image (*.png);;SVG Vector (*.svg);;All Files (*)",
+                "Εικόνα PNG (*.png);;Διανυσματικό SVG (*.svg);;Όλα τα Αρχεία (*)",
+            ),
         )
         if not selected:
             return
@@ -846,21 +1150,27 @@ class MainWindow(QMainWindow):
         try:
             self.export_schematic(selected)
         except OSError as exc:
-            QMessageBox.warning(self, "Schematic Export Failed", str(exc))
+            QMessageBox.warning(self, L("Schematic Export Failed", "Αποτυχία Εξαγωγής Σχηματικού"), str(exc))
 
     def export_lab_report_dialog(self) -> None:
         if self.last_analysis is None:
             QMessageBox.information(
                 self,
-                "Export Lab Report Unavailable",
-                "Resolve any blocking errors so a valid simulation exists before exporting a lab report.",
+                L("Export Lab Report Unavailable", "Μη Διαθέσιμη Εξαγωγή Αναφοράς"),
+                L(
+                    "Resolve any blocking errors so a valid simulation exists before exporting a lab report.",
+                    "Επιλύστε τα σφάλματα αποκλεισμού ώστε να υπάρχει έγκυρη προσομοίωση πριν την εξαγωγή αναφοράς.",
+                ),
             )
             return
         selected, selected_filter = QFileDialog.getSaveFileName(
             self,
-            "Export Receiver Lab Report",
+            L("Export Receiver Lab Report", "Εξαγωγή Εργαστηριακής Αναφοράς Δέκτη"),
             "receiver_lab_report.pdf",
-            "PDF Report (*.pdf);;HTML Report (*.html);;All Files (*)",
+            L(
+                "PDF Report (*.pdf);;HTML Report (*.html);;All Files (*)",
+                "Αναφορά PDF (*.pdf);;Αναφορά HTML (*.html);;Όλα τα Αρχεία (*)",
+            ),
         )
         if not selected:
             return
@@ -872,7 +1182,9 @@ class MainWindow(QMainWindow):
             else:
                 self.export_lab_report_pdf(selected)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Lab Report Export Failed", str(exc))
+            QMessageBox.warning(
+                self, L("Lab Report Export Failed", "Αποτυχία Εξαγωγής Εργαστηριακής Αναφοράς"), str(exc)
+            )
 
     def _show_circuit_math_dialog(self) -> None:
         dlg = CircuitMathDialog(
@@ -885,7 +1197,7 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _show_shortcuts_dialog(self) -> None:
-        guide = (
+        guide = L(
             "<h3>Keyboard Shortcuts &amp; Canvas Controls</h3>"
             "<ul>"
             "<li><b>Ctrl/Cmd + N</b>: New Empty Topology</li>"
@@ -906,9 +1218,34 @@ class MainWindow(QMainWindow):
             "<li><b>Ctrl/Cmd + 1..4</b>: Switch Metrics / Diagnostics / Charts / Theory Tabs</li>"
             "<li><b>F1 / F2</b>: Keyboard Shortcuts / RF Formula Reference</li>"
             "<li><b>Space + Drag / Mouse Wheel</b>: Pan &amp; Zoom Schematic Canvas</li>"
-            "</ul>"
+            "</ul>",
+            "<h3>Συντομεύσεις Πληκτρολογίου &amp; Χειρισμός Καμβά</h3>"
+            "<ul>"
+            "<li><b>Ctrl/Cmd + N</b>: Νέα Κενή Τοπολογία</li>"
+            "<li><b>Ctrl/Cmd + O / S / Shift+S</b>: Άνοιγμα / Αποθήκευση / Αποθήκευση Ως Έργου JSON</li>"
+            "<li><b>Ctrl/Cmd + Z / Ctrl/Cmd + Y (ή Shift+Z)</b>: Αναίρεση / Επανάληψη</li>"
+            "<li><b>Ctrl/Cmd + D</b>: Δημιουργία Αντιγράφου Επιλεγμένης Βαθμίδας</li>"
+            "<li><b>Ctrl/Cmd + Shift + E</b>: Εξαγωγή Μετρικών &amp; Βαθμίδων σε CSV</li>"
+            "<li><b>Ctrl/Cmd + Shift + P</b>: Εξαγωγή Ενεργού Διαγράμματος Matplotlib σε PNG</li>"
+            "<li><b>Ctrl/Cmd + Shift + I</b>: Εξαγωγή Σχηματικού Διαγράμματος (PNG / SVG)</li>"
+            "<li><b>Ctrl/Cmd + Shift + R</b>: Εξαγωγή Πλήρους Εργαστηριακής Αναφοράς (HTML / PDF)</li>"
+            "<li><b>Ctrl/Cmd + Shift + M</b>: Μαθηματικά Ενεργού Κυκλώματος (LaTeX)</li>"
+            "<li><b>Ctrl/Cmd + Shift + T</b>: Εναλλαγή Φωτεινού / Σκοτεινού Θέματος (Ρυθμίσεις)</li>"
+            "<li><b>Ctrl/Cmd + L</b>: Αυτόματη Διάταξη Αλυσίδας Δέκτη</li>"
+            "<li><b>Alt + Left / Right</b>: Μετακίνηση Επιλεγμένης Βαθμίδας Αριστερά / Δεξιά</li>"
+            "<li><b>Ctrl/Cmd + B</b>: Παράκαμψη / Ενεργοποίηση Επιλεγμένης Βαθμίδας</li>"
+            "<li><b>Del / Backspace</b> (με εστίαση στον καμβά): Διαγραφή Επιλεγμένης Βαθμίδας ή Καλωδίου</li>"
+            "<li><b>Ctrl/Cmd + 0 / + / -</b>: Προσαρμογή / Μεγέθυνση / Σμίκρυνση</li>"
+            "<li><b>Ctrl/Cmd + 1..4</b>: Εναλλαγή Καρτελών Μετρικών / Διαγνωστικών / Διαγραμμάτων / Θεωρίας</li>"
+            "<li><b>F1 / F2</b>: Συντομεύσεις Πληκτρολογίου / Πίνακας Τύπων RF</li>"
+            "<li><b>Space + Σύρσιμο / Ροδέλα Ποντικιού</b>: Μετατόπιση &amp; Ζουμ Καμβά</li>"
+            "</ul>",
         )
-        QMessageBox.information(self, "Keyboard Shortcuts & Quick Guide", guide)
+        QMessageBox.information(
+            self,
+            L("Keyboard Shortcuts & Quick Guide", "Συντομεύσεις Πληκτρολογίου & Γρήγορος Οδηγός"),
+            guide,
+        )
 
     def _show_about_dialog(self) -> None:
         dlg = AboutDialog(self)
@@ -964,6 +1301,40 @@ class MainWindow(QMainWindow):
         self.scenarios_panel.refresh_theme()
         refresh_glossary_widgets(self)
 
+    def set_language_mode(self, lang: str, *, persist: bool = True) -> str:
+        """Apply ``'en'`` or ``'el'`` language live across the entire workbench."""
+        normalized = apply_language(lang)
+        if persist:
+            save_language(normalized)
+
+        for act, code in ((self.act_lang_en, "en"), (self.act_lang_el, "el")):
+            was_blocked = act.blockSignals(True)
+            try:
+                act.setChecked(normalized == code)
+            finally:
+                act.blockSignals(was_blocked)
+
+        self.retranslate_ui()
+        return normalized
+
+    def retranslate_ui(self) -> None:
+        """Refresh all menus, toolbars, tabs, canvas, panels, and diagnostics for active language."""
+        self._update_window_title()
+        self._apply_chrome_translations()
+        self._rebuild_preset_combo(preserve_current=True)
+        self._rebuild_presets_menu()
+
+        self.view.retranslate_ui()
+        self.scene.retranslate_ui()
+        self.palette_panel.retranslate_ui()
+        self.inspector_panel.retranslate_ui()
+        self.metrics_panel.retranslate_ui()
+        self.diagnostics_panel.retranslate_ui()
+        self.charts_panel.retranslate_ui()
+        self.scenarios_panel.retranslate_ui()
+        refresh_glossary_widgets(self)
+        self._recompute_and_refresh(rebind_inspector=False)
+
     # ------------------------------------------------------------------
     # Topology Loading & Scene Synchronization
     # ------------------------------------------------------------------
@@ -991,7 +1362,9 @@ class MainWindow(QMainWindow):
         self._history.reset(self.scene.topology, label=f"Preset: {topo.name}")
         self._update_window_title()
         self._update_toolbar_actions()
-        self.statusBar().showMessage(f"Loaded preset: {topo.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Loaded preset:', 'Φορτώθηκε προεπιλογή:')} {topo.name}", 4000
+        )
 
     def load_custom_topology(self, topology: ReceiverTopology) -> None:
         """Load a scenario or user-supplied ReceiverTopology onto the canvas."""
@@ -1010,13 +1383,18 @@ class MainWindow(QMainWindow):
         )
         self._update_window_title()
         self._update_toolbar_actions()
-        self.statusBar().showMessage(f"Loaded scenario topology: {topology.name}", 4000)
+        self.statusBar().showMessage(
+            f"{L('Loaded scenario topology:', 'Φορτώθηκε τοπολογία σεναρίου:')} {topology.name}",
+            4000,
+        )
 
     def new_empty_topology(self) -> None:
         """Clear the canvas with a fresh empty ReceiverTopology."""
         self._restoring_history = True
         try:
-            self.scene.load_topology(ReceiverTopology(name="Custom Receiver"))
+            self.scene.load_topology(
+                ReceiverTopology(name=L("Custom Receiver", "Προσαρμοσμένος Δέκτης"))
+            )
             self.view.reset_zoom()
             self._current_file_path = None
         finally:
@@ -1025,14 +1403,16 @@ class MainWindow(QMainWindow):
         self._history.reset(self.scene.topology, label="New Empty Topology")
         self._update_window_title()
         self._update_toolbar_actions()
-        self.statusBar().showMessage("Created empty receiver topology", 3000)
+        self.statusBar().showMessage(
+            L("Created empty receiver topology", "Δημιουργήθηκε κενή τοπολογία δέκτη"), 3000
+        )
 
     def _on_action_new(self) -> None:
-        if self._confirm_discard_changes("creating a new topology"):
+        if self._confirm_discard_changes(L("creating a new topology", "τη δημιουργία νέας τοπολογίας")):
             self.new_empty_topology()
 
     def _on_preset_requested_interactive(self, preset_id: str) -> None:
-        if self._confirm_discard_changes("loading a preset"):
+        if self._confirm_discard_changes(L("loading a preset", "τη φόρτωση προεπιλογής")):
             self.load_preset(preset_id)
 
     def _on_preset_combo_changed(self, index: int) -> None:
@@ -1041,7 +1421,7 @@ class MainWindow(QMainWindow):
         preset_id = self.preset_combo.itemData(index)
         if not isinstance(preset_id, str):
             return
-        if not self._confirm_discard_changes("loading a preset"):
+        if not self._confirm_discard_changes(L("loading a preset", "τη φόρτωση προεπιλογής")):
             self._syncing_preset_combo = True
             try:
                 self.preset_combo.setCurrentIndex(self._last_preset_index)
@@ -1263,7 +1643,7 @@ class MainWindow(QMainWindow):
                 f"QFrame#canvasGuidanceBar {{ background-color: {COLORS['info_bg']}; "
                 f"border-bottom: 1px solid {COLORS['border']}; border-left: 4px solid {accent}; }}"
             )
-            self.guidance_sev_lbl.setText("WIRING TIP")
+            self.guidance_sev_lbl.setText(L("WIRING TIP", "ΥΠΟΔΕΙΞΗ ΣΥΝΔΕΣΗΣ"))
             self.guidance_sev_lbl.setStyleSheet(
                 f"background-color: {COLORS['bg_card']}; color: {accent}; "
                 f"border: 1px solid {accent}; border-radius: 4px; "
@@ -1293,9 +1673,17 @@ class MainWindow(QMainWindow):
         issue = self._guidance_issues[idx]
 
         if issue.severity == Severity.ERROR:
-            sev_txt, sev_color, bg_col = "ERROR", COLORS["error"], COLORS["error_bg"]
+            sev_txt, sev_color, bg_col = (
+                L("ERROR", "ΣΦΑΛΜΑ"),
+                COLORS["error"],
+                COLORS["error_bg"],
+            )
         else:
-            sev_txt, sev_color, bg_col = "WARNING", COLORS["warning"], COLORS["warning_bg"]
+            sev_txt, sev_color, bg_col = (
+                L("WARNING", "ΠΡΟΕΙΔΟΠΟΙΗΣΗ"),
+                COLORS["warning"],
+                COLORS["warning_bg"],
+            )
 
         self.guidance_bar.setStyleSheet(
             f"QFrame#canvasGuidanceBar {{ background-color: {bg_col}; "
@@ -1317,15 +1705,15 @@ class MainWindow(QMainWindow):
         self.guidance_text_lbl.setText(
             f"<b>{html.escape(issue.title)}</b>{loc_part}<br>"
             f"<span style='color:{COLORS['text_secondary']};'>"
-            f"<b style='color:{COLORS['accent']};'>Suggested fix:</b> "
+            f"<b style='color:{COLORS['accent']};'>{L('Suggested fix:', 'Προτεινόμενη λύση:')}</b> "
             f"{html.escape(sugg_text)}</span>"
         )
         tip_lines = [issue.title]
         if issue.location:
-            tip_lines.append(f"Location: {issue.location}")
+            tip_lines.append(f"{L('Location:', 'Θέση:')} {issue.location}")
         tip_lines.append(issue.message)
         if issue.suggestion:
-            tip_lines.append(f"Suggested fix: {issue.suggestion}")
+            tip_lines.append(f"{L('Suggested fix:', 'Προτεινόμενη λύση:')} {issue.suggestion}")
         self.guidance_text_lbl.setToolTip("\n".join(tip_lines))
 
         multi = len(self._guidance_issues) > 1
@@ -1385,15 +1773,17 @@ class MainWindow(QMainWindow):
         self.act_undo.setEnabled(self._history.can_undo)
         undo_lbl = self._history.undo_label
         self.act_undo.setToolTip(
-            f"Undo {undo_lbl} (Ctrl+Z)" if undo_lbl else "Nothing to undo (Ctrl+Z)"
+            L(f"Undo {undo_lbl} (Ctrl+Z)", f"Αναίρεση {undo_lbl} (Ctrl+Z)")
+            if undo_lbl
+            else L("Nothing to undo (Ctrl+Z)", "Τίποτα για αναίρεση (Ctrl+Z)")
         )
 
         self.act_redo.setEnabled(self._history.can_redo)
         redo_lbl = self._history.redo_label
         self.act_redo.setToolTip(
-            f"Redo {redo_lbl} (Ctrl+Y / Ctrl+Shift+Z)"
+            L(f"Redo {redo_lbl} (Ctrl+Y / Ctrl+Shift+Z)", f"Επανάληψη {redo_lbl} (Ctrl+Y / Ctrl+Shift+Z)")
             if redo_lbl
-            else "Nothing to redo (Ctrl+Y)"
+            else L("Nothing to redo (Ctrl+Y)", "Τίποτα για επανάληψη (Ctrl+Y)")
         )
 
     def _find_stage_metrics(self, block_id: Optional[str]) -> Optional[StageMetrics]:
@@ -1465,18 +1855,22 @@ class MainWindow(QMainWindow):
     def _update_status_badge(
         self, report: ValidationReport, analysis: Optional[ChainAnalysisResult]
     ) -> None:
-        arch = analysis.architecture_type if analysis is not None else "No Simulation"
+        arch = (
+            translate_architecture(analysis.architecture_type)
+            if analysis is not None
+            else L("No Simulation", "Χωρίς Προσομοίωση")
+        )
         err_n = len(report.errors)
         warn_n = len(report.warnings)
 
         if err_n > 0:
-            text = f"{err_n} Error(s) · {arch}"
+            text = f"{err_n} {L('Error(s)', 'Σφάλμα(τα)')} · {arch}"
             fg, bg, bd = COLORS["badge_err_fg"], COLORS["badge_err_bg"], COLORS["error"]
         elif warn_n > 0:
-            text = f"{warn_n} Warning(s) · {arch}"
+            text = f"{warn_n} {L('Warning(s)', 'Προειδοποίηση(εις)')} · {arch}"
             fg, bg, bd = COLORS["badge_warn_fg"], COLORS["badge_warn_bg"], COLORS["warning"]
         else:
-            text = f"Valid · {arch}"
+            text = f"{L('Valid', 'Έγκυρο')} · {arch}"
             fg, bg, bd = COLORS["badge_ok_fg"], COLORS["badge_ok_bg"], COLORS["ok"]
 
         self.status_badge.setText(text)
@@ -1492,4 +1886,4 @@ class MainWindow(QMainWindow):
         self.metrics_panel.update_metrics(analysis)
         self.diagnostics_panel.update_report(report)
         self.charts_panel.update_charts(self.scene.topology, analysis)
-        self.bottom_tabs.setTabText(1, f"Diagnostics ({len(report.issues)})")
+        self.bottom_tabs.setTabText(1, f"{L('Diagnostics', 'Διαγνωστικά')} ({len(report.issues)})")

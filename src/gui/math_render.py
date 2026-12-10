@@ -156,33 +156,40 @@ def latex_num(
     return format(val, spec)
 
 
-_REPORT_EQUATIONS: tuple[tuple[str, str], ...] = (
+_REPORT_EQUATIONS: tuple[tuple[str, str, str], ...] = (
     (
         "Boltzmann & Reference Constants",
+        "Σταθερά Boltzmann & Θερμοκρασία Αναφοράς",
         r"k_B = 1.380649 \times 10^{-23}\ \mathrm{J/K}\; (-228.60\ \mathrm{dBW/Hz/K}),\quad T_0 = 290.0\ \mathrm{K}",
     ),
     (
         "Noise Figure ↔ Equivalent Temp",
+        "Δείκτης Θορύβου NF ↔ Θερμοκρασία Θορύβου Te",
         r"F = 1 + \frac{T_e}{T_0},\quad \mathrm{NF} = 10\log_{10}(F)\ [\mathrm{dB}],\quad T_e = T_0\!\left(10^{\mathrm{NF}/10} - 1\right)",
     ),
     (
         "Passive Lossy Line (Attenuator)",
+        "Παθητική Γραμμή Απωλειών (Εξασθενητής)",
         r"L = 10^{L_{\mathrm{dB}}/10},\quad G = \frac{1}{L},\quad T_e = (L - 1)\,T_{\mathrm{phys}}",
     ),
     (
         "Friis Composite Noise Temp",
+        "Σύνθετη Θερμοκρασία Θορύβου Friis",
         r"T_{\mathrm{comp}} = T_{e1} + \frac{T_{e2}}{G_1} + \frac{T_{e3}}{G_1 G_2} + \cdots,\quad F_{\mathrm{comp}} = 1 + \frac{T_{\mathrm{comp}}}{T_0}",
     ),
     (
         "System Noise Temp & Figure of Merit",
+        "Θερμοκρασία Θορύβου Συστήματος & G/T",
         r"T_{\mathrm{sys}} = T_{A,\mathrm{eff}} + T_{\mathrm{comp}},\quad \frac{G}{T} = G_{\mathrm{rx,eff}} - 10\log_{10}(T_{\mathrm{sys}})\ [\mathrm{dB/K}]",
     ),
     (
         "Noise Power & Output SNR",
+        "Ισχύς Θορύβου & SNR Εξόδου",
         r"N_0 = k_B\,T_{\mathrm{sys}}\,G_{\mathrm{tot}},\quad N = N_0\,B,\quad \mathrm{SNR}_{\mathrm{out}} = \frac{S_{\mathrm{out}}}{N_{\mathrm{out}}},\quad \Delta\mathrm{SNR} = \mathrm{SNR}_{\mathrm{out}} - \mathrm{SNR}_{\mathrm{in}}",
     ),
     (
         "Polarization Mismatch & BPF Selectivity",
+        "Ασυμφωνία Πόλωσης & Επιλεκτικότητα BPF",
         r"L_{\mathrm{pol}} = -20\log_{10}(\cos\psi_p)\ [\mathrm{dB}],\quad B_{\mathrm{eff}} = \min(B_{\mathrm{ant}},\, B_{\mathrm{BPF}}),\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|",
     ),
 )
@@ -190,10 +197,12 @@ _REPORT_EQUATIONS: tuple[tuple[str, str], ...] = (
 
 def render_report_equations_pngs() -> list[tuple[str, bytes, int, int]]:
     """Pre-render the lab report appendix equations in dark ink for light-paper HTML/PDF."""
+    from src.i18n import L
+
     out: list[tuple[str, bytes, int, int]] = []
-    for title, latex in _REPORT_EQUATIONS:
+    for title_en, title_el, latex in _REPORT_EQUATIONS:
         png_bytes, logical_w, logical_h = render_latex_png(
             latex, fontsize=10.0, color="#0F172A", dpi=192
         )
-        out.append((title, png_bytes, logical_w, logical_h))
+        out.append((L(title_en, title_el), png_bytes, logical_w, logical_h))
     return out

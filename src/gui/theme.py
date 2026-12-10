@@ -7,6 +7,13 @@ from typing import TYPE_CHECKING
 
 from src import APP_LAB, APP_NAME
 from src.engine.models import BlockType
+from src.i18n import (
+    DEFAULT_LANGUAGE,
+    LANGUAGE_SETTINGS_KEY,
+    get_block_labels,
+    normalize_language,
+    set_language,
+)
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QApplication
@@ -201,17 +208,33 @@ def save_theme_mode(mode: str) -> str:
     return normalized
 
 
-BLOCK_LABELS: dict[BlockType, str] = {
-    BlockType.RX_ANTENNA: "Rx Antenna",
-    BlockType.DIPLEXER_OMT: "Diplexer / OMT",
-    BlockType.LNA: "LNA",
-    BlockType.LNB: "LNB",
-    BlockType.BANDPASS_FILTER: "Band-Pass Filter",
-    BlockType.CABLE: "Cable / Lossy Line",
-    BlockType.MIXER: "Mixer",
-    BlockType.LOCAL_OSCILLATOR: "Local Oscillator",
-    BlockType.IF_AMPLIFIER: "IF Amplifier",
-}
+def load_saved_language() -> str:
+    """Read the persisted UI language preference from QSettings (defaults to English)."""
+    from PySide6.QtCore import QSettings
+
+    settings = QSettings(APP_LAB, APP_NAME)
+    return normalize_language(settings.value(LANGUAGE_SETTINGS_KEY, DEFAULT_LANGUAGE))
+
+
+def save_language(lang: str) -> str:
+    """Persist the chosen language code to QSettings and return the normalized value."""
+    from PySide6.QtCore import QSettings
+
+    normalized = normalize_language(lang)
+    settings = QSettings(APP_LAB, APP_NAME)
+    settings.setValue(LANGUAGE_SETTINGS_KEY, normalized)
+    settings.sync()
+    return normalized
+
+
+BLOCK_LABELS: dict[BlockType, str] = get_block_labels(DEFAULT_LANGUAGE)
+
+
+def apply_language(lang: str = DEFAULT_LANGUAGE) -> str:
+    """Apply ``'en'`` or ``'el'`` across engine i18n state and in-place ``BLOCK_LABELS``."""
+    normalized = set_language(lang)
+    BLOCK_LABELS.update(get_block_labels(normalized))
+    return normalized
 
 
 def get_ui_font_family() -> str:

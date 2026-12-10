@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from src.i18n import is_greek
+
 from .constants import T0_KELVIN, db_to_linear, watts_to_dbw
 from .models import (
     BandPassFilterBlock,
@@ -723,9 +725,96 @@ _PRESET_REGISTRY: list[PresetInfo] = [
 ]
 
 
+_PRESET_TRANSLATIONS_EL: dict[str, tuple[str, str, str]] = {
+    "single_conv_with_lna": (
+        "Απλός Υποβιβασμός (Με LNA)",
+        "Αρχιτεκτονική",
+        "Δέκτης Ku-band 12 GHz -> 1.4 GHz απλού υποβιβασμού με εμπρόσθιο LNA.",
+    ),
+    "single_conv_no_lna": (
+        "Απλός Υποβιβασμός (Χωρίς LNA)",
+        "Αρχιτεκτονική",
+        "Δέκτης Ku-band 12 GHz -> 1.4 GHz απλού υποβιβασμού χωρίς LNA.",
+    ),
+    "dual_conv_with_lna": (
+        "Διπλός Υποβιβασμός (Με LNA)",
+        "Αρχιτεκτονική",
+        "Δέκτης Ku-band 12 GHz -> 1.4 GHz -> 70 MHz διπλού υποβιβασμού με LNA.",
+    ),
+    "dual_conv_no_lna": (
+        "Διπλός Υποβιβασμός (Χωρίς LNA)",
+        "Αρχιτεκτονική",
+        "Δέκτης Ku-band 12 GHz -> 1.4 GHz -> 70 MHz διπλού υποβιβασμού χωρίς LNA.",
+    ),
+    "textbook_problem_8_1": (
+        "Πρόβλημα Βιβλίου 8.1 (Superhet)",
+        "Αναφορά Μαθήματος",
+        "Πρόβλημα βιβλίου 8.1: αλυσίδα δέκτη ανά βαθμίδα (T_sys ≈ 110.13 K, C/N0 ≈ 88.17 dB-Hz).",
+    ),
+    "slides_75_lna_after_cable": (
+        "Διαφάνεια 75 (LNA Μετά το Καλώδιο)",
+        "Αναφορά Μαθήματος",
+        "Αναδεικνύει την υποβάθμιση από καλώδιο πριν τον LNA: T_sys = 54.35 K.",
+    ),
+    "slides_76_lna_before_cable": (
+        "Διαφάνεια 76 (LNA Πριν το Καλώδιο)",
+        "Αναφορά Μαθήματος",
+        "Αναδεικνύει τη βελτίωση με LNA στην είσοδο: T_sys = 30.79 K.",
+    ),
+    "worked_problem_1": (
+        "Λυμένο Πρόβλημα 1 (3 Διαδοχικές Βαθμίδες)",
+        "Λυμένο Πρόβλημα",
+        "3 διαδοχικές βαθμίδες ενισχυτών με T_comp ≈ 2082.06 K.",
+    ),
+    "worked_problem_2": (
+        "Λυμένο Πρόβλημα 2 (LNA + Γραμμή 3 dB)",
+        "Λυμένο Πρόβλημα",
+        "Προενισχυτής LNA (20 dB, 6 dB NF) + γραμμή 3 dB + Rx (60 dB, 16 dB NF).",
+    ),
+    "worked_problem_3": (
+        "Λυμένο Πρόβλημα 3 (Διαστασιολόγηση LNA +5 dB SNR)",
+        "Λυμένο Πρόβλημα",
+        "Κεραία (150 K) + υπολογισμένος LNA (5.13 dB, 2 dB NF) + γραμμή 4 dB + Rx -> SNR_out = 9.00 dB.",
+    ),
+    "demo_faulty_lna_after_if": (
+        "Επίδειξη Διαγνωστικών (LNA Μετά από IF)",
+        "Επίδειξη Διαγνωστικών",
+        "Ελαττωματική τοπολογία με LNA μετά τον Ενισχυτή IF για επίδειξη ειδοποιήσεων.",
+    ),
+    "ku_vsat_odu_lnb": (
+        "Ku-Band VSAT / DTH (OMT + LNB + IFL)",
+        "Αρχιτεκτονική",
+        "Αλυσίδα Ku-band ODU/IDU 12 GHz: Diplexer/OMT + Ku-Band LNB (55 dB, 0.7 dB NF) + ομοαξονικό IFL 50 m + IF BPF + Ενισχυτής IDU.",
+    ),
+    "superhet_fig_8_18": (
+        "Superhet Σχ. 8.18 (Φίλτρα RF & IF BPF)",
+        "Αναφορά Μαθήματος",
+        "Πλήρης υπερετερόδυνη αλυσίδα βιβλίου με OMT, LNA, φίλτρο απόρριψης ειδώλου RF, Μείκτη + LO, φίλτρο IF και Ενισχυτή IF.",
+    ),
+}
+
+
 def list_presets() -> list[PresetInfo]:
-    """Return metadata for all built-in receiver presets."""
-    return list(_PRESET_REGISTRY)
+    """Return metadata for all built-in receiver presets in the active language."""
+    if not is_greek():
+        return list(_PRESET_REGISTRY)
+    out: list[PresetInfo] = []
+    for p in _PRESET_REGISTRY:
+        tr_entry = _PRESET_TRANSLATIONS_EL.get(p.id)
+        if tr_entry is None:
+            out.append(p)
+        else:
+            name_el, cat_el, desc_el = tr_entry
+            out.append(
+                PresetInfo(
+                    id=p.id,
+                    name=name_el,
+                    category=cat_el,
+                    description=desc_el,
+                    builder=p.builder,
+                )
+            )
+    return out
 
 
 def get_preset(preset_id: str) -> ReceiverTopology:

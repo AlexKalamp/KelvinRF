@@ -67,6 +67,7 @@ from src.gui.glossary import (
     refresh_glossary_widgets,
 )
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS
+from src.i18n import L
 
 
 _FREQ_UNITS: list[tuple[str, float]] = [
@@ -125,15 +126,46 @@ class InspectorPanel(QFrame):
         self._connect_signals()
         self.set_block(None)
 
+    def _reg_tr(self, widget: object, prop: str, en: str, el: str) -> None:
+        getattr(widget, prop)(L(en, el))
+        self._tr_entries.append((widget, prop, en, el))
+
+    def _add_tr_row(
+        self,
+        form: QFormLayout,
+        en: str,
+        el: str,
+        field,
+        glossary_key: Optional[str] = None,
+    ) -> None:
+        lbl = (
+            make_glossary_label(L(en, el), glossary_key)
+            if glossary_key
+            else QLabel(L(en, el))
+        )
+        self._tr_entries.append((lbl, "setText", en, el))
+        form.addRow(lbl, field)
+
+    def _reg_combo_items(
+        self, combo: QComboBox, items: list[tuple[str, str, object]]
+    ) -> None:
+        for idx, (en, el, data) in enumerate(items):
+            combo.addItem(L(en, el), data)
+            self._tr_combo_items.append((combo, idx, en, el))
+
     def _build_ui(self) -> None:
+        self._tr_entries: list[tuple[object, str, str, str]] = []
+        self._tr_combo_items: list[tuple[QComboBox, int, str, str]] = []
+
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 10, 10, 10)
         root.setSpacing(8)
 
         header_row = QHBoxLayout()
         header_row.setContentsMargins(2, 0, 2, 0)
-        header_lbl = QLabel("PARAMETER INSPECTOR")
+        header_lbl = QLabel()
         header_lbl.setObjectName("sectionHeader")
+        self._reg_tr(header_lbl, "setText", "PARAMETER INSPECTOR", "ΕΠΙΘΕΩΡΗΤΗΣ ΠΑΡΑΜΕΤΡΩΝ")
         header_row.addWidget(header_lbl)
         header_row.addStretch()
         root.addLayout(header_row)
@@ -159,12 +191,20 @@ class InspectorPanel(QFrame):
         hint_layout.setContentsMargins(12, 12, 12, 12)
         hint_layout.setSpacing(6)
 
-        self._hint_title = QLabel("No Block Selected")
-        self._hint_body = QLabel(
+        self._hint_title = QLabel()
+        self._reg_tr(self._hint_title, "setText", "No Block Selected", "Καμία Επιλεγμένη Βαθμίδα")
+        self._hint_body = QLabel()
+        self._reg_tr(
+            self._hint_body,
+            "setText",
             "Select any block on the canvas to edit its gain, noise figure, "
             "temperature, frequency, or sideband parameters in real time.\n\n"
             "Tip: Double-click an item in the left palette to append it, or drag "
-            "from an output port (right dot) to an input port (left/bottom dot)."
+            "from an output port (right dot) to an input port (left/bottom dot).",
+            "Επιλέξτε οποιαδήποτε βαθμίδα στον καμβά για επεξεργασία απολαβής, δείκτη θορύβου, "
+            "θερμοκρασίας, συχνότητας ή πλευρικής ζώνης σε πραγματικό χρόνο.\n\n"
+            "Συμβουλή: Κάντε διπλό κλικ στην αριστερή παλέτα για προσθήκη ή σύρετε από θύρα "
+            "εξόδου (δεξιά) σε θύρα εισόδου (αριστερά/κάτω).",
         )
         self._hint_body.setWordWrap(True)
         hint_layout.addWidget(self._hint_title)
@@ -172,7 +212,13 @@ class InspectorPanel(QFrame):
         layout.addWidget(hint_card)
 
         # Quick NF <-> Te engineering converter
-        conv_group = QGroupBox("Quick Converter: Noise Figure ↔ Noise Temp")
+        conv_group = QGroupBox()
+        self._reg_tr(
+            conv_group,
+            "setTitle",
+            "Quick Converter: Noise Figure ↔ Noise Temp",
+            "Γρήγορος Μετατροπέας: Δείκτης Θορύβου ↔ Θερμ. Θορύβου",
+        )
         conv_form = QFormLayout(conv_group)
         conv_form.setSpacing(8)
 
@@ -205,11 +251,17 @@ class InspectorPanel(QFrame):
         self.quick_factor_lbl.setObjectName("monoTelemetry")
         bind_glossary(self.quick_factor_lbl, "stage_f")
 
-        conv_form.addRow(make_glossary_label("Noise Figure (NF):", "stage_nf"), self.quick_nf_spin)
-        conv_form.addRow(make_glossary_label("Noise Temp (T<sub>e</sub>):", "stage_te"), self.quick_te_spin)
-        conv_form.addRow(make_glossary_label("Noise Factor (F):", "stage_f"), self.quick_factor_lbl)
+        self._add_tr_row(conv_form, "Noise Figure (NF):", "Δείκτης Θορύβου (NF):", self.quick_nf_spin, "stage_nf")
+        self._add_tr_row(conv_form, "Noise Temp (T<sub>e</sub>):", "Θερμ. Θορύβου (T<sub>e</sub>):", self.quick_te_spin, "stage_te")
+        self._add_tr_row(conv_form, "Noise Factor (F):", "Συντελεστής Θορύβου (F):", self.quick_factor_lbl, "stage_f")
 
-        self._quick_note = QLabel("Reference temperature T<sub>0</sub> = 290.0 K")
+        self._quick_note = QLabel()
+        self._reg_tr(
+            self._quick_note,
+            "setText",
+            "Reference temperature T<sub>0</sub> = 290.0 K",
+            "Θερμοκρασία αναφοράς T<sub>0</sub> = 290.0 K",
+        )
         self._quick_note.setTextFormat(Qt.TextFormat.RichText)
         conv_form.addRow(self._quick_note)
         layout.addWidget(conv_group)
@@ -248,6 +300,19 @@ class InspectorPanel(QFrame):
             )
         refresh_glossary_widgets(self)
 
+    def retranslate_ui(self) -> None:
+        """Refresh all inspector headings, labels, tooltips, and readouts for active language."""
+        for widget, prop, en, el in self._tr_entries:
+            getattr(widget, prop)(L(en, el))
+        for combo, idx, en, el in self._tr_combo_items:
+            combo.setItemText(idx, L(en, el))
+        try:
+            factor = nf_db_to_factor(self.quick_nf_spin.value())
+            self.quick_factor_lbl.setText(f"F = {factor:.4f}")
+        except ValueError:
+            self.quick_factor_lbl.setText(f"F = {L('invalid', 'μη έγκυρο')}")
+        self.refresh_theme()
+
     def _build_editor_page(self) -> QWidget:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -282,13 +347,31 @@ class InspectorPanel(QFrame):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(5)
-        self.move_up_btn = QPushButton("↑ Earlier")
-        self.move_up_btn.setToolTip("Move this stage one position closer to the antenna")
-        self.move_down_btn = QPushButton("↓ Later")
-        self.move_down_btn.setToolTip("Move this stage one position closer to the output")
-        self.delete_btn = QPushButton("Delete")
+        self.move_up_btn = QPushButton()
+        self._reg_tr(self.move_up_btn, "setText", "↑ Earlier", "↑ Νωρίτερα")
+        self._reg_tr(
+            self.move_up_btn,
+            "setToolTip",
+            "Move this stage one position closer to the antenna",
+            "Μετακίνηση βαθμίδας μία θέση πιο κοντά στην κεραία",
+        )
+        self.move_down_btn = QPushButton()
+        self._reg_tr(self.move_down_btn, "setText", "↓ Later", "↓ Αργότερα")
+        self._reg_tr(
+            self.move_down_btn,
+            "setToolTip",
+            "Move this stage one position closer to the output",
+            "Μετακίνηση βαθμίδας μία θέση πιο κοντά στην έξοδο",
+        )
+        self.delete_btn = QPushButton()
         self.delete_btn.setObjectName("dangerButton")
-        self.delete_btn.setToolTip("Remove this block from the topology")
+        self._reg_tr(self.delete_btn, "setText", "Delete", "Διαγραφή")
+        self._reg_tr(
+            self.delete_btn,
+            "setToolTip",
+            "Remove this block from the topology",
+            "Αφαίρεση αυτής της βαθμίδας από την τοπολογία",
+        )
         btn_row.addWidget(self.move_up_btn, 1)
         btn_row.addWidget(self.move_down_btn, 1)
         btn_row.addWidget(self.delete_btn, 0)
@@ -296,14 +379,21 @@ class InspectorPanel(QFrame):
         layout.addWidget(top_card)
 
         # Common fields: Name + Enabled
-        common_group = QGroupBox("General")
+        common_group = QGroupBox()
+        self._reg_tr(common_group, "setTitle", "General", "Γενικά")
         common_form = QFormLayout(common_group)
         common_form.setSpacing(8)
 
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Stage label")
-        self.enabled_check = QCheckBox("Enabled in receiver chain")
-        common_form.addRow("Name:", self.name_edit)
+        self._reg_tr(self.name_edit, "setPlaceholderText", "Stage label", "Όνομα βαθμίδας")
+        self.enabled_check = QCheckBox()
+        self._reg_tr(
+            self.enabled_check,
+            "setText",
+            "Enabled in receiver chain",
+            "Ενεργή στην αλυσίδα δέκτη",
+        )
+        self._add_tr_row(common_form, "Name:", "Όνομα:", self.name_edit)
         common_form.addRow("", self.enabled_check)
         layout.addWidget(common_group)
 
@@ -327,7 +417,8 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        rf_group = QGroupBox("Antenna & Input Signal")
+        rf_group = QGroupBox()
+        self._reg_tr(rf_group, "setTitle", "Antenna & Input Signal", "Κεραία & Σήμα Εισόδου")
         form = QFormLayout(rf_group)
         form.setSpacing(8)
 
@@ -412,18 +503,19 @@ class InspectorPanel(QFrame):
         self.ant_effective_lbl.setWordWrap(True)
         self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow(make_glossary_label("Antenna Temp (T<sub>A</sub>):", "t_ant"), self.ant_temp_spin)
-        form.addRow(make_glossary_label("Antenna Gain (G<sub>rx</sub>):", "ant_gain"), self.ant_gain_spin)
-        form.addRow(make_glossary_label("Input Signal Power (S<sub>i</sub>):", "signal_power"), power_row)
-        form.addRow(make_glossary_label("RF Carrier Frequency:", "rf_freq"), rf_row)
-        form.addRow(make_glossary_label("Noise Bandwidth (B):", "bandwidth"), bw_row)
-        form.addRow(make_glossary_label("Feed / Internal Loss (L<sub>A</sub>):", "ant_loss"), self.ant_loss_spin)
-        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.ant_phys_temp_spin)
-        form.addRow("Effective Output:", self.ant_effective_lbl)
+        self._add_tr_row(form, "Antenna Temp (T<sub>A</sub>):", "Θερμ. Κεραίας (T<sub>A</sub>):", self.ant_temp_spin, "t_ant")
+        self._add_tr_row(form, "Antenna Gain (G<sub>rx</sub>):", "Απολαβή Κεραίας (G<sub>rx</sub>):", self.ant_gain_spin, "ant_gain")
+        self._add_tr_row(form, "Input Signal Power (S<sub>i</sub>):", "Ισχύς Σήματος Εισόδου (S<sub>i</sub>):", power_row, "signal_power")
+        self._add_tr_row(form, "RF Carrier Frequency:", "Συχνότητα Φέροντος RF:", rf_row, "rf_freq")
+        self._add_tr_row(form, "Noise Bandwidth (B):", "Εύρος Ζώνης Θορύβου (B):", bw_row, "bandwidth")
+        self._add_tr_row(form, "Feed / Internal Loss (L<sub>A</sub>):", "Απώλειες Τροφοδότη (L<sub>A</sub>):", self.ant_loss_spin, "ant_loss")
+        self._add_tr_row(form, "Physical Temp (T<sub>phys</sub>):", "Φυσική Θερμ. (T<sub>phys</sub>):", self.ant_phys_temp_spin, "t_phys")
+        self._add_tr_row(form, "Effective Output:", "Ενεργός Έξοδος:", self.ant_effective_lbl)
         layout.addWidget(rf_group)
 
         # Sky / Ground / Rain TA helper
-        rain_group = QGroupBox("Sky, Ground & Rain Noise Helper")
+        rain_group = QGroupBox()
+        self._reg_tr(rain_group, "setTitle", "Sky, Ground & Rain Noise Helper", "Υπολογιστής Θορύβου Ουρανού, Εδάφους & Βροχής")
         rain_form = QFormLayout(rain_group)
         rain_form.setSpacing(7)
 
@@ -469,14 +561,15 @@ class InspectorPanel(QFrame):
         self.rain_preview_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
         bind_glossary(self.rain_preview_lbl, "t_ant")
 
-        self.rain_apply_btn = QPushButton("Apply Computed TA")
+        self.rain_apply_btn = QPushButton()
+        self._reg_tr(self.rain_apply_btn, "setText", "Apply Computed TA", "Εφαρμογή Υπολογισμένης TA")
         self.rain_apply_btn.setObjectName("primaryButton")
 
-        rain_form.addRow(make_glossary_label("Sky Temp (T<sub>sky</sub>):", "t_sky"), self.sky_temp_spin)
-        rain_form.addRow(make_glossary_label("Ground Spillover (T<sub>ground</sub>):", "t_ground"), self.ground_temp_spin)
-        rain_form.addRow(make_glossary_label("Rain Fade (A<sub>rain</sub>):", "rain_atten"), self.rain_loss_spin)
-        rain_form.addRow(make_glossary_label("Rain Medium Temp (T<sub>m</sub>):", "rain_temp"), self.rain_phys_spin)
-        rain_form.addRow("Preview:", self.rain_preview_lbl)
+        self._add_tr_row(rain_form, "Sky Temp (T<sub>sky</sub>):", "Θερμ. Ουρανού (T<sub>sky</sub>):", self.sky_temp_spin, "t_sky")
+        self._add_tr_row(rain_form, "Ground Spillover (T<sub>ground</sub>):", "Θερμ. Εδάφους (T<sub>ground</sub>):", self.ground_temp_spin, "t_ground")
+        self._add_tr_row(rain_form, "Rain Fade (A<sub>rain</sub>):", "Εξασθένηση Βροχής (A<sub>rain</sub>):", self.rain_loss_spin, "rain_atten")
+        self._add_tr_row(rain_form, "Rain Medium Temp (T<sub>m</sub>):", "Θερμ. Μέσου Βροχής (T<sub>m</sub>):", self.rain_phys_spin, "rain_temp")
+        self._add_tr_row(rain_form, "Preview:", "Προεπισκόπηση:", self.rain_preview_lbl)
         rain_form.addRow(self.rain_apply_btn)
         layout.addWidget(rain_group)
 
@@ -488,7 +581,8 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        group = QGroupBox("Cable / Lossy Line Parameters")
+        group = QGroupBox()
+        self._reg_tr(group, "setTitle", "Cable / Lossy Line Parameters", "Παράμετροι Καλωδίου / Γραμμής Απωλειών")
         form = QFormLayout(group)
         form.setSpacing(8)
 
@@ -515,8 +609,10 @@ class InspectorPanel(QFrame):
 
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
-        self.cable_290_btn = QPushButton("290 K (Std)")
-        self.cable_190_btn = QPushButton("190 K (Cold)")
+        self.cable_290_btn = QPushButton()
+        self._reg_tr(self.cable_290_btn, "setText", "290 K (Std)", "290 K (Πρότυπο)")
+        self.cable_190_btn = QPushButton()
+        self._reg_tr(self.cable_190_btn, "setText", "190 K (Cold)", "190 K (Ψυχρό)")
         preset_row.addWidget(self.cable_290_btn)
         preset_row.addWidget(self.cable_190_btn)
 
@@ -526,10 +622,10 @@ class InspectorPanel(QFrame):
         self.cable_derived_lbl.setWordWrap(True)
         self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow(make_glossary_label("Insertion Loss (L):", "cable_loss"), self.cable_loss_spin)
-        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.cable_temp_spin)
-        form.addRow("Quick Temp:", preset_row)
-        form.addRow(make_glossary_label("Derived Noise:", "stage_te"), self.cable_derived_lbl)
+        self._add_tr_row(form, "Insertion Loss (L):", "Απώλειες Εισαγωγής (L):", self.cable_loss_spin, "cable_loss")
+        self._add_tr_row(form, "Physical Temp (T<sub>phys</sub>):", "Φυσική Θερμ. (T<sub>phys</sub>):", self.cable_temp_spin, "t_phys")
+        self._add_tr_row(form, "Quick Temp:", "Γρήγορη Θερμ.:", preset_row)
+        self._add_tr_row(form, "Derived Noise:", "Παραγόμενος Θόρυβος:", self.cable_derived_lbl, "stage_te")
         layout.addWidget(group)
         return page
 
@@ -539,7 +635,8 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        stage_group = QGroupBox("Active Stage Gain & Noise")
+        stage_group = QGroupBox()
+        self._reg_tr(stage_group, "setTitle", "Active Stage Gain & Noise", "Απολαβή & Θόρυβος Ενεργής Βαθμίδας")
         form = QFormLayout(stage_group)
         form.setSpacing(8)
 
@@ -553,8 +650,10 @@ class InspectorPanel(QFrame):
         # Noise input mode radios + synchronized NF <-> Te fields
         mode_row = QHBoxLayout()
         mode_row.setSpacing(10)
-        self.mode_nf_radio = QRadioButton("Noise Figure (dB)")
-        self.mode_te_radio = QRadioButton("Noise Temp (K)")
+        self.mode_nf_radio = QRadioButton()
+        self._reg_tr(self.mode_nf_radio, "setText", "Noise Figure (dB)", "Δείκτης Θορύβου (dB)")
+        self.mode_te_radio = QRadioButton()
+        self._reg_tr(self.mode_te_radio, "setText", "Noise Temp (K)", "Θερμ. Θορύβου (K)")
         self._noise_mode_group = QButtonGroup(self)
         self._noise_mode_group.addButton(self.mode_nf_radio)
         self._noise_mode_group.addButton(self.mode_te_radio)
@@ -582,19 +681,26 @@ class InspectorPanel(QFrame):
         self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
         bind_glossary(self.stage_factor_lbl, "stage_f")
 
-        form.addRow(make_glossary_label("Power Gain (G):", "stage_gain"), self.stage_gain_spin)
-        form.addRow("Noise Input Mode:", mode_row)
-        form.addRow(make_glossary_label("Noise Figure (NF):", "stage_nf"), self.stage_nf_spin)
-        form.addRow(make_glossary_label("Noise Temp (T<sub>e</sub>):", "stage_te"), self.stage_te_spin)
-        form.addRow(make_glossary_label("Noise Factor (F):", "stage_f"), self.stage_factor_lbl)
+        self._add_tr_row(form, "Power Gain (G):", "Απολαβή Ισχύος (G):", self.stage_gain_spin, "stage_gain")
+        self._add_tr_row(form, "Noise Input Mode:", "Τρόπος Εισαγωγής Θορύβου:", mode_row)
+        self._add_tr_row(form, "Noise Figure (NF):", "Δείκτης Θορύβου (NF):", self.stage_nf_spin, "stage_nf")
+        self._add_tr_row(form, "Noise Temp (T<sub>e</sub>):", "Θερμ. Θορύβου (T<sub>e</sub>):", self.stage_te_spin, "stage_te")
+        self._add_tr_row(form, "Noise Factor (F):", "Συντελεστής Θορύβου (F):", self.stage_factor_lbl, "stage_f")
         layout.addWidget(stage_group)
 
         # LNA-only sub-group
-        self.lna_extra_group = QGroupBox("LNA Overload Protection (Optional)")
+        self.lna_extra_group = QGroupBox()
+        self._reg_tr(self.lna_extra_group, "setTitle", "LNA Overload Protection (Optional)", "Προστασία Υπερφόρτωσης LNA (Προαιρετικό)")
         lna_form = QFormLayout(self.lna_extra_group)
         lna_form.setSpacing(8)
 
-        self.lna_max_pin_check = QCheckBox("Enforce Max Input Power (Pin,max)")
+        self.lna_max_pin_check = QCheckBox()
+        self._reg_tr(
+            self.lna_max_pin_check,
+            "setText",
+            "Enforce Max Input Power (Pin,max)",
+            "Επιβολή Μέγιστης Ισχύος Εισόδου (Pin,max)",
+        )
         bind_glossary(self.lna_max_pin_check, "max_pin")
         self.lna_max_pin_spin = QDoubleSpinBox()
         self.lna_max_pin_spin.setRange(-200.0, 50.0)
@@ -603,21 +709,27 @@ class InspectorPanel(QFrame):
         self.lna_max_pin_spin.setValue(-10.0)
         bind_glossary(self.lna_max_pin_spin, "max_pin")
         lna_form.addRow(self.lna_max_pin_check)
-        lna_form.addRow(make_glossary_label("Max Input Power (P<sub>in,max</sub>):", "max_pin"), self.lna_max_pin_spin)
+        self._add_tr_row(lna_form, "Max Input Power (P<sub>in,max</sub>):", "Μέγ. Ισχύς Εισόδου (P<sub>in,max</sub>):", self.lna_max_pin_spin, "max_pin")
         layout.addWidget(self.lna_extra_group)
 
         # Mixer-only sub-group
-        self.mixer_extra_group = QGroupBox("Frequency Conversion & LO")
+        self.mixer_extra_group = QGroupBox()
+        self._reg_tr(self.mixer_extra_group, "setTitle", "Frequency Conversion & LO", "Μετατροπή Συχνότητας & LO")
         mixer_form = QFormLayout(self.mixer_extra_group)
         mixer_form.setSpacing(8)
 
         self.mixer_sideband_combo = QComboBox()
-        self.mixer_sideband_combo.addItem("Low-Side (|f_in - f_LO|)", MixerSideband.LOW_SIDE)
-        self.mixer_sideband_combo.addItem("High-Side (f_LO - f_in)", MixerSideband.HIGH_SIDE)
-        self.mixer_sideband_combo.addItem("Sum (f_in + f_LO)", MixerSideband.SUM)
+        self._reg_combo_items(
+            self.mixer_sideband_combo,
+            [
+                ("Low-Side (|f_in - f_LO|)", "Χαμηλής Πλευράς (|f_in - f_LO|)", MixerSideband.LOW_SIDE),
+                ("High-Side (f_LO - f_in)", "Υψηλής Πλευράς (f_LO - f_in)", MixerSideband.HIGH_SIDE),
+                ("Sum (f_in + f_LO)", "Άθροισμα (f_in + f_LO)", MixerSideband.SUM),
+            ],
+        )
         bind_glossary(self.mixer_sideband_combo, "sideband")
 
-        self.mixer_lo_lbl = QLabel("No LO connected")
+        self.mixer_lo_lbl = QLabel(L("No LO connected", "Δεν έχει συνδεθεί LO"))
         self.mixer_lo_lbl.setObjectName("monoTelemetry")
         self.mixer_lo_lbl.setWordWrap(True)
         bind_glossary(self.mixer_lo_lbl, "lo_freq")
@@ -628,13 +740,14 @@ class InspectorPanel(QFrame):
         self.mixer_conv_lbl.setWordWrap(True)
         self.mixer_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
-        mixer_form.addRow(make_glossary_label("Injection Sideband:", "sideband"), self.mixer_sideband_combo)
-        mixer_form.addRow(make_glossary_label("Connected LO:", "lo_freq"), self.mixer_lo_lbl)
-        mixer_form.addRow(make_glossary_label("Frequency Output:", "freq_out"), self.mixer_conv_lbl)
+        self._add_tr_row(mixer_form, "Injection Sideband:", "Πλευρική Ζώνη Έγχυσης:", self.mixer_sideband_combo, "sideband")
+        self._add_tr_row(mixer_form, "Connected LO:", "Συνδεδεμένος LO:", self.mixer_lo_lbl, "lo_freq")
+        self._add_tr_row(mixer_form, "Frequency Output:", "Συχνότητα Εξόδου:", self.mixer_conv_lbl, "freq_out")
         layout.addWidget(self.mixer_extra_group)
 
         # LNB-only sub-group (integrated LO & downconversion)
-        self.lnb_extra_group = QGroupBox("Integrated LNB Local Oscillator & Downconversion")
+        self.lnb_extra_group = QGroupBox()
+        self._reg_tr(self.lnb_extra_group, "setTitle", "Integrated LNB Local Oscillator & Downconversion", "Ενσωματωμένος Ταλαντωτής LNB & Υπομετατροπή")
         lnb_form = QFormLayout(self.lnb_extra_group)
         lnb_form.setSpacing(8)
 
@@ -656,19 +769,39 @@ class InspectorPanel(QFrame):
         lnb_presets_row = QHBoxLayout()
         lnb_presets_row.setSpacing(4)
         self.lnb_ku_low_btn = QPushButton("9.75 GHz")
-        self.lnb_ku_low_btn.setToolTip("Ku-Band Universal Low-Band LO (9.75 GHz, Low-Side)")
+        self._reg_tr(
+            self.lnb_ku_low_btn,
+            "setToolTip",
+            "Ku-Band Universal Low-Band LO (9.75 GHz, Low-Side)",
+            "Καθολικός LO Χαμηλής Ζώνης Ku-Band (9.75 GHz, Low-Side)",
+        )
         self.lnb_ku_high_btn = QPushButton("10.6 GHz")
-        self.lnb_ku_high_btn.setToolTip("Ku-Band High-Band LO (10.6 GHz, Low-Side)")
+        self._reg_tr(
+            self.lnb_ku_high_btn,
+            "setToolTip",
+            "Ku-Band High-Band LO (10.6 GHz, Low-Side)",
+            "LO Υψηλής Ζώνης Ku-Band (10.6 GHz, Low-Side)",
+        )
         self.lnb_c_band_btn = QPushButton("5.15 GHz")
-        self.lnb_c_band_btn.setToolTip("C-Band Standard LO (5.15 GHz, High-Side)")
+        self._reg_tr(
+            self.lnb_c_band_btn,
+            "setToolTip",
+            "C-Band Standard LO (5.15 GHz, High-Side)",
+            "Πρότυπος LO C-Band (5.15 GHz, High-Side)",
+        )
         lnb_presets_row.addWidget(self.lnb_ku_low_btn)
         lnb_presets_row.addWidget(self.lnb_ku_high_btn)
         lnb_presets_row.addWidget(self.lnb_c_band_btn)
 
         self.lnb_sideband_combo = QComboBox()
-        self.lnb_sideband_combo.addItem("Low-Side (|f_in - f_LO|)", MixerSideband.LOW_SIDE)
-        self.lnb_sideband_combo.addItem("High-Side (f_LO - f_in)", MixerSideband.HIGH_SIDE)
-        self.lnb_sideband_combo.addItem("Sum (f_in + f_LO)", MixerSideband.SUM)
+        self._reg_combo_items(
+            self.lnb_sideband_combo,
+            [
+                ("Low-Side (|f_in - f_LO|)", "Χαμηλής Πλευράς (|f_in - f_LO|)", MixerSideband.LOW_SIDE),
+                ("High-Side (f_LO - f_in)", "Υψηλής Πλευράς (f_LO - f_in)", MixerSideband.HIGH_SIDE),
+                ("Sum (f_in + f_LO)", "Άθροισμα (f_in + f_LO)", MixerSideband.SUM),
+            ],
+        )
         bind_glossary(self.lnb_sideband_combo, "sideband")
 
         self.lnb_conv_lbl = QLabel("—")
@@ -677,10 +810,10 @@ class InspectorPanel(QFrame):
         self.lnb_conv_lbl.setWordWrap(True)
         self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
-        lnb_form.addRow(make_glossary_label("Internal LO Freq (f<sub>LO</sub>):", "lo_freq"), lnb_lo_row)
-        lnb_form.addRow("Quick LO Presets:", lnb_presets_row)
-        lnb_form.addRow(make_glossary_label("Injection Sideband:", "sideband"), self.lnb_sideband_combo)
-        lnb_form.addRow(make_glossary_label("Frequency Output:", "freq_out"), self.lnb_conv_lbl)
+        self._add_tr_row(lnb_form, "Internal LO Freq (f<sub>LO</sub>):", "Εσωτερική Συχν. LO (f<sub>LO</sub>):", lnb_lo_row, "lo_freq")
+        self._add_tr_row(lnb_form, "Quick LO Presets:", "Προεπιλογές LO:", lnb_presets_row)
+        self._add_tr_row(lnb_form, "Injection Sideband:", "Πλευρική Ζώνη Έγχυσης:", self.lnb_sideband_combo, "sideband")
+        self._add_tr_row(lnb_form, "Frequency Output:", "Συχνότητα Εξόδου:", self.lnb_conv_lbl, "freq_out")
         layout.addWidget(self.lnb_extra_group)
 
         return page
@@ -691,7 +824,8 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        group = QGroupBox("Local Oscillator (LO) Parameters")
+        group = QGroupBox()
+        self._reg_tr(group, "setTitle", "Local Oscillator (LO) Parameters", "Παράμετροι Τοπικού Ταλαντωτή (LO)")
         form = QFormLayout(group)
         form.setSpacing(8)
 
@@ -711,12 +845,12 @@ class InspectorPanel(QFrame):
         freq_row.addWidget(self.lo_freq_spin, 1)
         freq_row.addWidget(self.lo_freq_unit)
 
-        self.lo_targets_lbl = QLabel("Not connected to any Mixer")
+        self.lo_targets_lbl = QLabel(L("Not connected to any Mixer", "Δεν έχει συνδεθεί σε κανέναν Μίκτη"))
         self.lo_targets_lbl.setObjectName("monoTelemetry")
         self.lo_targets_lbl.setWordWrap(True)
 
-        form.addRow(make_glossary_label("LO Frequency (f<sub>LO</sub>):", "lo_freq"), freq_row)
-        form.addRow(make_glossary_label("Connected Mixer(s):", "lo_freq"), self.lo_targets_lbl)
+        self._add_tr_row(form, "LO Frequency (f<sub>LO</sub>):", "Συχνότητα LO (f<sub>LO</sub>):", freq_row, "lo_freq")
+        self._add_tr_row(form, "Connected Mixer(s):", "Συνδεδεμένος Μίκτης:", self.lo_targets_lbl, "lo_freq")
         layout.addWidget(group)
         return page
 
@@ -726,7 +860,8 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        group = QGroupBox("Band-Pass Filter Parameters")
+        group = QGroupBox()
+        self._reg_tr(group, "setTitle", "Band-Pass Filter Parameters", "Παράμετροι Ζωνοπερατού Φίλτρου (BPF)")
         form = QFormLayout(group)
         form.setSpacing(8)
 
@@ -746,8 +881,10 @@ class InspectorPanel(QFrame):
 
         bpf_temp_row = QHBoxLayout()
         bpf_temp_row.setSpacing(6)
-        self.bpf_290_btn = QPushButton("290 K (Std)")
-        self.bpf_190_btn = QPushButton("190 K (Cold)")
+        self.bpf_290_btn = QPushButton()
+        self._reg_tr(self.bpf_290_btn, "setText", "290 K (Std)", "290 K (Πρότυπο)")
+        self.bpf_190_btn = QPushButton()
+        self._reg_tr(self.bpf_190_btn, "setText", "190 K (Cold)", "190 K (Ψυχρό)")
         bpf_temp_row.addWidget(self.bpf_290_btn)
         bpf_temp_row.addWidget(self.bpf_190_btn)
 
@@ -789,7 +926,13 @@ class InspectorPanel(QFrame):
         self.bpf_rej_spin.setSuffix(" dB")
         bind_glossary(self.bpf_rej_spin, "bpf_rej")
 
-        self.bpf_constrain_bw_check = QCheckBox("Constrain receiver noise bandwidth (Beff)")
+        self.bpf_constrain_bw_check = QCheckBox()
+        self._reg_tr(
+            self.bpf_constrain_bw_check,
+            "setText",
+            "Constrain receiver noise bandwidth (Beff)",
+            "Περιορισμός εύρους ζώνης θορύβου δέκτη (Beff)",
+        )
         bind_glossary(self.bpf_constrain_bw_check, "bandwidth")
 
         self.bpf_derived_lbl = QLabel("—")
@@ -798,14 +941,14 @@ class InspectorPanel(QFrame):
         self.bpf_derived_lbl.setWordWrap(True)
         self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow(make_glossary_label("Insertion Loss (IL):", "cable_loss"), self.bpf_loss_spin)
-        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.bpf_temp_spin)
-        form.addRow("Quick Temp:", bpf_temp_row)
-        form.addRow(make_glossary_label("Center Frequency (f<sub>c</sub>):", "bpf_fc"), fc_row)
-        form.addRow(make_glossary_label("Passband Width (B):", "bandwidth"), bw_row)
-        form.addRow(make_glossary_label("Image Rejection:", "bpf_rej"), self.bpf_rej_spin)
+        self._add_tr_row(form, "Insertion Loss (IL):", "Απώλειες Εισαγωγής (IL):", self.bpf_loss_spin, "cable_loss")
+        self._add_tr_row(form, "Physical Temp (T<sub>phys</sub>):", "Φυσική Θερμ. (T<sub>phys</sub>):", self.bpf_temp_spin, "t_phys")
+        self._add_tr_row(form, "Quick Temp:", "Γρήγορη Θερμ.:", bpf_temp_row)
+        self._add_tr_row(form, "Center Frequency (f<sub>c</sub>):", "Κεντρική Συχνότητα (f<sub>c</sub>):", fc_row, "bpf_fc")
+        self._add_tr_row(form, "Passband Width (B):", "Εύρος Ζώνης Διέλευσης (B):", bw_row, "bandwidth")
+        self._add_tr_row(form, "Image Rejection:", "Απόρριψη Ειδώλου:", self.bpf_rej_spin, "bpf_rej")
         form.addRow("", self.bpf_constrain_bw_check)
-        form.addRow("Filter Summary:", self.bpf_derived_lbl)
+        self._add_tr_row(form, "Filter Summary:", "Σύνοψη Φίλτρου:", self.bpf_derived_lbl)
         layout.addWidget(group)
         return page
 
@@ -815,7 +958,8 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        group = QGroupBox("Diplexer / OMT Feed Parameters")
+        group = QGroupBox()
+        self._reg_tr(group, "setTitle", "Diplexer / OMT Feed Parameters", "Παράμετροι Διπλέκτη / Τροφοδότη OMT")
         form = QFormLayout(group)
         form.setSpacing(8)
 
@@ -835,8 +979,10 @@ class InspectorPanel(QFrame):
 
         dip_temp_row = QHBoxLayout()
         dip_temp_row.setSpacing(6)
-        self.dip_290_btn = QPushButton("290 K (Std)")
-        self.dip_190_btn = QPushButton("190 K (Cold)")
+        self.dip_290_btn = QPushButton()
+        self._reg_tr(self.dip_290_btn, "setText", "290 K (Std)", "290 K (Πρότυπο)")
+        self.dip_190_btn = QPushButton()
+        self._reg_tr(self.dip_190_btn, "setText", "190 K (Cold)", "190 K (Ψυχρό)")
         dip_temp_row.addWidget(self.dip_290_btn)
         dip_temp_row.addWidget(self.dip_190_btn)
 
@@ -860,16 +1006,22 @@ class InspectorPanel(QFrame):
         self.dip_derived_lbl.setWordWrap(True)
         self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow(make_glossary_label("Rx Insertion Loss (IL):", "cable_loss"), self.dip_loss_spin)
-        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.dip_temp_spin)
-        form.addRow("Quick Temp:", dip_temp_row)
-        form.addRow(make_glossary_label("Polarization Mismatch (ψ<sub>p</sub>):", "pol_mismatch"), self.dip_pol_spin)
-        form.addRow(make_glossary_label("Tx/Rx Port Isolation:", "tx_rx_iso"), self.dip_iso_spin)
-        form.addRow("Derived Loss/Noise:", self.dip_derived_lbl)
+        self._add_tr_row(form, "Rx Insertion Loss (IL):", "Απώλειες Εισαγωγής Rx (IL):", self.dip_loss_spin, "cable_loss")
+        self._add_tr_row(form, "Physical Temp (T<sub>phys</sub>):", "Φυσική Θερμ. (T<sub>phys</sub>):", self.dip_temp_spin, "t_phys")
+        self._add_tr_row(form, "Quick Temp:", "Γρήγορη Θερμ.:", dip_temp_row)
+        self._add_tr_row(form, "Polarization Mismatch (ψ<sub>p</sub>):", "Ασυμφωνία Πόλωσης (ψ<sub>p</sub>):", self.dip_pol_spin, "pol_mismatch")
+        self._add_tr_row(form, "Tx/Rx Port Isolation:", "Απομόνωση Θυρών Tx/Rx:", self.dip_iso_spin, "tx_rx_iso")
+        self._add_tr_row(form, "Derived Loss/Noise:", "Παραγόμενες Απώλειες/Θόρυβος:", self.dip_derived_lbl)
         layout.addWidget(group)
 
         # Quick Axial Ratio <-> XPD helper
-        xpd_group = QGroupBox("Polarization Purity Calculator (AR → XPD)")
+        xpd_group = QGroupBox()
+        self._reg_tr(
+            xpd_group,
+            "setTitle",
+            "Polarization Purity Calculator (AR → XPD)",
+            "Υπολογιστής Καθαρότητας Πόλωσης (AR → XPD)",
+        )
         xpd_form = QFormLayout(xpd_group)
         xpd_form.setSpacing(7)
 
@@ -894,8 +1046,8 @@ class InspectorPanel(QFrame):
         self.dip_xpd_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
         bind_glossary(self.dip_xpd_lbl, "axial_ratio")
 
-        xpd_form.addRow(make_glossary_label("Axial Ratio (AR):", "axial_ratio"), self.dip_ar_spin)
-        xpd_form.addRow(make_glossary_label("Computed XPD:", "axial_ratio"), self.dip_xpd_lbl)
+        self._add_tr_row(xpd_form, "Axial Ratio (AR):", "Αξονικός Λόγος (AR):", self.dip_ar_spin, "axial_ratio")
+        self._add_tr_row(xpd_form, "Computed XPD:", "Υπολογισμένο XPD:", self.dip_xpd_lbl, "axial_ratio")
         layout.addWidget(xpd_group)
 
         return page
@@ -1090,9 +1242,15 @@ class InspectorPanel(QFrame):
                 self.lna_extra_group.setVisible(is_lna_or_lnb)
                 if is_lna_or_lnb:
                     self.lna_extra_group.setTitle(
-                        "LNB Overload Protection (Optional)"
+                        L(
+                            "LNB Overload Protection (Optional)",
+                            "Προστασία Υπερφόρτωσης LNB (Προαιρετικό)",
+                        )
                         if is_lnb
-                        else "LNA Overload Protection (Optional)"
+                        else L(
+                            "LNA Overload Protection (Optional)",
+                            "Προστασία Υπερφόρτωσης LNA (Προαιρετικό)",
+                        )
                     )
                     has_limit = block.max_input_power_dbm is not None
                     self.lna_max_pin_check.setChecked(has_limit)
@@ -1161,7 +1319,7 @@ class InspectorPanel(QFrame):
             self.quick_te_spin.setValue(te_k)
             self.quick_factor_lbl.setText(f"F = {factor:.4f}")
         except ValueError:
-            self.quick_factor_lbl.setText("F = invalid")
+            self.quick_factor_lbl.setText(f"F = {L('invalid', 'μη έγκυρο')}")
         finally:
             self._syncing = False
 
@@ -1175,7 +1333,7 @@ class InspectorPanel(QFrame):
             self.quick_nf_spin.setValue(nf_db)
             self.quick_factor_lbl.setText(f"F = {factor:.4f}")
         except ValueError:
-            self.quick_factor_lbl.setText("F = invalid")
+            self.quick_factor_lbl.setText(f"F = {L('invalid', 'μη έγκυρο')}")
         finally:
             self._syncing = False
 
@@ -1250,7 +1408,7 @@ class InspectorPanel(QFrame):
             )
         except ValueError as exc:
             self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['warning']};")
-            self.ant_effective_lbl.setText(f"Invalid: {exc}")
+            self.ant_effective_lbl.setText(f"{L('Invalid:', 'Μη έγκυρο:')} {exc}")
 
     def _on_ant_temp_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
@@ -1352,7 +1510,7 @@ class InspectorPanel(QFrame):
             ta = self._compute_rain_ta()
             self.rain_preview_lbl.setText(f"T<sub>A</sub> = {ta:.2f} K")
         except ValueError as exc:
-            self.rain_preview_lbl.setText(f"Error: {exc}")
+            self.rain_preview_lbl.setText(f"{L('Error:', 'Σφάλμα:')} {exc}")
 
     def _on_apply_rain_ta(self) -> None:
         if not isinstance(self._block, RxAntennaBlock):
@@ -1381,7 +1539,7 @@ class InspectorPanel(QFrame):
             )
         except ValueError as exc:
             self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.cable_derived_lbl.setText(f"Invalid parameter: {exc}")
+            self.cable_derived_lbl.setText(f"{L('Invalid parameter:', 'Μη έγκυρη παράμετρος:')} {exc}")
 
     def _on_cable_loss_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, CableBlock):
@@ -1414,7 +1572,7 @@ class InspectorPanel(QFrame):
             self.stage_nf_spin.setValue(block.noise_figure_db)
             self.stage_te_spin.setValue(block.noise_temp_k)
             self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.stage_factor_lbl.setText(f"Invalid: {exc}")
+            self.stage_factor_lbl.setText(f"{L('Invalid:', 'Μη έγκυρο:')} {exc}")
 
     def _on_stage_gain_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, ActiveStageBlock):
@@ -1452,7 +1610,7 @@ class InspectorPanel(QFrame):
                 self._block.noise_figure_db = nf_db
                 self.mode_nf_radio.setChecked(True)
                 self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
-                self.stage_factor_lbl.setText("Invalid: NF < 0 dB")
+                self.stage_factor_lbl.setText(L("Invalid: NF < 0 dB", "Μη έγκυρο: NF < 0 dB"))
             else:
                 self._block.set_noise_figure_db(nf_db)
                 self.mode_nf_radio.setChecked(True)
@@ -1473,7 +1631,7 @@ class InspectorPanel(QFrame):
                 self._block.noise_temp_k = te_k
                 self.mode_te_radio.setChecked(True)
                 self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
-                self.stage_factor_lbl.setText("Invalid: Te < 0 K")
+                self.stage_factor_lbl.setText(L("Invalid: Te < 0 K", "Μη έγκυρο: Te < 0 K"))
             else:
                 self._block.set_noise_temp_k(te_k)
                 self.mode_te_radio.setChecked(True)
@@ -1516,10 +1674,14 @@ class InspectorPanel(QFrame):
         )
         if lo is None:
             self.mixer_lo_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.mixer_lo_lbl.setText("No Local Oscillator connected")
+            self.mixer_lo_lbl.setText(
+                L("No Local Oscillator connected", "Δεν έχει συνδεθεί Τοπικός Ταλαντωτής")
+            )
         elif not lo.enabled:
             self.mixer_lo_lbl.setStyleSheet(f"color: {COLORS['warning']};")
-            self.mixer_lo_lbl.setText(f"{lo.name} ({format_frequency(lo.lo_freq_hz)}) [DISABLED]")
+            self.mixer_lo_lbl.setText(
+                f"{lo.name} ({format_frequency(lo.lo_freq_hz)}) [{L('DISABLED', 'ΑΝΕΝΕΡΓΟΣ')}]"
+            )
         else:
             self.mixer_lo_lbl.setStyleSheet(f"color: {COLORS['ok']};")
             self.mixer_lo_lbl.setText(f"{lo.name} ({format_frequency(lo.lo_freq_hz)})")
@@ -1529,9 +1691,17 @@ class InspectorPanel(QFrame):
             fin = format_frequency(sm.input_freq_hz) if sm.input_freq_hz is not None else "—"
             fout = format_frequency(sm.output_freq_hz)
             fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
-            self.mixer_conv_lbl.setText(f"In: {fin} → Out: {fout}<br>Image: {fimg}")
+            self.mixer_conv_lbl.setText(
+                f"{L('In:', 'Είσ.:')} {fin} → {L('Out:', 'Έξ.:')} {fout}<br>"
+                f"{L('Image:', 'Είδωλο:')} {fimg}"
+            )
         else:
-            self.mixer_conv_lbl.setText("Connect in chain & run analysis to see IF/Image")
+            self.mixer_conv_lbl.setText(
+                L(
+                    "Connect in chain & run analysis to see IF/Image",
+                    "Συνδέστε στην αλυσίδα & εκτελέστε ανάλυση για IF/Είδωλο",
+                )
+            )
 
     # ------------------------------------------------------------------
     # Local Oscillator handlers
@@ -1552,7 +1722,9 @@ class InspectorPanel(QFrame):
             self.lo_targets_lbl.setText(", ".join(targets))
         else:
             self.lo_targets_lbl.setStyleSheet(f"color: {COLORS['warning']};")
-            self.lo_targets_lbl.setText("Not connected to any Mixer")
+            self.lo_targets_lbl.setText(
+                L("Not connected to any Mixer", "Δεν έχει συνδεθεί σε κανέναν Μίκτη")
+            )
 
     def _on_lo_freq_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, LocalOscillatorBlock):
@@ -1582,10 +1754,18 @@ class InspectorPanel(QFrame):
             fout = format_frequency(sm.output_freq_hz)
             fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
             self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['ok']};")
-            self.lnb_conv_lbl.setText(f"In: {fin} → Out: {fout}<br>Image: {fimg}")
+            self.lnb_conv_lbl.setText(
+                f"{L('In:', 'Είσ.:')} {fin} → {L('Out:', 'Έξ.:')} {fout}<br>"
+                f"{L('Image:', 'Είδωλο:')} {fimg}"
+            )
         else:
             self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
-            self.lnb_conv_lbl.setText("Connect in chain to compute IF & Image")
+            self.lnb_conv_lbl.setText(
+                L(
+                    "Connect in chain to compute IF & Image",
+                    "Συνδέστε στην αλυσίδα για υπολογισμό IF & Ειδώλου",
+                )
+            )
 
     def _on_lnb_lo_freq_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, LNBBlock):
@@ -1657,17 +1837,21 @@ class InspectorPanel(QFrame):
             if self._stage_metrics is not None:
                 fin = self._stage_metrics.input_freq_hz
                 passed = b.contains_frequency(fin)
-                tag = "PASS" if passed else "OUT OF BAND"
-                status_line = f"<br>Signal In: {format_frequency(fin)} ({tag})"
+                tag = (
+                    L("PASS", "ΔΙΕΛΕΥΣΗ")
+                    if passed
+                    else L("OUT OF BAND", "ΕΚΤΟΣ ΖΩΝΗΣ")
+                )
+                status_line = f"<br>{L('Signal In:', 'Σήμα Εισόδου:')} {format_frequency(fin)} ({tag})"
             self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.bpf_derived_lbl.setText(
                 f"T<sub>e</sub> = {te_k:.2f} K &nbsp;·&nbsp; NF = {nf_db:.2f} dB<br>"
-                f"Passband: [{format_frequency(f_lo)}, {format_frequency(f_hi)}] "
+                f"{L('Passband:', 'Ζώνη Διέλευσης:')} [{format_frequency(f_lo)}, {format_frequency(f_hi)}] "
                 f"(B/f<sub>c</sub> = {frac_pct:.2f}%){status_line}"
             )
         except ValueError as exc:
             self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.bpf_derived_lbl.setText(f"Invalid parameter: {exc}")
+            self.bpf_derived_lbl.setText(f"{L('Invalid parameter:', 'Μη έγκυρη παράμετρος:')} {exc}")
 
     def _on_bpf_loss_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, BandPassFilterBlock):
@@ -1747,20 +1931,24 @@ class InspectorPanel(QFrame):
             self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.dip_derived_lbl.setText(
                 f"T<sub>e</sub> = {te_k:.2f} K &nbsp;·&nbsp; NF = {nf_db:.2f} dB<br>"
-                f"L<sub>pol</sub> = {pol_db:.3f} dB &nbsp;·&nbsp; Total Loss = {tot_db:.3f} dB"
+                f"L<sub>pol</sub> = {pol_db:.3f} dB &nbsp;·&nbsp; {L('Total Loss', 'Συν. Απώλειες')} = {tot_db:.3f} dB"
             )
         except ValueError as exc:
             self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.dip_derived_lbl.setText(f"Invalid parameter: {exc}")
+            self.dip_derived_lbl.setText(f"{L('Invalid parameter:', 'Μη έγκυρη παράμετρος:')} {exc}")
 
     def _update_dip_xpd_preview(self) -> None:
         ar_db = self.dip_ar_spin.value()
         try:
             xpd = xpd_from_axial_ratio_db(ar_db)
-            xpd_str = "∞ dB (Ideal)" if math.isinf(xpd) else f"{xpd:.2f} dB"
+            xpd_str = (
+                L("∞ dB (Ideal)", "∞ dB (Ιδανικό)")
+                if math.isinf(xpd)
+                else f"{xpd:.2f} dB"
+            )
             self.dip_xpd_lbl.setText(f"XPD = {xpd_str}")
         except ValueError:
-            self.dip_xpd_lbl.setText("XPD = invalid")
+            self.dip_xpd_lbl.setText(f"XPD = {L('invalid', 'μη έγκυρο')}")
 
     def _on_dip_loss_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, DiplexerOMTBlock):

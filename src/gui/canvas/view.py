@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.gui.theme import COLORS
+from src.i18n import L
 
 from .scene import ReceiverCanvasScene
 
@@ -56,8 +57,8 @@ class ReceiverCanvasView(QGraphicsView):
 
         btn_out = QPushButton("-")
         btn_out.setFixedSize(26, 24)
-        btn_out.setToolTip("Zoom Out")
         btn_out.clicked.connect(self.zoom_out)
+        self._btn_out = btn_out
 
         self._zoom_label = QLabel("100%")
         self._zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -65,20 +66,20 @@ class ReceiverCanvasView(QGraphicsView):
 
         btn_in = QPushButton("+")
         btn_in.setFixedSize(26, 24)
-        btn_in.setToolTip("Zoom In")
         btn_in.clicked.connect(self.zoom_in)
+        self._btn_in = btn_in
 
-        btn_fit = QPushButton("Fit")
+        btn_fit = QPushButton(L("Fit", "Προσαρμογή"))
         btn_fit.setFixedHeight(24)
-        btn_fit.setToolTip("Fit Topology to View")
         btn_fit.clicked.connect(self.fit_to_contents)
+        self._btn_fit = btn_fit
 
         layout.addWidget(btn_out)
         layout.addWidget(self._zoom_label)
         layout.addWidget(btn_in)
         layout.addWidget(btn_fit)
         self._apply_overlay_theme()
-        self._overlay.adjustSize()
+        self.retranslate_ui()
 
     def _apply_overlay_theme(self) -> None:
         self._overlay.setStyleSheet(
@@ -93,6 +94,15 @@ class ReceiverCanvasView(QGraphicsView):
         """Refresh overlay styles and repaint canvas viewport for active theme."""
         self._apply_overlay_theme()
         self.viewport().update()
+        self._position_overlay()
+
+    def retranslate_ui(self) -> None:
+        """Refresh floating overlay button labels and tooltips for active language."""
+        self._btn_out.setToolTip(L("Zoom Out", "Σμίκρυνση"))
+        self._btn_in.setToolTip(L("Zoom In", "Μεγέθυνση"))
+        self._btn_fit.setText(L("Fit", "Προσαρμογή"))
+        self._btn_fit.setToolTip(L("Fit Topology to View", "Προσαρμογή τοπολογίας στο παράθυρο"))
+        self._overlay.adjustSize()
         self._position_overlay()
 
     def _position_overlay(self) -> None:

@@ -43,6 +43,7 @@ from src.engine.models import (
 )
 from src.engine.validator import Severity
 from src.gui.theme import BLOCK_COLORS, COLORS, get_mono_font_family, get_ui_font_family
+from src.i18n import L
 
 if TYPE_CHECKING:
     from .scene import ReceiverCanvasScene
@@ -270,10 +271,19 @@ class BlockGraphicsItem(QGraphicsObject):
             port._refresh_style()
         self.update()
 
+    def retranslate_ui(self) -> None:
+        """Refresh tooltips, parameter summaries, and footer strings for active language."""
+        self.refresh_from_model()
+
     def _update_tooltip(self) -> None:
         lines = [f"{self.block.name} ({self._param_summary()})"]
         if not self.block.enabled:
-            lines.append("Status: BYPASSED (click or right-click to enable)")
+            lines.append(
+                L(
+                    "Status: BYPASSED (click or right-click to enable)",
+                    "Κατάσταση: ΠΑΡΑΚΑΜΨΗ (κλικ ή δεξί κλικ για ενεργοποίηση)",
+                )
+            )
         if self._diag_tooltip:
             lines.append("")
             lines.append(self._diag_tooltip)
@@ -290,7 +300,7 @@ class BlockGraphicsItem(QGraphicsObject):
                 return f"IL: {b.loss_db:g} dB · Δτ: {b.polarization_mismatch_deg:g}°"
             return f"IL: {b.loss_db:g} dB · {b.physical_temp_k:g} K"
         if isinstance(b, CableBlock):
-            return f"Loss: {b.loss_db:g} dB · {b.physical_temp_k:g} K"
+            return f"{L('Loss:', 'Απώλειες:')} {b.loss_db:g} dB · {b.physical_temp_k:g} K"
         if isinstance(b, LocalOscillatorBlock):
             return f"f_LO: {format_frequency(b.lo_freq_hz)}"
         if isinstance(b, LNBBlock):
@@ -302,7 +312,7 @@ class BlockGraphicsItem(QGraphicsObject):
                     return f"G: {b.gain_db:+g} dB · Te: {te_val:.1f} K · LO {lo_txt}"
                 return f"G: {b.gain_db:+g} dB · NF: {nf_val:.2f} dB · LO {lo_txt}"
             except ValueError:
-                return f"G: {b.gain_db:+g} dB · Invalid noise"
+                return f"G: {b.gain_db:+g} dB · {L('Invalid noise', 'Μη έγκυρος θόρυβος')}"
         if isinstance(b, ActiveStageBlock):
             try:
                 nf_val = b.get_noise_figure_db()
@@ -311,7 +321,7 @@ class BlockGraphicsItem(QGraphicsObject):
                     return f"G: {b.gain_db:+g} dB · Te: {te_val:.1f} K"
                 return f"G: {b.gain_db:+g} dB · NF: {nf_val:.2f} dB"
             except ValueError:
-                return f"G: {b.gain_db:+g} dB · Invalid noise"
+                return f"G: {b.gain_db:+g} dB · {L('Invalid noise', 'Μη έγκυρος θόρυβος')}"
         return ""
 
     def boundingRect(self) -> QRectF:
@@ -365,21 +375,25 @@ class BlockGraphicsItem(QGraphicsObject):
         if sc is None:
             return
         menu = QMenu()
-        toggle_label = "Bypass Block" if self.block.enabled else "Enable Block"
+        toggle_label = (
+            L("Bypass Block", "Παράκαμψη βαθμίδας")
+            if self.block.enabled
+            else L("Enable Block", "Ενεργοποίηση βαθμίδας")
+        )
         act_toggle = menu.addAction(toggle_label)
 
         can_reorder = not isinstance(
             self.block, (RxAntennaBlock, LocalOscillatorBlock)
         )
-        act_left = menu.addAction("Move Left in Chain")
-        act_right = menu.addAction("Move Right in Chain")
+        act_left = menu.addAction(L("Move Left in Chain", "Μετακίνηση αριστερά στην αλυσίδα"))
+        act_right = menu.addAction(L("Move Right in Chain", "Μετακίνηση δεξιά στην αλυσίδα"))
         act_left.setEnabled(can_reorder)
         act_right.setEnabled(can_reorder)
 
         menu.addSeparator()
-        act_duplicate = menu.addAction("Duplicate Block")
-        act_disconnect = menu.addAction("Disconnect Wires")
-        act_delete = menu.addAction("Delete Block")
+        act_duplicate = menu.addAction(L("Duplicate Block", "Δημιουργία αντιγράφου"))
+        act_disconnect = menu.addAction(L("Disconnect Wires", "Αποσύνδεση καλωδίων"))
+        act_delete = menu.addAction(L("Delete Block", "Διαγραφή βαθμίδας"))
 
         chosen = menu.exec(event.screenPos())
         if chosen is None:
@@ -508,10 +522,10 @@ class BlockGraphicsItem(QGraphicsObject):
         painter.setFont(self._mono_font)
         if not self.block.enabled:
             painter.setPen(QColor(COLORS["warning"]))
-            footer_str = "BYPASSED"
+            footer_str = L("BYPASSED", "ΠΑΡΑΚΑΜΨΗ")
         else:
             painter.setPen(QColor(accent if self._telemetry_text else COLORS["text_muted"]))
-            footer_str = self._telemetry_text or "Awaiting link"
+            footer_str = self._telemetry_text or L("Awaiting link", "Αναμονή σύνδεσης")
         fm_mono = QFontMetricsF(self._mono_font)
         elided_footer = fm_mono.elidedText(
             footer_str, Qt.TextElideMode.ElideRight, footer_rect.width() - 10.0

@@ -11,7 +11,12 @@ from PySide6.QtWidgets import QApplication
 from src import APP_LAB, APP_NAME, APP_VERSION, get_asset_path
 from src.gui import configure_qt_plugins
 from src.gui.main_window import MainWindow
-from src.gui.theme import apply_theme, load_saved_theme_mode
+from src.gui.theme import (
+    apply_language,
+    apply_theme,
+    load_saved_language,
+    load_saved_theme_mode,
+)
 
 
 def main() -> int:
@@ -26,6 +31,7 @@ def main() -> int:
     app.setOrganizationName(APP_LAB)
 
     apply_theme(app, load_saved_theme_mode())
+    apply_language(load_saved_language())
 
     icon_path = get_asset_path("icon.svg")
     if icon_path.exists():
