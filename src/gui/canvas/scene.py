@@ -773,6 +773,15 @@ class ReceiverCanvasScene(QGraphicsScene):
         for wire in self.wire_items.values():
             wire.update_path()
 
+    def refresh_theme(self) -> None:
+        """Refresh scene background, block cards, and wire items for active theme."""
+        for item in self.block_items.values():
+            item.refresh_theme()
+        for wire in self.wire_items.values():
+            wire.update()
+        self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
+        self.update()
+
     def focus_block(self, block_id: str) -> None:
         """Select a block on the canvas and center active views on it."""
         item = self.block_items.get(block_id)

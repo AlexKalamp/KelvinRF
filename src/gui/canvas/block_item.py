@@ -128,14 +128,16 @@ class PortItem(QGraphicsEllipseItem):
             self.setOpacity(1.0)
         elif self._drag_highlight == "dim":
             r = self.DEFAULT_RADIUS
-            border = QColor("#0F172A")
+            border = QColor(COLORS["port_border"])
             border_w = 1.8
             self.setOpacity(0.35)
         else:
             r = self.HOVER_RADIUS if self._hovered else self.DEFAULT_RADIUS
             if self._hovered:
                 fill = fill.lighter(125)
-            border = QColor("#FFFFFF" if self._hovered else "#0F172A")
+            border = QColor(
+                COLORS["marker_edge"] if self._hovered else COLORS["port_border"]
+            )
             border_w = 1.8
             self.setOpacity(1.0)
         self.setRect(-r, -r, 2.0 * r, 2.0 * r)
@@ -260,6 +262,12 @@ class BlockGraphicsItem(QGraphicsObject):
     def refresh_from_model(self) -> None:
         """Refresh visual appearance after block parameter or enabled state changes."""
         self._update_tooltip()
+        self.update()
+
+    def refresh_theme(self) -> None:
+        """Refresh block card and port graphics items for the active theme."""
+        for port in self.ports.values():
+            port._refresh_style()
         self.update()
 
     def _update_tooltip(self) -> None:
@@ -423,7 +431,9 @@ class BlockGraphicsItem(QGraphicsObject):
             painter.drawRoundedRect(card_rect.adjusted(-1.0, -1.0, 1.0, 1.0), 11.0, 11.0)
 
         # Card body
-        body_color = QColor("#1E2C42" if self._hovered else "#172336")
+        body_color = QColor(
+            COLORS["canvas_card_hover"] if self._hovered else COLORS["canvas_card_bg"]
+        )
         if self._diag_severity == Severity.ERROR:
             border_color = QColor(COLORS["error"])
             border_w = 2.0
@@ -492,7 +502,7 @@ class BlockGraphicsItem(QGraphicsObject):
         footer_h = 22.0
         footer_rect = QRectF(10.0, self.height - footer_h - 8.0, self.width - 20.0, footer_h)
         painter.setPen(QPen(QColor(COLORS["border"]), 0.9))
-        painter.setBrush(QBrush(QColor("#0D1526")))
+        painter.setBrush(QBrush(QColor(COLORS["canvas_card_footer"])))
         painter.drawRoundedRect(footer_rect, 5.0, 5.0)
 
         painter.setFont(self._mono_font)
@@ -515,7 +525,7 @@ class BlockGraphicsItem(QGraphicsObject):
             )
             badge_rect = QRectF(self.width - 14.0, -8.0, 20.0, 20.0)
             painter.setOpacity(1.0)
-            painter.setPen(QPen(QColor("#0F172A"), 1.8))
+            painter.setPen(QPen(QColor(COLORS["port_border"]), 1.8))
             painter.setBrush(QBrush(badge_color))
             painter.drawEllipse(badge_rect)
             badge_font = QFont(get_ui_font_family(), 9, QFont.Weight.Bold)

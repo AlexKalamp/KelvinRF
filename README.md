@@ -40,7 +40,7 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
   - Pinpoints exact **Location**, explains why and gives a concrete **Suggested Fix** (with computed RF values, letting students apply corrections themselves), highlights faulty blocks and wires on the canvas with multi-item **Locate on Canvas**, and provides a clickable toolbar status badge plus a slim, dismissible non-invasive **Canvas Guidance Bar**.
 - **Live LaTeX Circuit Math, Formula Reference & Educational Glossary:**
   - Top-level **`Math`** menu and 1-click toolbar **`Math`** button open **`Active Circuit Math (LaTeX)` (`Ctrl/Cmd+Shift+M`)**, displaying every step-by-step calculation, numerical substitution, result, and explanation for the active circuit, with a **`Copy LaTeX`** button for Overleaf and lab write-ups.
-  - Offline HiDPI STIX LaTeX equation rendering across `Active Circuit Math`, the 3-tab **`Formula Reference` (`F2`, under `Math`)**, `Theory Scenarios` step derivations, exported lab reports, and 45+ educational **hover glossary tooltips** across Inspector inputs, KPI cards, stage-table headers, and Scenario controls (plus `Settings → About KelvinRF` for creator, lab, license, and runtime details).
+  - Offline HiDPI STIX LaTeX equation rendering across `Active Circuit Math`, the 3-tab **`Formula Reference` (`F2`, under `Math`)**, `Theory Scenarios` step derivations, exported lab reports, and 45+ educational **hover glossary tooltips** across Inspector inputs, KPI cards, stage-table headers, and Scenario controls (plus `Settings → Light Mode` (`Cmd/Ctrl+Shift+T`) with persistent preference—Dark Mode by default—and `Settings → About KelvinRF` for creator, lab, license, and runtime details).
 - **Parameter Inspector & Live KPI Dashboard:**
   - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, BPF passband & $B_{\text{eff}}$ controls, Diplexer/OMT polarization mismatch & AR $\to$ XPD helper, integrated LNB quick LO presets (`9.75`/`10.6`/`5.15 GHz`), 4×2 KPI cards, LNA/LNB comparison card, and 15-column interactive stage breakdown table.
 - **Embedded Matplotlib Analytics (`Charts` tab):**
@@ -224,6 +224,7 @@ export_lab_report_html(Path("lab_report.html"), topo, result, report)
 | Export Schematic (`PNG` / `SVG`) | `Cmd+Shift+I` | `Ctrl+Shift+I` |
 | Export Lab Report (`HTML` / `PDF`) | `Cmd+Shift+R` | `Ctrl+Shift+R` |
 | Active Circuit Math (LaTeX) | `Cmd+Shift+M` | `Ctrl+Shift+M` |
+| Toggle Light / Dark Mode (`Settings` menu) | `Cmd+Shift+T` | `Ctrl+Shift+T` |
 | Auto-Layout Chain | `Cmd+L` | `Ctrl+L` |
 | Move Selected Stage Earlier / Later | `Option+Left` / `Option+Right` | `Alt+Left` / `Alt+Right` |
 | Bypass / Enable Selected Block | `Cmd+B` | `Ctrl+B` |

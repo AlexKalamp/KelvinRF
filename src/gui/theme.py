@@ -1,17 +1,21 @@
-"""Modern dark RF-workbench color theme, fonts, and Qt stylesheet helpers."""
+"""Dark and light RF-workbench color themes, fonts, persistence, and stylesheets."""
 
 from __future__ import annotations
 
 import sys
 from typing import TYPE_CHECKING
 
+from src import APP_LAB, APP_NAME
 from src.engine.models import BlockType
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QApplication
 
 
-COLORS: dict[str, str] = {
+THEME_SETTINGS_KEY = "ui/theme"
+DEFAULT_THEME_MODE = "dark"
+
+DARK_COLORS: dict[str, str] = {
     "bg_canvas": "#0F172A",
     "bg_surface": "#111C2E",
     "bg_card": "#1E293B",
@@ -32,10 +36,112 @@ COLORS: dict[str, str] = {
     "error": "#EF4444",
     "info": "#38BDF8",
     "grid_dot": "#1E2D45",
+    "math_ink": "#E0F2FE",
+    "tooltip_bg": "#0B1220",
+    "canvas_card_bg": "#172336",
+    "canvas_card_hover": "#1E2C42",
+    "canvas_card_footer": "#0D1526",
+    "port_border": "#0F172A",
+    "wire_pill_bg": "#0B1324",
+    "overlay_bg": "rgba(17, 28, 46, 225)",
+    "error_bg": "#24131B",
+    "warning_bg": "#241D12",
+    "info_bg": "#0D2236",
+    "ok_bg": "#0D221D",
+    "lna_card_bg": "#0D2229",
+    "badge_err_fg": "#FCA5A5",
+    "badge_err_bg": "#3B1820",
+    "badge_warn_fg": "#FCD34D",
+    "badge_warn_bg": "#332611",
+    "badge_ok_fg": "#6EE7B7",
+    "badge_ok_bg": "#103026",
+    "danger_bg": "#3B1820",
+    "danger_hover": "#4C1D28",
+    "danger_border": "#7F1D1D",
+    "danger_fg": "#FCA5A5",
+    "table_sel_bg": "#0C4A6E",
+    "table_sel_fg": "#F8FAFC",
+    "accent_badge_bg": "#0C4A6E",
+    "accent_badge_fg": "#E0F2FE",
+    "selection_bg": "#0284C7",
+    "primary_btn_bg": "#0284C7",
+    "primary_btn_hover": "#0369A1",
+    "primary_btn_border": "#0EA5E9",
+    "primary_btn_fg": "#FFFFFF",
+    "kpi_purple": "#A78BFA",
+    "kpi_purple_val": "#C4B5FD",
+    "kpi_blue": "#60A5FA",
+    "dominant_fg": "#FBBF24",
+    "marker_edge": "#FFFFFF",
+    "bar_without_lna": "#F87171",
+    "shadow_color": "#000000",
 }
 
+LIGHT_COLORS: dict[str, str] = {
+    "bg_canvas": "#F8FAFC",
+    "bg_surface": "#FFFFFF",
+    "bg_card": "#F1F5F9",
+    "bg_card_alt": "#E2E8F0",
+    "bg_hover": "#E2E8F0",
+    "bg_pressed": "#CBD5E1",
+    "border": "#CBD5E1",
+    "border_strong": "#94A3B8",
+    "text_primary": "#0F172A",
+    "text_secondary": "#475569",
+    "text_muted": "#64748B",
+    "accent": "#0284C7",
+    "accent_soft": "#0EA5E9",
+    "signal_wire": "#0284C7",
+    "lo_wire": "#DB2777",
+    "ok": "#059669",
+    "warning": "#D97706",
+    "error": "#DC2626",
+    "info": "#0284C7",
+    "grid_dot": "#CBD5E1",
+    "math_ink": "#0F172A",
+    "tooltip_bg": "#FFFFFF",
+    "canvas_card_bg": "#FFFFFF",
+    "canvas_card_hover": "#F8FAFC",
+    "canvas_card_footer": "#F1F5F9",
+    "port_border": "#FFFFFF",
+    "wire_pill_bg": "#FFFFFF",
+    "overlay_bg": "rgba(255, 255, 255, 232)",
+    "error_bg": "#FEF2F2",
+    "warning_bg": "#FFFBEB",
+    "info_bg": "#F0F9FF",
+    "ok_bg": "#ECFDF5",
+    "lna_card_bg": "#ECFEFF",
+    "badge_err_fg": "#991B1B",
+    "badge_err_bg": "#FEE2E2",
+    "badge_warn_fg": "#92400E",
+    "badge_warn_bg": "#FEF3C7",
+    "badge_ok_fg": "#065F46",
+    "badge_ok_bg": "#D1FAE5",
+    "danger_bg": "#FEE2E2",
+    "danger_hover": "#FECACA",
+    "danger_border": "#FCA5A5",
+    "danger_fg": "#991B1B",
+    "table_sel_bg": "#BAE6FD",
+    "table_sel_fg": "#0F172A",
+    "accent_badge_bg": "#E0F2FE",
+    "accent_badge_fg": "#0369A1",
+    "selection_bg": "#0284C7",
+    "primary_btn_bg": "#0284C7",
+    "primary_btn_hover": "#0369A1",
+    "primary_btn_border": "#0284C7",
+    "primary_btn_fg": "#FFFFFF",
+    "kpi_purple": "#7C3AED",
+    "kpi_purple_val": "#6D28D9",
+    "kpi_blue": "#2563EB",
+    "dominant_fg": "#B45309",
+    "marker_edge": "#0F172A",
+    "bar_without_lna": "#DC2626",
+    "shadow_color": "#64748B",
+}
 
-BLOCK_COLORS: dict[BlockType, str] = {
+COLORS: dict[str, str] = dict(DARK_COLORS)
+
+DARK_BLOCK_COLORS: dict[BlockType, str] = {
     BlockType.RX_ANTENNA: "#38BDF8",
     BlockType.DIPLEXER_OMT: "#FB923C",
     BlockType.LNA: "#10B981",
@@ -46,6 +152,53 @@ BLOCK_COLORS: dict[BlockType, str] = {
     BlockType.LOCAL_OSCILLATOR: "#F472B6",
     BlockType.IF_AMPLIFIER: "#60A5FA",
 }
+
+LIGHT_BLOCK_COLORS: dict[BlockType, str] = {
+    BlockType.RX_ANTENNA: "#0284C7",
+    BlockType.DIPLEXER_OMT: "#EA580C",
+    BlockType.LNA: "#059669",
+    BlockType.LNB: "#0D9488",
+    BlockType.BANDPASS_FILTER: "#0F766E",
+    BlockType.CABLE: "#D97706",
+    BlockType.MIXER: "#7C3AED",
+    BlockType.LOCAL_OSCILLATOR: "#DB2777",
+    BlockType.IF_AMPLIFIER: "#2563EB",
+}
+
+BLOCK_COLORS: dict[BlockType, str] = dict(DARK_BLOCK_COLORS)
+
+_CURRENT_THEME_MODE: str = DEFAULT_THEME_MODE
+
+
+def normalize_theme_mode(mode: object) -> str:
+    """Normalize an arbitrary theme identifier to ``'dark'`` or ``'light'``."""
+    if isinstance(mode, str) and mode.strip().lower() == "light":
+        return "light"
+    return "dark"
+
+
+def get_theme_mode() -> str:
+    """Return the active GUI theme mode (``'dark'`` or ``'light'``)."""
+    return _CURRENT_THEME_MODE
+
+
+def load_saved_theme_mode() -> str:
+    """Read the persisted user theme preference from QSettings (defaults to dark)."""
+    from PySide6.QtCore import QSettings
+
+    settings = QSettings(APP_LAB, APP_NAME)
+    return normalize_theme_mode(settings.value(THEME_SETTINGS_KEY, DEFAULT_THEME_MODE))
+
+
+def save_theme_mode(mode: str) -> str:
+    """Persist the chosen theme mode to QSettings and return the normalized value."""
+    from PySide6.QtCore import QSettings
+
+    normalized = normalize_theme_mode(mode)
+    settings = QSettings(APP_LAB, APP_NAME)
+    settings.setValue(THEME_SETTINGS_KEY, normalized)
+    settings.sync()
+    return normalized
 
 
 BLOCK_LABELS: dict[BlockType, str] = {
@@ -79,11 +232,14 @@ def get_mono_font_family() -> str:
     return "DejaVu Sans Mono"
 
 
-def build_dark_stylesheet() -> str:
-    """Construct the global QSS dark RF-workbench stylesheet."""
+def build_stylesheet(mode: str | None = None) -> str:
+    """Construct the global QSS RF-workbench stylesheet for dark or light mode."""
     ui_font = get_ui_font_family()
     mono_font = get_mono_font_family()
-    c = COLORS
+    if mode is None:
+        c = COLORS
+    else:
+        c = LIGHT_COLORS if normalize_theme_mode(mode) == "light" else DARK_COLORS
     return f"""
     QMainWindow, QDialog {{
         background-color: {c["bg_canvas"]};
@@ -136,24 +292,24 @@ def build_dark_stylesheet() -> str:
     }}
 
     QPushButton#primaryButton {{
-        background-color: #0284C7;
-        border-color: #0EA5E9;
-        color: #FFFFFF;
+        background-color: {c["primary_btn_bg"]};
+        border-color: {c["primary_btn_border"]};
+        color: {c["primary_btn_fg"]};
         font-weight: 600;
     }}
 
     QPushButton#primaryButton:hover {{
-        background-color: #0369A1;
+        background-color: {c["primary_btn_hover"]};
     }}
 
     QPushButton#dangerButton {{
-        background-color: #3B1820;
-        border-color: #7F1D1D;
-        color: #FCA5A5;
+        background-color: {c["danger_bg"]};
+        border-color: {c["danger_border"]};
+        color: {c["danger_fg"]};
     }}
 
     QPushButton#dangerButton:hover {{
-        background-color: #4C1D28;
+        background-color: {c["danger_hover"]};
         border-color: {c["error"]};
     }}
 
@@ -164,7 +320,7 @@ def build_dark_stylesheet() -> str:
         border-radius: 6px;
         padding: 5px 9px;
         min-height: 22px;
-        selection-background-color: #0284C7;
+        selection-background-color: {c["selection_bg"]};
     }}
 
     QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
@@ -184,7 +340,7 @@ def build_dark_stylesheet() -> str:
         background-color: {c["bg_card"]};
         color: {c["text_primary"]};
         border: 1px solid {c["border_strong"]};
-        selection-background-color: #0284C7;
+        selection-background-color: {c["selection_bg"]};
         outline: none;
     }}
 
@@ -300,7 +456,7 @@ def build_dark_stylesheet() -> str:
     }}
 
     QMenu::item:selected {{
-        background-color: #0284C7;
+        background-color: {c["selection_bg"]};
         color: #FFFFFF;
     }}
 
@@ -311,7 +467,7 @@ def build_dark_stylesheet() -> str:
     }}
 
     QToolTip {{
-        background-color: #0B1220;
+        background-color: {c["tooltip_bg"]};
         color: {c["text_primary"]};
         border: 1px solid {c["border_strong"]};
         padding: 8px 10px;
@@ -416,8 +572,8 @@ def build_dark_stylesheet() -> str:
         gridline-color: {c["border"]};
         border: 1px solid {c["border"]};
         border-radius: 6px;
-        selection-background-color: #0C4A6E;
-        selection-color: #F8FAFC;
+        selection-background-color: {c["table_sel_bg"]};
+        selection-color: {c["table_sel_fg"]};
         font-size: 12px;
     }}
 
@@ -450,7 +606,7 @@ def build_dark_stylesheet() -> str:
         border: 1px solid {c["border"]};
         border-radius: 6px;
         padding: 6px 8px;
-        selection-background-color: #0284C7;
+        selection-background-color: {c["selection_bg"]};
         font-family: "{mono_font}";
         font-size: 11px;
     }}
@@ -461,7 +617,7 @@ def build_dark_stylesheet() -> str:
         border: 1px solid {c["border"]};
         border-radius: 6px;
         padding: 6px 8px;
-        selection-background-color: #0284C7;
+        selection-background-color: {c["selection_bg"]};
     }}
 
     QMenuBar {{
@@ -484,7 +640,7 @@ def build_dark_stylesheet() -> str:
     }}
 
     QMenuBar::item:pressed {{
-        background-color: #0284C7;
+        background-color: {c["selection_bg"]};
         color: #FFFFFF;
     }}
 
@@ -500,9 +656,23 @@ def build_dark_stylesheet() -> str:
     """
 
 
-def apply_theme(app: "QApplication") -> None:
-    """Apply Fusion style, dark palette, and global RF-workbench stylesheet."""
+def build_dark_stylesheet() -> str:
+    """Construct the global QSS dark RF-workbench stylesheet."""
+    return build_stylesheet("dark")
+
+
+def apply_theme(app: "QApplication", mode: str = DEFAULT_THEME_MODE) -> str:
+    """Apply Fusion style, palette, and global RF-workbench stylesheet for ``mode``."""
+    global _CURRENT_THEME_MODE
     from PySide6.QtGui import QColor, QFont, QPalette
+
+    normalized = normalize_theme_mode(mode)
+    _CURRENT_THEME_MODE = normalized
+
+    COLORS.update(LIGHT_COLORS if normalized == "light" else DARK_COLORS)
+    BLOCK_COLORS.update(
+        LIGHT_BLOCK_COLORS if normalized == "light" else DARK_BLOCK_COLORS
+    )
 
     app.setStyle("Fusion")
     app.setFont(QFont(get_ui_font_family(), 10))
@@ -512,13 +682,14 @@ def apply_theme(app: "QApplication") -> None:
     palette.setColor(QPalette.ColorRole.WindowText, QColor(COLORS["text_primary"]))
     palette.setColor(QPalette.ColorRole.Base, QColor(COLORS["bg_card"]))
     palette.setColor(QPalette.ColorRole.AlternateBase, QColor(COLORS["bg_surface"]))
-    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor("#0B1220"))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(COLORS["tooltip_bg"]))
     palette.setColor(QPalette.ColorRole.ToolTipText, QColor(COLORS["text_primary"]))
     palette.setColor(QPalette.ColorRole.Text, QColor(COLORS["text_primary"]))
     palette.setColor(QPalette.ColorRole.Button, QColor(COLORS["bg_card"]))
     palette.setColor(QPalette.ColorRole.ButtonText, QColor(COLORS["text_primary"]))
-    palette.setColor(QPalette.ColorRole.Highlight, QColor("#0284C7"))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(COLORS["selection_bg"]))
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
     app.setPalette(palette)
 
-    app.setStyleSheet(build_dark_stylesheet())
+    app.setStyleSheet(build_stylesheet(normalized))
+    return normalized

@@ -77,7 +77,7 @@ def _browser_html(body: str) -> str:
   .eq {{
     font-family: "{mono}";
     font-size: 12.5px;
-    color: #E0F2FE;
+    color: {COLORS['math_ink']};
     display: block;
     margin: 3px 0;
   }}
@@ -98,7 +98,7 @@ def _browser_html(body: str) -> str:
     margin: 2px 0 8px 0;
   }}
   .warn-card {{
-    background-color: #24131B;
+    background-color: {COLORS['error_bg']};
     border: 1px solid {COLORS['border']};
     border-left: 3px solid {COLORS['error']};
     border-radius: 6px;
@@ -171,13 +171,13 @@ class FormulaReferenceDialog(QDialog):
     @staticmethod
     def _eq(expr: str, alt: str = "") -> str:
         return latex_img_html(
-            expr, fontsize=11.0, color="#E0F2FE", dpi=192, alt=alt, block=True
+            expr, fontsize=11.0, color=COLORS["math_ink"], dpi=192, alt=alt, block=True
         )
 
     @staticmethod
     def _eq_inline(expr: str, alt: str = "") -> str:
         return latex_img_html(
-            expr, fontsize=10.5, color="#E0F2FE", dpi=192, alt=alt, block=False
+            expr, fontsize=10.5, color=COLORS["math_ink"], dpi=192, alt=alt, block=False
         )
 
     @classmethod
@@ -358,7 +358,9 @@ class AboutDialog(QDialog):
         name_lbl.setStyleSheet("font-size: 20px; font-weight: 700;")
         ver_lbl = QLabel(f"v{APP_VERSION}")
         ver_lbl.setStyleSheet(
-            f"background-color: #0C4A6E; color: #E0F2FE; border: 1px solid {COLORS['accent']}; "
+            f"background-color: {COLORS['accent_badge_bg']}; "
+            f"color: {COLORS['accent_badge_fg']}; "
+            f"border: 1px solid {COLORS['accent']}; "
             "border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 700;"
         )
         name_row.addWidget(name_lbl)
@@ -555,7 +557,12 @@ class CircuitMathDialog(QDialog):
             for step in sec.steps:
                 eq_blocks = "".join(
                     latex_img_html(
-                        expr, fontsize=11.0, color="#E0F2FE", dpi=192, alt=alt, block=True
+                        expr,
+                        fontsize=11.0,
+                        color=COLORS["math_ink"],
+                        dpi=192,
+                        alt=alt,
+                        block=True,
                     )
                     for expr, alt in step.equations
                 )

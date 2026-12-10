@@ -16,8 +16,23 @@ from PySide6.QtGui import QPixmap
 _BASE_DPI = 96.0
 
 
-@lru_cache(maxsize=512)
 def render_latex_png(
+    latex: str,
+    *,
+    fontsize: float = 11.5,
+    color: str | None = None,
+    dpi: int = 192,
+) -> tuple[bytes, int, int]:
+    """Render a LaTeX expression to PNG, defaulting to active theme math ink."""
+    if color is None:
+        from src.gui.theme import COLORS
+
+        color = COLORS["math_ink"]
+    return _render_latex_png_cached(latex, fontsize=fontsize, color=color, dpi=dpi)
+
+
+@lru_cache(maxsize=512)
+def _render_latex_png_cached(
     latex: str,
     *,
     fontsize: float = 11.5,
@@ -54,7 +69,7 @@ def latex_img_html(
     latex: str,
     *,
     fontsize: float = 11.5,
-    color: str = "#E0F2FE",
+    color: str | None = None,
     dpi: int = 192,
     alt: str = "",
     block: bool = True,
@@ -84,7 +99,7 @@ def render_latex_pixmap(
     latex: str,
     *,
     fontsize: float = 10.5,
-    color: str = "#E0F2FE",
+    color: str | None = None,
     dpi: int = 192,
 ) -> QPixmap:
     """Render a LaTeX math expression into a HiDPI-aware QPixmap for QLabel display."""

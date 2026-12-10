@@ -82,10 +82,32 @@ class DraggableBlockCard(QFrame):
         self.block_type = block_type
         self._drag_start_pos: QPoint | None = None
 
-        accent = BLOCK_COLORS[block_type]
         self.setObjectName("elevatedCard")
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(f"{title}: {subtitle}\nDrag onto the canvas or double-click to add.")
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(8)
+
+        text_col = QVBoxLayout()
+        text_col.setSpacing(2)
+
+        self._lbl_title = QLabel(title)
+        self._lbl_sub = QLabel(subtitle)
+        self._lbl_sub.setWordWrap(True)
+        text_col.addWidget(self._lbl_title)
+        text_col.addWidget(self._lbl_sub)
+
+        self._badge = QLabel("⋮⋮")
+
+        layout.addLayout(text_col, stretch=1)
+        layout.addWidget(self._badge)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Apply active dark/light colors to this palette block card."""
+        accent = BLOCK_COLORS[self.block_type]
         self.setStyleSheet(
             f"""
             DraggableBlockCard {{
@@ -101,33 +123,15 @@ class DraggableBlockCard(QFrame):
             }}
             """
         )
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(8)
-
-        text_col = QVBoxLayout()
-        text_col.setSpacing(2)
-
-        lbl_title = QLabel(title)
-        lbl_title.setStyleSheet(
+        self._lbl_title.setStyleSheet(
             f"color: {COLORS['text_primary']}; font-weight: 600; font-size: 12px; border: none; background: transparent;"
         )
-        lbl_sub = QLabel(subtitle)
-        lbl_sub.setWordWrap(True)
-        lbl_sub.setStyleSheet(
+        self._lbl_sub.setStyleSheet(
             f"color: {COLORS['text_secondary']}; font-size: 11px; border: none; background: transparent;"
         )
-        text_col.addWidget(lbl_title)
-        text_col.addWidget(lbl_sub)
-
-        badge = QLabel("⋮⋮")
-        badge.setStyleSheet(
+        self._badge.setStyleSheet(
             f"color: {COLORS['text_muted']}; font-size: 12px; border: none; background: transparent;"
         )
-
-        layout.addLayout(text_col, stretch=1)
-        layout.addWidget(badge)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -192,12 +196,17 @@ class PalettePanel(QFrame):
 
         hint = QLabel("Drag blocks onto the canvas or double-click to append.")
         hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {COLORS['text_muted']}; font-size: 11px;")
+        self._hint_lbl = hint
         layout.addWidget(hint)
+
+        self._block_cards: list[DraggableBlockCard] = []
+        self._cat_labels: list[QLabel] = []
+        self._preset_buttons: list[QPushButton] = []
 
         for block_type, title, subtitle in _PALETTE_SPECS:
             card = DraggableBlockCard(block_type, title, subtitle)
             card.quickAddRequested.connect(self.blockQuickAddRequested.emit)
+            self._block_cards.append(card)
             layout.addWidget(card)
 
         layout.addSpacing(8)
@@ -213,30 +222,41 @@ class PalettePanel(QFrame):
 
         for category, items in grouped.items():
             cat_lbl = QLabel(category)
-            cat_lbl.setStyleSheet(
-                f"color: {COLORS['accent']}; font-size: 11px; font-weight: 600; margin-top: 4px;"
-            )
+            self._cat_labels.append(cat_lbl)
             layout.addWidget(cat_lbl)
 
             for info in items:
                 btn = QPushButton(info.name)
                 btn.setToolTip(info.description)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                btn.setStyleSheet(
-                    f"""
-                    QPushButton {{
-                        text-align: left;
-                        padding: 6px 9px;
-                        font-size: 11px;
-                        background-color: {COLORS["bg_card_alt"]};
-                    }}
-                    QPushButton:hover {{
-                        background-color: {COLORS["bg_hover"]};
-                    }}
-                    """
-                )
+                self._preset_buttons.append(btn)
                 btn.clicked.connect(lambda checked=False, pid=info.id: self.presetRequested.emit(pid))
                 layout.addWidget(btn)
 
         layout.addStretch(1)
         scroll.setWidget(content)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Refresh all palette cards, category headers, and preset buttons for active theme."""
+        self._hint_lbl.setStyleSheet(f"color: {COLORS['text_muted']}; font-size: 11px;")
+        for card in self._block_cards:
+            card.refresh_theme()
+        for cat_lbl in self._cat_labels:
+            cat_lbl.setStyleSheet(
+                f"color: {COLORS['accent']}; font-size: 11px; font-weight: 600; margin-top: 4px;"
+            )
+        for btn in self._preset_buttons:
+            btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    text-align: left;
+                    padding: 6px 9px;
+                    font-size: 11px;
+                    background-color: {COLORS["bg_card_alt"]};
+                }}
+                QPushButton:hover {{
+                    background-color: {COLORS["bg_hover"]};
+                }}
+                """
+            )

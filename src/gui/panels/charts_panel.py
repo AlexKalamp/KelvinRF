@@ -37,7 +37,7 @@ from src.engine.models import (
     ReceiverTopology,
     RxAntennaBlock,
 )
-from src.gui.glossary import bind_glossary, make_glossary_label
+from src.gui.glossary import bind_glossary, make_glossary_label, refresh_glossary_widgets
 from src.gui.theme import BLOCK_COLORS, COLORS
 
 
@@ -77,9 +77,8 @@ class ChartsPanel(QWidget):
         bar_layout.addWidget(title)
 
         bar_layout.addSpacing(8)
-        view_lbl = QLabel("Chart View:")
-        view_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
-        bar_layout.addWidget(view_lbl)
+        self._view_lbl = QLabel("Chart View:")
+        bar_layout.addWidget(self._view_lbl)
 
         self.chart_combo = QComboBox()
         self.chart_combo.setMinimumWidth(310)
@@ -90,9 +89,6 @@ class ChartsPanel(QWidget):
         bar_layout.addWidget(self.chart_combo)
 
         self.hyp_lna_nf_label = make_glossary_label("Hypothetical LNA NF:", "stage_nf")
-        self.hyp_lna_nf_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 12px;"
-        )
         self.hyp_lna_nf_spin = QDoubleSpinBox()
         self.hyp_lna_nf_spin.setRange(0.0, 20.0)
         self.hyp_lna_nf_spin.setDecimals(2)
@@ -120,12 +116,27 @@ class ChartsPanel(QWidget):
         )
         self.canvas = FigureCanvasQTAgg(self.figure)
         self.canvas.setMinimumSize(320, 180)
-        self.canvas.setStyleSheet(f"background-color: {COLORS['bg_canvas']};")
         root.addWidget(self.canvas, 1)
 
         self.chart_combo.currentIndexChanged.connect(self._on_controls_changed)
         self.hyp_lna_nf_spin.valueChanged.connect(self._on_controls_changed)
         self.export_png_btn.clicked.connect(self.exportPngRequested.emit)
+        self._apply_theme_styles()
+
+    def _apply_theme_styles(self) -> None:
+        self._view_lbl.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-size: 12px;"
+        )
+        self.hyp_lna_nf_label.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-size: 12px;"
+        )
+        self.canvas.setStyleSheet(f"background-color: {COLORS['bg_canvas']};")
+
+    def refresh_theme(self) -> None:
+        """Refresh chart panel labels, tooltips, and redraw Matplotlib figure in active theme."""
+        self._apply_theme_styles()
+        refresh_glossary_widgets(self)
+        self.redraw()
 
     def save_figure_png(self, path: str | Path, dpi: int = 180) -> None:
         """Render the current chart figure to a PNG image file."""
@@ -622,7 +633,7 @@ class ChartsPanel(QWidget):
                     s=55,
                     zorder=5,
                     color=COLORS["warning"],
-                    edgecolors="#FFFFFF",
+                    edgecolors=COLORS["marker_edge"],
                     label=f"Current ({og:.1f} dB, {ot:.1f} K)",
                 )
         ax1.set_xlabel(rf"{stage_tag} Gain $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
@@ -640,7 +651,7 @@ class ChartsPanel(QWidget):
                     max_dsnr,
                     linestyle="--",
                     linewidth=1.4,
-                    color="#A78BFA",
+                    color=COLORS["kpi_purple"],
                     label=f"Ceiling (+{max_dsnr:.2f} dB)",
                 )
             if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
@@ -653,7 +664,7 @@ class ChartsPanel(QWidget):
                         s=55,
                         zorder=5,
                         color=COLORS["warning"],
-                        edgecolors="#FFFFFF",
+                        edgecolors=COLORS["marker_edge"],
                         label=f"Current ({og:.1f} dB, {od:+.2f} dB)",
                     )
             ax2.set_xlabel(rf"{stage_tag} Gain $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
@@ -758,7 +769,7 @@ class ChartsPanel(QWidget):
         without_m = [v[2] for v in valid]
         m1 = ax2.bar(x_m - width / 2, with_m, width, label="With LNA", color=COLORS["accent"])
         m2 = ax2.bar(
-            x_m + width / 2, without_m, width, label="Without LNA", color="#F87171"
+            x_m + width / 2, without_m, width, label="Without LNA", color=COLORS["bar_without_lna"]
         )
         ax2.axhline(0.0, linewidth=0.8, color=COLORS["border_strong"])
         ax2.set_xticks(x_m)

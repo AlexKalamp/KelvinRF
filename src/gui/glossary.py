@@ -11,7 +11,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from src.gui.math_render import latex_img_html, render_latex_png, render_latex_pixmap
-from src.gui.theme import COLORS
+from src.gui.theme import (
+    COLORS,
+    DARK_COLORS,
+    LIGHT_COLORS,
+    get_theme_mode,
+    normalize_theme_mode,
+)
 
 
 @dataclass(frozen=True)
@@ -566,19 +572,32 @@ GLOSSARY: dict[str, GlossaryEntry] = {
 }
 
 
-@lru_cache(maxsize=128)
-def glossary_tooltip_html(key: str) -> str:
-    """Build a dark-themed rich HTML hover card containing explanation, LaTeX equation(s), and units."""
+def glossary_tooltip_html(key: str, theme_mode: Optional[str] = None) -> str:
+    """Build a theme-aware rich HTML hover card containing explanation, LaTeX equation(s), and units."""
+    mode = (
+        get_theme_mode()
+        if theme_mode is None
+        else normalize_theme_mode(theme_mode)
+    )
+    return _glossary_tooltip_html_cached(key, mode)
+
+
+@lru_cache(maxsize=256)
+def _glossary_tooltip_html_cached(key: str, theme_mode: str) -> str:
+    """Cached glossary tooltip HTML keyed by glossary ``key`` and ``theme_mode``."""
     entry = GLOSSARY.get(key)
     if entry is None:
         return ""
+
+    palette = LIGHT_COLORS if theme_mode == "light" else DARK_COLORS
+    math_ink = palette["math_ink"]
 
     eq_widths: list[int] = []
     eq_blocks: list[str] = []
     for eq in entry.latex:
         try:
             _png, lw, _lh = render_latex_png(
-                eq, fontsize=10.5, color="#E0F2FE", dpi=192
+                eq, fontsize=10.5, color=math_ink, dpi=192
             )
             eq_widths.append(lw)
         except (ValueError, RuntimeError):
@@ -587,7 +606,7 @@ def glossary_tooltip_html(key: str) -> str:
             latex_img_html(
                 eq,
                 fontsize=10.5,
-                color="#E0F2FE",
+                color=math_ink,
                 dpi=192,
                 alt=entry.plain_eq,
                 block=True,
@@ -599,7 +618,7 @@ def glossary_tooltip_html(key: str) -> str:
     eq_html = "".join(eq_blocks)
 
     tip_line = (
-        f"<div style=\"color:{COLORS['text_secondary']}; font-size:10.5px; margin-top:3px;\">"
+        f"<div style=\"color:{palette['text_secondary']}; font-size:10.5px; margin-top:3px;\">"
         f"<i>{html.escape(entry.tip)}</i></div>"
         if entry.tip
         else ""
@@ -608,15 +627,15 @@ def glossary_tooltip_html(key: str) -> str:
     return (
         "<table cellspacing=\"0\" cellpadding=\"0\">"
         f"<tr><td width=\"{col_w}\">"
-        f"<div style=\"color:{COLORS['accent']}; font-weight:700; font-size:12.5px; margin-bottom:4px;\">"
+        f"<div style=\"color:{palette['accent']}; font-weight:700; font-size:12.5px; margin-bottom:4px;\">"
         f"{html.escape(entry.title)} "
-        f"<span style=\"color:#E0F2FE;\">({entry.symbol_html})</span></div>"
-        f"<div style=\"color:#E2E8F0; font-size:11.5px; line-height:1.35; margin-bottom:6px;\">"
+        f"<span style=\"color:{math_ink};\">({entry.symbol_html})</span></div>"
+        f"<div style=\"color:{palette['text_primary']}; font-size:11.5px; line-height:1.35; margin-bottom:6px;\">"
         f"{html.escape(entry.summary)}</div>"
-        f"<div style=\"background-color:{COLORS['bg_surface']}; border:1px solid {COLORS['border']}; "
-        f"border-left:3px solid {COLORS['accent']}; border-radius:4px; padding:5px 8px; margin-bottom:5px;\">"
+        f"<div style=\"background-color:{palette['bg_surface']}; border:1px solid {palette['border']}; "
+        f"border-left:3px solid {palette['accent']}; border-radius:4px; padding:5px 8px; margin-bottom:5px;\">"
         f"{eq_html}</div>"
-        f"<div style=\"color:{COLORS['text_secondary']}; font-size:10.5px;\">"
+        f"<div style=\"color:{palette['text_secondary']}; font-size:10.5px;\">"
         f"<b>Units:</b> {html.escape(entry.units)}</div>"
         f"{tip_line}"
         "</td></tr></table>"
@@ -625,6 +644,7 @@ def glossary_tooltip_html(key: str) -> str:
 
 def bind_glossary(widget: QWidget, key: str) -> None:
     """Attach the educational LaTeX hover tooltip for ``key`` to any QWidget."""
+    widget.setProperty("_glossary_key", key)
     tip = glossary_tooltip_html(key)
     if tip:
         widget.setToolTip(tip)
@@ -644,16 +664,13 @@ def make_glossary_label(
     return lbl
 
 
-def make_formula_banner(
+def _apply_formula_banner_style(
+    lbl: QLabel,
     latex: str,
-    *,
-    plain_alt: str = "",
-    fontsize: float = 10.0,
-    parent: Optional[QWidget] = None,
-) -> QLabel:
-    """Create a centered dark formula card QLabel displaying a HiDPI rendered LaTeX equation."""
-    lbl = QLabel(parent)
-    lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    plain_alt: str,
+    fontsize: float,
+) -> None:
+    """Apply active-theme styling and rendered LaTeX pixmap to a formula banner QLabel."""
     lbl.setStyleSheet(
         f"background-color: {COLORS['bg_surface']}; "
         f"border: 1px solid {COLORS['border']}; "
@@ -662,10 +679,42 @@ def make_formula_banner(
     )
     try:
         lbl.setPixmap(
-            render_latex_pixmap(latex, fontsize=fontsize, color="#E0F2FE", dpi=192)
+            render_latex_pixmap(
+                latex, fontsize=fontsize, color=COLORS["math_ink"], dpi=192
+            )
         )
     except (ValueError, RuntimeError):
         lbl.setText(plain_alt or latex)
+
+
+def make_formula_banner(
+    latex: str,
+    *,
+    plain_alt: str = "",
+    fontsize: float = 10.0,
+    parent: Optional[QWidget] = None,
+) -> QLabel:
+    """Create a centered theme-aware formula card displaying a HiDPI rendered LaTeX equation."""
+    lbl = QLabel(parent)
+    lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lbl.setProperty("_formula_banner_spec", (latex, plain_alt, fontsize))
+    _apply_formula_banner_style(lbl, latex, plain_alt, fontsize)
     if plain_alt:
         lbl.setToolTip(plain_alt)
     return lbl
+
+
+def refresh_glossary_widgets(root: QWidget) -> None:
+    """Refresh glossary tooltips and formula banners inside ``root`` for the active theme."""
+    widgets: list[QWidget] = [root, *root.findChildren(QWidget)]
+    for widget in widgets:
+        key = widget.property("_glossary_key")
+        if isinstance(key, str) and key:
+            tip = glossary_tooltip_html(key)
+            if tip:
+                widget.setToolTip(tip)
+        if isinstance(widget, QLabel):
+            spec = widget.property("_formula_banner_spec")
+            if isinstance(spec, tuple) and len(spec) == 3:
+                latex, plain_alt, fontsize = spec
+                _apply_formula_banner_style(widget, latex, plain_alt, fontsize)

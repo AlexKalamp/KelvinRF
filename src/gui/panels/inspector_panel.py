@@ -60,7 +60,12 @@ from src.engine.models import (
     RxAntennaBlock,
     NoiseInputMode,
 )
-from src.gui.glossary import bind_glossary, make_formula_banner, make_glossary_label
+from src.gui.glossary import (
+    bind_glossary,
+    make_formula_banner,
+    make_glossary_label,
+    refresh_glossary_widgets,
+)
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS
 
 
@@ -154,22 +159,16 @@ class InspectorPanel(QFrame):
         hint_layout.setContentsMargins(12, 12, 12, 12)
         hint_layout.setSpacing(6)
 
-        hint_title = QLabel("No Block Selected")
-        hint_title.setStyleSheet(
-            f"font-size: 13px; font-weight: 700; color: {COLORS['text_primary']};"
-        )
-        hint_body = QLabel(
+        self._hint_title = QLabel("No Block Selected")
+        self._hint_body = QLabel(
             "Select any block on the canvas to edit its gain, noise figure, "
             "temperature, frequency, or sideband parameters in real time.\n\n"
             "Tip: Double-click an item in the left palette to append it, or drag "
             "from an output port (right dot) to an input port (left/bottom dot)."
         )
-        hint_body.setWordWrap(True)
-        hint_body.setStyleSheet(
-            f"font-size: 12px; color: {COLORS['text_secondary']};"
-        )
-        hint_layout.addWidget(hint_title)
-        hint_layout.addWidget(hint_body)
+        self._hint_body.setWordWrap(True)
+        hint_layout.addWidget(self._hint_title)
+        hint_layout.addWidget(self._hint_body)
         layout.addWidget(hint_card)
 
         # Quick NF <-> Te engineering converter
@@ -204,21 +203,50 @@ class InspectorPanel(QFrame):
 
         self.quick_factor_lbl = QLabel(f"F = {nf_db_to_factor(3.0):.4f}")
         self.quick_factor_lbl.setObjectName("monoTelemetry")
-        self.quick_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
         bind_glossary(self.quick_factor_lbl, "stage_f")
 
         conv_form.addRow(make_glossary_label("Noise Figure (NF):", "stage_nf"), self.quick_nf_spin)
         conv_form.addRow(make_glossary_label("Noise Temp (T<sub>e</sub>):", "stage_te"), self.quick_te_spin)
         conv_form.addRow(make_glossary_label("Noise Factor (F):", "stage_f"), self.quick_factor_lbl)
 
-        note = QLabel("Reference temperature T<sub>0</sub> = 290.0 K")
-        note.setTextFormat(Qt.TextFormat.RichText)
-        note.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
-        conv_form.addRow(note)
+        self._quick_note = QLabel("Reference temperature T<sub>0</sub> = 290.0 K")
+        self._quick_note.setTextFormat(Qt.TextFormat.RichText)
+        conv_form.addRow(self._quick_note)
         layout.addWidget(conv_group)
 
         layout.addStretch()
+        self._apply_empty_page_theme()
         return page
+
+    def _apply_empty_page_theme(self) -> None:
+        self._hint_title.setStyleSheet(
+            f"font-size: 13px; font-weight: 700; color: {COLORS['text_primary']};"
+        )
+        self._hint_body.setStyleSheet(
+            f"font-size: 12px; color: {COLORS['text_secondary']};"
+        )
+        self.quick_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+        self._quick_note.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+
+    def refresh_theme(self) -> None:
+        """Refresh inspector cards, formula banners, glossary tooltips, and active readouts."""
+        self._apply_empty_page_theme()
+        self.block_id_lbl.setStyleSheet(
+            f"color: {COLORS['text_muted']}; font-size: 11px;"
+        )
+        secondary_css = f"color: {COLORS['text_secondary']};"
+        self.rain_preview_lbl.setStyleSheet(secondary_css)
+        self.mixer_conv_lbl.setStyleSheet(secondary_css)
+        self.dip_xpd_lbl.setStyleSheet(secondary_css)
+        if self._block is not None:
+            self.set_block(self._block, self._topology, self._stage_metrics)
+        else:
+            self.type_badge_lbl.setStyleSheet(
+                f"background-color: {COLORS['bg_card_alt']}; "
+                f"border: 1px solid {COLORS['border_strong']}; "
+                f"border-radius: 5px; padding: 3px 8px; font-weight: 700; font-size: 11px;"
+            )
+        refresh_glossary_widgets(self)
 
     def _build_editor_page(self) -> QWidget:
         scroll = QScrollArea()

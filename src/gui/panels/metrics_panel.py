@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from src.engine.calculator import ChainAnalysisResult
 from src.engine.constants import format_frequency
-from src.gui.glossary import bind_glossary, glossary_tooltip_html
+from src.gui.glossary import bind_glossary, glossary_tooltip_html, refresh_glossary_widgets
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS, get_mono_font_family
 
 
@@ -48,18 +48,20 @@ class _KpiCard(QFrame):
         accent: str,
         tooltip: str = "",
         parent: Optional[QWidget] = None,
+        *,
+        accent_key: Optional[str] = None,
+        glossary_key: Optional[str] = None,
     ) -> None:
         super().__init__(parent)
+        self._accent_key = accent_key
+        self._accent_fallback = accent
+        self._value_color_key: Optional[str] = None
+        self._value_color_fallback: Optional[str] = None
         self.setObjectName("elevatedCard")
-        if tooltip:
+        if glossary_key:
+            bind_glossary(self, glossary_key)
+        elif tooltip:
             self.setToolTip(tooltip)
-        self.setStyleSheet(
-            f"QFrame#elevatedCard {{ "
-            f"background-color: {COLORS['bg_card']}; "
-            f"border: 1px solid {COLORS['border']}; "
-            f"border-left: 3px solid {accent}; "
-            f"border-radius: 7px; }}"
-        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
@@ -71,33 +73,67 @@ class _KpiCard(QFrame):
 
         self.title_lbl = QLabel(title)
         self.title_lbl.setTextFormat(Qt.TextFormat.RichText)
-        self.title_lbl.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; letter-spacing: 0.3px; "
-            f"color: {COLORS['text_secondary']};"
-        )
-        info_badge = QLabel("ⓘ")
-        info_badge.setStyleSheet(
-            f"font-size: 11px; color: {COLORS['text_muted']};"
-        )
+        self.info_badge = QLabel("ⓘ")
         top_row.addWidget(self.title_lbl, 1)
-        top_row.addWidget(info_badge)
+        top_row.addWidget(self.info_badge)
 
         self.value_lbl = QLabel("—")
         self.value_lbl.setObjectName("monoTelemetry")
-        self.value_lbl.setStyleSheet(
-            f"font-size: 16px; font-weight: 700; color: {COLORS['text_primary']};"
-        )
         self.sub_lbl = QLabel("Waiting for valid chain")
         self.sub_lbl.setTextFormat(Qt.TextFormat.RichText)
-        self.sub_lbl.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
 
         layout.addLayout(top_row)
         layout.addWidget(self.value_lbl)
         layout.addWidget(self.sub_lbl)
+        self.refresh_theme()
 
-    def set_values(self, primary: str, subtitle: str, value_color: Optional[str] = None) -> None:
+    def refresh_theme(self) -> None:
+        """Apply active dark/light palette colors to this KPI card."""
+        accent = (
+            COLORS[self._accent_key]
+            if self._accent_key and self._accent_key in COLORS
+            else self._accent_fallback
+        )
+        self.setStyleSheet(
+            f"QFrame#elevatedCard {{ "
+            f"background-color: {COLORS['bg_card']}; "
+            f"border: 1px solid {COLORS['border']}; "
+            f"border-left: 3px solid {accent}; "
+            f"border-radius: 7px; }}"
+        )
+        self.title_lbl.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.3px; "
+            f"color: {COLORS['text_secondary']};"
+        )
+        self.info_badge.setStyleSheet(
+            f"font-size: 11px; color: {COLORS['text_muted']};"
+        )
+        val_color = (
+            COLORS[self._value_color_key]
+            if self._value_color_key and self._value_color_key in COLORS
+            else (self._value_color_fallback or COLORS["text_primary"])
+        )
+        self.value_lbl.setStyleSheet(
+            f"font-size: 16px; font-weight: 700; color: {val_color};"
+        )
+        self.sub_lbl.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+
+    def set_values(
+        self,
+        primary: str,
+        subtitle: str,
+        value_color: Optional[str] = None,
+        *,
+        value_color_key: Optional[str] = None,
+    ) -> None:
+        self._value_color_key = value_color_key
+        self._value_color_fallback = value_color
         self.value_lbl.setText(primary)
-        color = value_color or COLORS["text_primary"]
+        color = (
+            COLORS[value_color_key]
+            if value_color_key and value_color_key in COLORS
+            else (value_color or COLORS["text_primary"])
+        )
         self.value_lbl.setStyleSheet(f"font-size: 16px; font-weight: 700; color: {color};")
         self.sub_lbl.setText(subtitle)
 
@@ -146,6 +182,7 @@ class MetricsPanel(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._mono_font = QFont(get_mono_font_family(), 10)
+        self._last_analysis: Optional[ChainAnalysisResult] = None
         self._build_ui()
         self.update_metrics(None)
 
@@ -170,12 +207,11 @@ class MetricsPanel(QWidget):
         self.summary_strip_lbl = QLabel("No active simulation results.")
         self.summary_strip_lbl.setObjectName("monoTelemetry")
         self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
-        hover_hint = QLabel("ⓘ Hover any metric or column header for its definition & LaTeX formula")
-        hover_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+        self._hover_hint = QLabel("ⓘ Hover any metric or column header for its definition & LaTeX formula")
         header_row.addWidget(self.arch_lbl)
         header_row.addSpacing(8)
         header_row.addWidget(self.summary_strip_lbl, 1)
-        header_row.addWidget(hover_hint)
+        header_row.addWidget(self._hover_hint)
         layout.addLayout(header_row)
 
         # 4x2 KPI Grid
@@ -185,45 +221,53 @@ class MetricsPanel(QWidget):
         self.card_tcomp = _KpiCard(
             "Composite Noise Temp (T<sub>comp</sub>)",
             COLORS["accent"],
-            glossary_tooltip_html("t_comp"),
+            accent_key="accent",
+            glossary_key="t_comp",
         )
         self.card_nfcomp = _KpiCard(
             "Composite Noise Figure (NF<sub>comp</sub>)",
             COLORS["info"],
-            glossary_tooltip_html("nf_comp"),
+            accent_key="info",
+            glossary_key="nf_comp",
         )
         self.card_tsys = _KpiCard(
             "System Noise Temp (T<sub>sys</sub>)",
             COLORS["ok"],
-            glossary_tooltip_html("t_sys"),
+            accent_key="ok",
+            glossary_key="t_sys",
         )
         self.card_gt = _KpiCard(
             "Figure of Merit (G/T)",
-            "#A78BFA",
-            glossary_tooltip_html("g_over_t"),
+            COLORS["kpi_purple"],
+            accent_key="kpi_purple",
+            glossary_key="g_over_t",
         )
         self.card_n0 = _KpiCard(
             "Noise Spectral Density (N<sub>0</sub>)",
             COLORS["warning"],
-            glossary_tooltip_html("n0"),
+            accent_key="warning",
+            glossary_key="n0",
         )
         self.card_noise_pwr = _KpiCard(
             "Total Noise Power (N<sub>out</sub>)",
             COLORS["warning"],
-            glossary_tooltip_html("noise_power"),
+            accent_key="warning",
+            glossary_key="noise_power",
         )
         self.card_snr = _KpiCard(
             "Output SNR &amp; Chain ΔSNR",
             COLORS["ok"],
-            glossary_tooltip_html("snr"),
+            accent_key="ok",
+            glossary_key="snr",
         )
         self.card_gain = _KpiCard(
             "Net Chain Gain (G/L)",
-            "#60A5FA",
-            glossary_tooltip_html("net_gain"),
+            COLORS["kpi_blue"],
+            accent_key="kpi_blue",
+            glossary_key="net_gain",
         )
 
-        cards = [
+        self._kpi_cards = [
             self.card_tcomp,
             self.card_nfcomp,
             self.card_tsys,
@@ -233,7 +277,7 @@ class MetricsPanel(QWidget):
             self.card_snr,
             self.card_gain,
         ]
-        for idx, card in enumerate(cards):
+        for idx, card in enumerate(self._kpi_cards):
             kpi_grid.addWidget(card, idx // 4, idx % 4)
         layout.addLayout(kpi_grid)
 
@@ -241,27 +285,15 @@ class MetricsPanel(QWidget):
         self.lna_comparison_card = QFrame()
         self.lna_comparison_card.setObjectName("elevatedCard")
         bind_glossary(self.lna_comparison_card, "lna_impact")
-        self.lna_comparison_card.setStyleSheet(
-            f"QFrame#elevatedCard {{ "
-            f"background-color: #0D2229; "
-            f"border: 1px solid {COLORS['ok']}; "
-            f"border-radius: 8px; }}"
-        )
         lna_layout = QVBoxLayout(self.lna_comparison_card)
         lna_layout.setContentsMargins(12, 9, 12, 9)
         lna_layout.setSpacing(6)
 
         lna_top = QHBoxLayout()
-        lna_badge = QLabel("WITH LNA vs. WITHOUT LNA IMPACT")
-        lna_badge.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; letter-spacing: 0.6px; color: {COLORS['ok']};"
-        )
+        self._lna_badge = QLabel("WITH LNA vs. WITHOUT LNA IMPACT")
         self.lna_delta_snr_lbl = QLabel("ΔSNR = —")
         self.lna_delta_snr_lbl.setObjectName("monoTelemetry")
-        self.lna_delta_snr_lbl.setStyleSheet(
-            f"font-size: 13px; font-weight: 700; color: {COLORS['ok']};"
-        )
-        lna_top.addWidget(lna_badge)
+        lna_top.addWidget(self._lna_badge)
         lna_top.addStretch()
         lna_top.addWidget(self.lna_delta_snr_lbl)
         lna_layout.addLayout(lna_top)
@@ -270,7 +302,6 @@ class MetricsPanel(QWidget):
         self.lna_details_lbl.setObjectName("monoTelemetry")
         self.lna_details_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.lna_details_lbl.setWordWrap(True)
-        self.lna_details_lbl.setStyleSheet(f"color: {COLORS['text_primary']}; font-size: 12px;")
         lna_layout.addWidget(self.lna_details_lbl)
         layout.addWidget(self.lna_comparison_card)
 
@@ -278,11 +309,10 @@ class MetricsPanel(QWidget):
         table_header_row = QHBoxLayout()
         table_title = QLabel("STAGE-BY-STAGE FRIIS BREAKDOWN")
         table_title.setObjectName("sectionHeader")
-        table_hint = QLabel("Click any row to highlight & inspect that stage • ★ = Dominant noise contributor (>50%)")
-        table_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+        self._table_hint = QLabel("Click any row to highlight & inspect that stage • ★ = Dominant noise contributor (>50%)")
         table_header_row.addWidget(table_title)
         table_header_row.addSpacing(8)
-        table_header_row.addWidget(table_hint)
+        table_header_row.addWidget(self._table_hint)
         table_header_row.addStretch()
         layout.addLayout(table_header_row)
 
@@ -309,24 +339,45 @@ class MetricsPanel(QWidget):
         layout.addWidget(self.stage_table, 1)
 
         scroll.setWidget(body)
+        self._apply_theme_styles()
+
+    def _apply_theme_styles(self) -> None:
+        self._hover_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+        self._table_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+        self.lna_comparison_card.setStyleSheet(
+            f"QFrame#elevatedCard {{ "
+            f"background-color: {COLORS['lna_card_bg']}; "
+            f"border: 1px solid {COLORS['ok']}; "
+            f"border-radius: 8px; }}"
+        )
+        self._lna_badge.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.6px; color: {COLORS['ok']};"
+        )
+        self.lna_details_lbl.setStyleSheet(
+            f"color: {COLORS['text_primary']}; font-size: 12px;"
+        )
+        for card in self._kpi_cards:
+            card.refresh_theme()
+        for col_idx, glossary_key in enumerate(self._COLUMN_GLOSSARY_KEYS):
+            hdr_item = self.stage_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None:
+                hdr_item.setToolTip(glossary_tooltip_html(glossary_key))
+        refresh_glossary_widgets(self)
+
+    def refresh_theme(self) -> None:
+        """Refresh all KPI cards, table colors, glossary tooltips, and active metrics."""
+        self._apply_theme_styles()
+        self.update_metrics(self._last_analysis)
 
     def update_metrics(self, result: Optional[ChainAnalysisResult]) -> None:
         """Populate all KPI cards, LNA comparison card, and stage-by-stage table."""
+        self._last_analysis = result
         if result is None:
             self.summary_strip_lbl.setText(
                 "Simulation unavailable — resolve errors in the Diagnostics tab."
             )
             self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['warning']};")
-            for card in (
-                self.card_tcomp,
-                self.card_nfcomp,
-                self.card_tsys,
-                self.card_gt,
-                self.card_n0,
-                self.card_noise_pwr,
-                self.card_snr,
-                self.card_gain,
-            ):
+            for card in self._kpi_cards:
                 card.set_values("—", "No valid chain result")
             self.lna_comparison_card.setVisible(False)
             self.stage_table.setRowCount(0)
@@ -345,44 +396,44 @@ class MetricsPanel(QWidget):
         self.card_tcomp.set_values(
             f"{_fmt(result.t_comp_k)} K",
             f"F<sub>comp</sub> = {_fmt(result.f_comp_linear, 4)} (receiver only)",
-            COLORS["accent"],
+            value_color_key="accent",
         )
         self.card_nfcomp.set_values(
             f"{_fmt(result.nf_comp_db)} dB",
             "Cascaded Noise Figure (RF → IF)",
-            COLORS["info"],
+            value_color_key="info",
         )
         self.card_tsys.set_values(
             f"{_fmt(result.t_sys_k)} K",
             f"T<sub>A,eff</sub> = {_fmt(result.antenna_temp_k)} K + T<sub>comp</sub> = {_fmt(result.t_comp_k)} K",
-            COLORS["ok"],
+            value_color_key="ok",
         )
         self.card_gt.set_values(
             f"{_fmt(result.g_over_t_db_k)} dB/K",
             f"Antenna Gain G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} dBi",
-            "#C4B5FD",
+            value_color_key="kpi_purple_val",
         )
         self.card_n0.set_values(
             f"{_fmt(result.n0_output_dbw_per_hz)} dBW/Hz",
             f"In: {_fmt(result.n0_input_dbw_per_hz)} dBW/Hz ({result.n0_output_w_per_hz:.2e} W/Hz)",
-            COLORS["warning"],
+            value_color_key="warning",
         )
         self.card_noise_pwr.set_values(
             f"{_fmt(result.noise_out_dbw)} dBW",
             f"In: {_fmt(result.noise_in_dbw)} dBW | {result.noise_out_dbm:.2f} dBm",
-            COLORS["warning"],
+            value_color_key="warning",
         )
-        snr_color = COLORS["ok"] if result.snr_out_db >= 10.0 else COLORS["warning"]
+        snr_key = "ok" if result.snr_out_db >= 10.0 else "warning"
         self.card_snr.set_values(
             f"{_fmt(result.snr_out_db)} dB",
             f"SNR<sub>in</sub> = {_fmt(result.snr_in_db)} dB | ΔSNR = {_fmt(result.delta_snr_chain_db, signed=True)} dB",
-            snr_color,
+            value_color_key=snr_key,
         )
-        gain_color = COLORS["ok"] if result.total_gain_db >= 0.0 else COLORS["warning"]
+        gain_key = "ok" if result.total_gain_db >= 0.0 else "warning"
         self.card_gain.set_values(
             f"{_fmt(result.total_gain_db, signed=True)} dB",
             f"S<sub>out</sub> = {_fmt(result.signal_out_dbw)} dBW ({_fmt(result.signal_out_dbm)} dBm)",
-            gain_color,
+            value_color_key=gain_key,
         )
 
         # LNA Comparison Banner
@@ -412,7 +463,7 @@ class MetricsPanel(QWidget):
         # Stage-by-Stage Table
         self.stage_table.setRowCount(len(result.stages))
         dominant_bg = QColor(245, 158, 11, 36)
-        dominant_fg = QColor("#FBBF24")
+        dominant_fg = QColor(COLORS["dominant_fg"])
 
         for row, st in enumerate(result.stages):
             freq_txt = format_frequency(st.output_freq_hz) if st.output_freq_hz is not None else "—"

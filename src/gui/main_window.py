@@ -62,6 +62,7 @@ from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
 from src.gui.dialogs import AboutDialog, CircuitMathDialog, FormulaReferenceDialog
 from src.gui.history import TopologyHistory
+from src.gui.glossary import refresh_glossary_widgets
 from src.gui.math_render import render_report_equations_pngs
 from src.gui.panels.charts_panel import ChartsPanel
 from src.gui.panels.diagnostics_panel import DiagnosticsPanel
@@ -69,7 +70,14 @@ from src.gui.panels.inspector_panel import InspectorPanel
 from src.gui.panels.metrics_panel import MetricsPanel
 from src.gui.panels.palette_panel import PalettePanel
 from src.gui.panels.scenarios_panel import ScenariosPanel
-from src.gui.theme import BLOCK_LABELS, COLORS
+from src.gui.theme import (
+    BLOCK_LABELS,
+    COLORS,
+    apply_theme,
+    get_theme_mode,
+    normalize_theme_mode,
+    save_theme_mode,
+)
 
 
 class MainWindow(QMainWindow):
@@ -145,11 +153,11 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
 
-        lbl_preset = QLabel("Preset:")
-        lbl_preset.setStyleSheet(
+        self._preset_lbl = QLabel("Preset:")
+        self._preset_lbl.setStyleSheet(
             f"color: {COLORS['text_secondary']}; font-weight: 600; margin-right: 4px;"
         )
-        tb.addWidget(lbl_preset)
+        tb.addWidget(self._preset_lbl)
 
         self.preset_combo = QComboBox()
         self.preset_combo.setMinimumWidth(185)
@@ -273,19 +281,19 @@ class MainWindow(QMainWindow):
         center_layout.setContentsMargins(0, 0, 0, 0)
         center_layout.setSpacing(0)
 
-        hint_bar = QFrame()
-        hint_bar.setStyleSheet(
+        self._hint_bar = QFrame()
+        self._hint_bar.setStyleSheet(
             f"background-color: {COLORS['bg_card_alt']}; border-bottom: 1px solid {COLORS['border']};"
         )
-        hint_layout = QHBoxLayout(hint_bar)
+        hint_layout = QHBoxLayout(self._hint_bar)
         hint_layout.setContentsMargins(12, 6, 12, 6)
-        hint_lbl = QLabel(
+        self._hint_lbl = QLabel(
             "Drag RF blocks onto the canvas · Drag between ports to wire · "
             "Drop a block onto a wire to insert inline · Scroll to zoom, Space+Drag to pan"
         )
-        hint_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
-        hint_layout.addWidget(hint_lbl)
-        center_layout.addWidget(hint_bar)
+        self._hint_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
+        hint_layout.addWidget(self._hint_lbl)
+        center_layout.addWidget(self._hint_bar)
         self.guidance_bar = self._build_guidance_bar()
         center_layout.addWidget(self.guidance_bar)
         center_layout.addWidget(self.view, stretch=1)
@@ -451,6 +459,15 @@ class MainWindow(QMainWindow):
 
         # Settings menu
         self.settings_menu = mb.addMenu("&Settings")
+        self.act_light_mode = QAction("&Light Mode", self)
+        self.act_light_mode.setCheckable(True)
+        self.act_light_mode.setChecked(get_theme_mode() == "light")
+        self.act_light_mode.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        self.act_light_mode.setToolTip(
+            "Toggle Light Mode / Dark Mode (Dark Mode is default; preference is saved)"
+        )
+        self.settings_menu.addAction(self.act_light_mode)
+        self.settings_menu.addSeparator()
         self.act_about = QAction(f"&About {APP_NAME}", self)
         self.act_about.setMenuRole(QAction.MenuRole.NoRole)
         self.act_about.setToolTip(
@@ -504,6 +521,7 @@ class MainWindow(QMainWindow):
 
         self.act_circuit_math.triggered.connect(self._show_circuit_math_dialog)
         self.act_formula_ref.triggered.connect(self._show_formula_reference_dialog)
+        self.act_light_mode.toggled.connect(self._on_light_mode_toggled)
         self.act_shortcuts.triggered.connect(self._show_shortcuts_dialog)
         self.act_about.triggered.connect(self._show_about_dialog)
 
@@ -879,6 +897,7 @@ class MainWindow(QMainWindow):
             "<li><b>Ctrl/Cmd + Shift + I</b>: Export Schematic Diagram (PNG / SVG)</li>"
             "<li><b>Ctrl/Cmd + Shift + R</b>: Export Full Lab Report (HTML / PDF)</li>"
             "<li><b>Ctrl/Cmd + Shift + M</b>: Active Circuit Math (LaTeX)</li>"
+            "<li><b>Ctrl/Cmd + Shift + T</b>: Toggle Light / Dark Mode (Settings)</li>"
             "<li><b>Ctrl/Cmd + L</b>: Auto-Layout Receiver Chain</li>"
             "<li><b>Alt + Left / Right</b>: Move Selected Stage Earlier / Later</li>"
             "<li><b>Ctrl/Cmd + B</b>: Bypass / Enable Selected Block</li>"
@@ -894,6 +913,56 @@ class MainWindow(QMainWindow):
     def _show_about_dialog(self) -> None:
         dlg = AboutDialog(self)
         dlg.exec()
+
+    def _on_light_mode_toggled(self, checked: bool) -> None:
+        self.set_theme_mode("light" if checked else "dark", persist=True)
+
+    def set_theme_mode(self, mode: str, *, persist: bool = True) -> str:
+        """Apply ``'dark'`` or ``'light'`` theme live across the entire workbench."""
+        normalized = normalize_theme_mode(mode)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_theme(app, normalized)
+        if persist:
+            save_theme_mode(normalized)
+
+        was_blocked = self.act_light_mode.blockSignals(True)
+        try:
+            self.act_light_mode.setChecked(normalized == "light")
+        finally:
+            self.act_light_mode.blockSignals(was_blocked)
+
+        self.refresh_theme()
+        return normalized
+
+    def refresh_theme(self) -> None:
+        """Refresh window chrome, canvas items, and all panels for the active theme."""
+        self._preset_lbl.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-weight: 600; margin-right: 4px;"
+        )
+        self._hint_bar.setStyleSheet(
+            f"background-color: {COLORS['bg_card_alt']}; border-bottom: 1px solid {COLORS['border']};"
+        )
+        self._hint_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
+        self.guidance_text_lbl.setStyleSheet(
+            f"background: transparent; border: none; font-size: 11.5px; color: {COLORS['text_primary']};"
+        )
+        self.guidance_count_lbl.setStyleSheet(
+            f"background: transparent; border: none; font-size: 11px; color: {COLORS['text_secondary']};"
+        )
+        self._refresh_guidance_bar()
+        if self.last_report is not None:
+            self._update_status_badge(self.last_report, self.last_analysis)
+
+        self.view.refresh_theme()
+        self.scene.refresh_theme()
+        self.palette_panel.refresh_theme()
+        self.inspector_panel.refresh_theme()
+        self.metrics_panel.refresh_theme()
+        self.diagnostics_panel.refresh_theme()
+        self.charts_panel.refresh_theme()
+        self.scenarios_panel.refresh_theme()
+        refresh_glossary_widgets(self)
 
     # ------------------------------------------------------------------
     # Topology Loading & Scene Synchronization
@@ -1191,7 +1260,7 @@ class MainWindow(QMainWindow):
             title, suggestion = self._wiring_tip
             accent = COLORS["accent"]
             self.guidance_bar.setStyleSheet(
-                f"QFrame#canvasGuidanceBar {{ background-color: #0D2236; "
+                f"QFrame#canvasGuidanceBar {{ background-color: {COLORS['info_bg']}; "
                 f"border-bottom: 1px solid {COLORS['border']}; border-left: 4px solid {accent}; }}"
             )
             self.guidance_sev_lbl.setText("WIRING TIP")
@@ -1224,9 +1293,9 @@ class MainWindow(QMainWindow):
         issue = self._guidance_issues[idx]
 
         if issue.severity == Severity.ERROR:
-            sev_txt, sev_color, bg_col = "ERROR", COLORS["error"], "#24131B"
+            sev_txt, sev_color, bg_col = "ERROR", COLORS["error"], COLORS["error_bg"]
         else:
-            sev_txt, sev_color, bg_col = "WARNING", COLORS["warning"], "#241D12"
+            sev_txt, sev_color, bg_col = "WARNING", COLORS["warning"], COLORS["warning_bg"]
 
         self.guidance_bar.setStyleSheet(
             f"QFrame#canvasGuidanceBar {{ background-color: {bg_col}; "
@@ -1402,13 +1471,13 @@ class MainWindow(QMainWindow):
 
         if err_n > 0:
             text = f"{err_n} Error(s) · {arch}"
-            fg, bg, bd = "#FCA5A5", "#3B1820", COLORS["error"]
+            fg, bg, bd = COLORS["badge_err_fg"], COLORS["badge_err_bg"], COLORS["error"]
         elif warn_n > 0:
             text = f"{warn_n} Warning(s) · {arch}"
-            fg, bg, bd = "#FCD34D", "#3B2B14", COLORS["warning"]
+            fg, bg, bd = COLORS["badge_warn_fg"], COLORS["badge_warn_bg"], COLORS["warning"]
         else:
             text = f"Valid · {arch}"
-            fg, bg, bd = "#6EE7B7", "#113227", COLORS["ok"]
+            fg, bg, bd = COLORS["badge_ok_fg"], COLORS["badge_ok_bg"], COLORS["ok"]
 
         self.status_badge.setText(text)
         self.status_badge.setStyleSheet(

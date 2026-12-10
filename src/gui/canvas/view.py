@@ -50,10 +50,6 @@ class ReceiverCanvasView(QGraphicsView):
     def _build_overlay_controls(self) -> None:
         self._overlay = QFrame(self)
         self._overlay.setObjectName("elevatedCard")
-        self._overlay.setStyleSheet(
-            f"QFrame#elevatedCard {{ background-color: rgba(17, 28, 46, 225); "
-            f"border: 1px solid {COLORS['border_strong']}; border-radius: 8px; }}"
-        )
         layout = QHBoxLayout(self._overlay)
         layout.setContentsMargins(6, 4, 6, 4)
         layout.setSpacing(4)
@@ -66,7 +62,6 @@ class ReceiverCanvasView(QGraphicsView):
         self._zoom_label = QLabel("100%")
         self._zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._zoom_label.setFixedWidth(44)
-        self._zoom_label.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
 
         btn_in = QPushButton("+")
         btn_in.setFixedSize(26, 24)
@@ -82,7 +77,22 @@ class ReceiverCanvasView(QGraphicsView):
         layout.addWidget(self._zoom_label)
         layout.addWidget(btn_in)
         layout.addWidget(btn_fit)
+        self._apply_overlay_theme()
         self._overlay.adjustSize()
+
+    def _apply_overlay_theme(self) -> None:
+        self._overlay.setStyleSheet(
+            f"QFrame#elevatedCard {{ background-color: {COLORS['overlay_bg']}; "
+            f"border: 1px solid {COLORS['border_strong']}; border-radius: 8px; }}"
+        )
+        self._zoom_label.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-size: 11px;"
+        )
+
+    def refresh_theme(self) -> None:
+        """Refresh overlay styles and repaint canvas viewport for active theme."""
+        self._apply_overlay_theme()
+        self.viewport().update()
         self._position_overlay()
 
     def _position_overlay(self) -> None:

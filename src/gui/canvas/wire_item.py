@@ -243,7 +243,7 @@ class WireGraphicsItem(QGraphicsPathItem):
         # Midpoint frequency pill
         if self._label:
             pill = self._label_rect()
-            bg = QColor("#0B1324")
+            bg = QColor(COLORS["wire_pill_bg"])
             bg.setAlpha(235)
             border_c = QColor(active_color)
             border_c.setAlpha(190)

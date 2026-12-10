@@ -41,7 +41,12 @@ from src.engine.scenarios import (
     solve_lna_gain_sizing,
     solve_preamp_lossy_line,
 )
-from src.gui.glossary import bind_glossary, glossary_tooltip_html, make_glossary_label
+from src.gui.glossary import (
+    bind_glossary,
+    glossary_tooltip_html,
+    make_glossary_label,
+    refresh_glossary_widgets,
+)
 from src.gui.math_render import latex_img_html, latex_num
 from src.gui.theme import COLORS, get_mono_font_family
 
@@ -57,7 +62,7 @@ def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
 
 def _eq_html(latex: str, alt: str = "") -> str:
     return latex_img_html(
-        latex, fontsize=10.5, color="#E0F2FE", dpi=192, alt=alt, block=True
+        latex, fontsize=10.5, color=COLORS["math_ink"], dpi=192, alt=alt, block=True
     )
 
 
@@ -86,7 +91,7 @@ def _derivation_doc(body_html: str) -> str:
     border-left-color: {COLORS['ok']};
   }}
   .step-card-err {{
-    background-color: #2A1219;
+    background-color: {COLORS['error_bg']};
     border-color: {COLORS['error']};
     border-left-color: {COLORS['error']};
   }}
@@ -131,6 +136,23 @@ class ScenariosPanel(QWidget):
         self._build_ui()
         self._connect_signals()
 
+        self._solve_scenario_1()
+        self._solve_scenario_2()
+        self._solve_scenario_3()
+
+    def refresh_theme(self) -> None:
+        """Refresh glossary tooltips, summary styles, and re-render scenario derivations."""
+        for col_idx, g_key in enumerate(("stage_name", "stage_gain", "stage_te")):
+            hdr_item = self.s1_stages_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None:
+                hdr_item.setToolTip(glossary_tooltip_html(g_key))
+        for col_idx, g_key in enumerate(
+            ("stage_name", "f_comp", "nf_comp", "t_comp", "t_sys", "stage_snr", "g_over_t")
+        ):
+            hdr_item = self.s2_compare_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None and col_idx > 0:
+                hdr_item.setToolTip(glossary_tooltip_html(g_key))
+        refresh_glossary_widgets(self)
         self._solve_scenario_1()
         self._solve_scenario_2()
         self._solve_scenario_3()
@@ -996,7 +1018,7 @@ class ScenariosPanel(QWidget):
         except ValueError as exc:
             self.s3_last_result = None
             self.s3_status_card.setStyleSheet(
-                f"QFrame#elevatedCard {{ background-color: #2A1219; "
+                f"QFrame#elevatedCard {{ background-color: {COLORS['error_bg']}; "
                 f"border: 1px solid {COLORS['error']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
@@ -1012,7 +1034,7 @@ class ScenariosPanel(QWidget):
 
         if res.is_feasible and res.required_lna_gain_db is not None:
             self.s3_status_card.setStyleSheet(
-                f"QFrame#elevatedCard {{ background-color: #0D221D; "
+                f"QFrame#elevatedCard {{ background-color: {COLORS['ok_bg']}; "
                 f"border: 1px solid {COLORS['ok']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['ok']};")
@@ -1025,7 +1047,7 @@ class ScenariosPanel(QWidget):
             )
         else:
             self.s3_status_card.setStyleSheet(
-                f"QFrame#elevatedCard {{ background-color: #2A1219; "
+                f"QFrame#elevatedCard {{ background-color: {COLORS['error_bg']}; "
                 f"border: 1px solid {COLORS['error']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")

@@ -26,11 +26,13 @@ _SEVERITY_ORDER: dict[Severity, int] = {
     Severity.INFO: 2,
 }
 
-_SEVERITY_META: dict[Severity, tuple[str, str, str]] = {
-    Severity.ERROR: ("ERROR", COLORS["error"], "#2A1219"),
-    Severity.WARNING: ("WARNING", COLORS["warning"], "#291E10"),
-    Severity.INFO: ("INFO", COLORS["info"], "#102233"),
-}
+def _severity_meta(severity: Severity) -> tuple[str, str, str]:
+    """Return (label, foreground hex, background hex) for diagnostic severity in active theme."""
+    if severity == Severity.ERROR:
+        return ("ERROR", COLORS["error"], COLORS["error_bg"])
+    if severity == Severity.WARNING:
+        return ("WARNING", COLORS["warning"], COLORS["warning_bg"])
+    return ("INFO", COLORS["info"], COLORS["info_bg"])
 
 
 class DiagnosticsPanel(QWidget):
@@ -42,8 +44,13 @@ class DiagnosticsPanel(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.issue_cards: list[QFrame] = []
+        self._last_report: Optional[ValidationReport] = None
         self._build_ui()
         self.update_report(None)
+
+    def refresh_theme(self) -> None:
+        """Rebuild diagnostic cards and status pills using active theme colors."""
+        self.update_report(self._last_report)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -108,12 +115,13 @@ class DiagnosticsPanel(QWidget):
 
     def update_report(self, report: Optional[ValidationReport]) -> None:
         """Rebuild the diagnostic card stack from a ValidationReport."""
+        self._last_report = report
         self._clear_cards()
 
         if report is None:
-            self._style_count_pill(self.errors_count_lbl, 0, COLORS["error"], "#2A1219")
-            self._style_count_pill(self.warnings_count_lbl, 0, COLORS["warning"], "#291E10")
-            self._style_count_pill(self.infos_count_lbl, 0, COLORS["info"], "#102233")
+            self._style_count_pill(self.errors_count_lbl, 0, COLORS["error"], COLORS["error_bg"])
+            self._style_count_pill(self.warnings_count_lbl, 0, COLORS["warning"], COLORS["warning_bg"])
+            self._style_count_pill(self.infos_count_lbl, 0, COLORS["info"], COLORS["info_bg"])
             self.errors_count_lbl.setText("0 Errors")
             self.warnings_count_lbl.setText("0 Warnings")
             self.infos_count_lbl.setText("0 Info")
@@ -129,9 +137,9 @@ class DiagnosticsPanel(QWidget):
         self.warnings_count_lbl.setText(f"{n_warn} Warning{'s' if n_warn != 1 else ''}")
         self.infos_count_lbl.setText(f"{n_info} Info")
 
-        self._style_count_pill(self.errors_count_lbl, n_err, COLORS["error"], "#2A1219")
-        self._style_count_pill(self.warnings_count_lbl, n_warn, COLORS["warning"], "#291E10")
-        self._style_count_pill(self.infos_count_lbl, n_info, COLORS["info"], "#102233")
+        self._style_count_pill(self.errors_count_lbl, n_err, COLORS["error"], COLORS["error_bg"])
+        self._style_count_pill(self.warnings_count_lbl, n_warn, COLORS["warning"], COLORS["warning_bg"])
+        self._style_count_pill(self.infos_count_lbl, n_info, COLORS["info"], COLORS["info_bg"])
 
         if not report.can_simulate:
             self.overall_status_lbl.setText("Simulation Blocked (Fix Errors)")
@@ -153,7 +161,7 @@ class DiagnosticsPanel(QWidget):
             ok_card.setObjectName("elevatedCard")
             ok_card.setStyleSheet(
                 f"QFrame#elevatedCard {{ "
-                f"background-color: #0D221D; "
+                f"background-color: {COLORS['ok_bg']}; "
                 f"border: 1px solid {COLORS['ok']}; "
                 f"border-left: 4px solid {COLORS['ok']}; "
                 f"border-radius: 7px; }}"
@@ -192,9 +200,7 @@ class DiagnosticsPanel(QWidget):
             self.issueClicked.emit(issue.block_ids[0])
 
     def _create_issue_card(self, issue: DiagnosticIssue) -> QFrame:
-        sev_label, sev_color, sev_bg = _SEVERITY_META.get(
-            issue.severity, ("INFO", COLORS["info"], "#102233")
-        )
+        sev_label, sev_color, sev_bg = _severity_meta(issue.severity)
 
         card = QFrame()
         card.setObjectName("elevatedCard")
@@ -261,8 +267,8 @@ class DiagnosticsPanel(QWidget):
         if issue.suggestion:
             sugg_box = QFrame()
             sugg_box.setStyleSheet(
-                f"QFrame {{ background-color: rgba(14, 165, 233, 22); "
-                f"border: 1px solid rgba(56, 189, 248, 65); "
+                f"QFrame {{ background-color: {COLORS['info_bg']}; "
+                f"border: 1px solid {COLORS['border']}; "
                 f"border-left: 3px solid {COLORS['accent']}; "
                 f"border-radius: 5px; }}"
             )
