@@ -31,6 +31,7 @@ from src import (
     APP_VERSION,
     get_asset_path,
 )
+from src.gui.math_render import latex_img_html
 from src.gui.theme import COLORS, get_mono_font_family
 
 
@@ -63,6 +64,9 @@ def _browser_html(body: str) -> str:
     border-radius: 6px;
     padding: 8px 12px;
     margin: 8px 0;
+  }}
+  .eq-line {{
+    margin: 5px 0;
   }}
   .eq {{
     font-family: "{mono}";
@@ -140,117 +144,145 @@ class FormulaReferenceDialog(QDialog):
         return browser
 
     @staticmethod
-    def _constants_tab_html() -> str:
+    def _eq(expr: str, alt: str = "") -> str:
+        return latex_img_html(
+            expr, fontsize=11.0, color="#E0F2FE", dpi=192, alt=alt, block=True
+        )
+
+    @staticmethod
+    def _eq_inline(expr: str, alt: str = "") -> str:
+        return latex_img_html(
+            expr, fontsize=10.5, color="#E0F2FE", dpi=192, alt=alt, block=False
+        )
+
+    @classmethod
+    def _constants_tab_html(cls) -> str:
+        eq = cls._eq
+        eqi = cls._eq_inline
         return _browser_html(
-            """
+            f"""
             <h3>Physical Constants</h3>
             <table>
               <tr><th>Constant</th><th>Symbol</th><th>Value</th></tr>
-              <tr><td>Boltzmann's Constant</td><td><code>k_B</code></td><td><code>1.380649 × 10⁻²³ J/K</code> (−228.60 dBW/Hz/K)</td></tr>
-              <tr><td>IEEE Reference Temperature</td><td><code>T₀</code></td><td><code>290.0 K</code></td></tr>
-              <tr><td>Default Rain Medium Temp</td><td><code>T_m</code></td><td><code>275.0 K</code></td></tr>
+              <tr>
+                <td>Boltzmann's Constant</td>
+                <td>{eqi(r"k_B", "k_B")}</td>
+                <td>{eqi(r"1.380649 \times 10^{-23}\ \mathrm{J/K}", "1.380649e-23 J/K")} &nbsp;({eqi(r"-228.60\ \mathrm{dBW/Hz/K}", "-228.60 dBW/Hz/K")})</td>
+              </tr>
+              <tr>
+                <td>IEEE Reference Temperature</td>
+                <td>{eqi(r"T_0", "T_0")}</td>
+                <td>{eqi(r"290.0\ \mathrm{K}", "290.0 K")}</td>
+              </tr>
+              <tr>
+                <td>Default Rain Medium Temp</td>
+                <td>{eqi(r"T_m", "T_m")}</td>
+                <td>{eqi(r"275.0\ \mathrm{K}", "275.0 K")}</td>
+              </tr>
             </table>
 
             <h3>Noise Figure ↔ Noise Factor ↔ Equivalent Temperature</h3>
             <div class="eq-card">
-              <span class="eq">F = 10^(NF_dB / 10)  ≥  1</span>
-              <span class="eq">NF_dB = 10 · log₁₀(F)  =  10 · log₁₀(1 + T_e / T₀)</span>
-              <span class="eq">T_e = (F − 1) · T₀  =  T₀ · (10^(NF_dB / 10) − 1)   [K]</span>
+              {eq(r"F = 10^{\mathrm{NF}_{\mathrm{dB}}/10} \geq 1", "F = 10^(NF_dB / 10) >= 1")}
+              {eq(r"\mathrm{NF}_{\mathrm{dB}} = 10\log_{10}(F) = 10\log_{10}\!\left(1 + \frac{T_e}{T_0}\right)", "NF_dB = 10*log10(F) = 10*log10(1 + Te/T0)")}
+              {eq(r"T_e = (F - 1)\,T_0 = T_0\!\left(10^{\mathrm{NF}_{\mathrm{dB}}/10} - 1\right)\ [\mathrm{K}]", "Te = (F - 1)*T0 [K]")}
               <div class="note">Reference temperature is standardized at T₀ = 290 K across all active stages.</div>
             </div>
 
             <h3>Passive Lossy Line / Band-Pass Filter / Diplexer-OMT</h3>
             <div class="eq-card">
-              <span class="eq">L = 10^(Loss_dB / 10)  ≥  1,     G = 1 / L  ≤  1</span>
-              <span class="eq">T_e,in = (L − 1) · T_phys   [K]</span>
-              <span class="eq">T_out = T_phys · (1 − 1 / L)   [K]</span>
-              <span class="eq">F = 1 + (L − 1) · (T_phys / T₀)</span>
+              {eq(r"L = 10^{L_{\mathrm{dB}}/10} \geq 1,\quad G = \frac{1}{L} \leq 1", "L = 10^(Loss_dB/10), G = 1/L")}
+              {eq(r"T_{e,\mathrm{in}} = (L - 1)\,T_{\mathrm{phys}}\ [\mathrm{K}]", "Te,in = (L - 1)*T_phys [K]")}
+              {eq(r"T_{\mathrm{out}} = T_{\mathrm{phys}}\!\left(1 - \frac{1}{L}\right)\ [\mathrm{K}]", "T_out = T_phys*(1 - 1/L) [K]")}
+              {eq(r"F = 1 + (L - 1)\frac{T_{\mathrm{phys}}}{T_0}", "F = 1 + (L - 1)*(T_phys/T0)")}
               <div class="note">Applies to coaxial/waveguide feeders, BPF insertion loss, and OMT Rx port loss. When T_phys = T₀ = 290 K, F = L and NF_dB = Loss_dB.</div>
             </div>
 
             <h3>Polarization Mismatch Loss &amp; Cross-Polarization Discrimination (XPD)</h3>
             <div class="eq-card">
-              <span class="eq">L_pol [dB] = −20 · log₁₀(cos ψ_p)   (0° ≤ ψ_p &lt; 90°)</span>
-              <span class="eq">XPD [dB] = 20 · log₁₀((AR + 1) / (AR − 1)),   AR = 10^(AR_dB / 20)</span>
+              {eq(r"L_{\mathrm{pol}} = -20\log_{10}(\cos\psi_p)\ [\mathrm{dB}],\quad 0^\circ \leq \psi_p < 90^\circ", "L_pol = -20*log10(cos(psi_p)) [dB]")}
+              {eq(r"\mathrm{XPD} = 20\log_{10}\!\left(\frac{\mathrm{AR} + 1}{\mathrm{AR} - 1}\right)\ [\mathrm{dB}],\quad \mathrm{AR} = 10^{\mathrm{AR}_{\mathrm{dB}}/20}", "XPD = 20*log10((AR+1)/(AR-1))")}
               <div class="note">Polarization mismatch attenuates desired signal power and earth-station G/T without lowering antenna thermal noise temperature.</div>
             </div>
 
             <h3>Effective Antenna Noise Temperature (Rain Fade &amp; Feed Loss)</h3>
             <div class="eq-card">
-              <span class="eq">T_A,clear = T_sky + T_ground</span>
-              <span class="eq">T_A,rain = T_A,clear / A + T_m · (1 − 1 / A)   (A = 10^(A_rain,dB / 10))</span>
-              <span class="eq">T_A,eff = T_A / L_A + T_phys,A · (1 − 1 / L_A)</span>
-              <span class="eq">G_rx,eff [dBi] = G_rx [dBi] − L_A [dB]</span>
+              {eq(r"T_{A,\mathrm{clear}} = T_{\mathrm{sky}} + T_{\mathrm{ground}}", "T_A,clear = T_sky + T_ground")}
+              {eq(r"T_{A,\mathrm{rain}} = \frac{T_{A,\mathrm{clear}}}{A} + T_m\!\left(1 - \frac{1}{A}\right),\quad A = 10^{A_{\mathrm{rain,dB}}/10}", "T_A,rain = T_A,clear/A + Tm*(1 - 1/A)")}
+              {eq(r"T_{A,\mathrm{eff}} = \frac{T_A}{L_A} + T_{\mathrm{phys},A}\!\left(1 - \frac{1}{L_A}\right)", "T_A,eff = T_A/L_A + T_phys*(1 - 1/L_A)")}
+              {eq(r"G_{\mathrm{rx,eff}}\ [\mathrm{dBi}] = G_{\mathrm{rx}}\ [\mathrm{dBi}] - L_A\ [\mathrm{dB}]", "G_rx,eff = G_rx - L_A [dBi]")}
             </div>
             """
         )
 
-    @staticmethod
-    def _friis_tab_html() -> str:
+    @classmethod
+    def _friis_tab_html(cls) -> str:
+        eq = cls._eq
         return _browser_html(
-            """
+            f"""
             <h3>Friis Cascaded Noise Formula</h3>
             <div class="eq-card">
-              <span class="eq">T_comp = T_e1 + T_e2 / G₁ + T_e3 / (G₁ · G₂) + … + T_eN / ∏_{i=1}^{N−1} G_i</span>
-              <span class="eq">F_comp = F₁ + (F₂ − 1)/G₁ + (F₃ − 1)/(G₁ · G₂) + … = 1 + T_comp / T₀</span>
-              <span class="eq">NF_comp [dB] = 10 · log₁₀(F_comp)</span>
+              {eq(r"T_{\mathrm{comp}} = T_{e1} + \frac{T_{e2}}{G_1} + \frac{T_{e3}}{G_1 G_2} + \cdots + \frac{T_{eN}}{\prod_{i=1}^{N-1} G_i}", "T_comp = Te1 + Te2/G1 + Te3/(G1*G2) + ...")}
+              {eq(r"F_{\mathrm{comp}} = F_1 + \frac{F_2 - 1}{G_1} + \frac{F_3 - 1}{G_1 G_2} + \cdots = 1 + \frac{T_{\mathrm{comp}}}{T_0}", "F_comp = F1 + (F2-1)/G1 + ... = 1 + T_comp/T0")}
+              {eq(r"\mathrm{NF}_{\mathrm{comp}} = 10\log_{10}(F_{\mathrm{comp}})\ [\mathrm{dB}]", "NF_comp = 10*log10(F_comp) [dB]")}
               <div class="note">High-gain, low-noise front-end LNA gain G₁ suppresses noise contributions from lossy cables, mixers, and IF amplifiers.</div>
             </div>
 
             <h3>System Noise Temperature &amp; Figure of Merit (G/T)</h3>
             <div class="eq-card">
-              <span class="eq">T_sys = T_A,eff + T_comp   [K]</span>
-              <span class="eq">G/T [dB/K] = G_rx,eff [dBi] − 10 · log₁₀(T_sys)</span>
+              {eq(r"T_{\mathrm{sys}} = T_{A,\mathrm{eff}} + T_{\mathrm{comp}}\ [\mathrm{K}]", "T_sys = T_A,eff + T_comp [K]")}
+              {eq(r"\frac{G}{T} = G_{\mathrm{rx,eff}}\ [\mathrm{dBi}] - 10\log_{10}(T_{\mathrm{sys}})\ [\mathrm{dB/K}]", "G/T = G_rx,eff [dBi] - 10*log10(T_sys)")}
             </div>
 
             <h3>Noise Power, Spectral Density, SNR &amp; C/N₀</h3>
             <div class="eq-card">
-              <span class="eq">N₀,in = k_B · T_A,eff   [W/Hz],     N₀,out = k_B · T_sys · G_tot   [W/Hz]</span>
-              <span class="eq">N_in = N₀,in · B   [W],              N_out = N₀,out · B   [W]</span>
-              <span class="eq">S_out = S_i · G_tot,                 G_tot [dB] = G/L = ∑ G_k [dB] − L_A</span>
-              <span class="eq">SNR_out [dB] = 10 · log₁₀(S_i / (k_B · T_sys · B))</span>
-              <span class="eq">ΔSNR_chain [dB] = SNR_out − SNR_in = −10 · log₁₀(1 + T_comp / T_A,eff)</span>
-              <span class="eq">C/N₀ [dB-Hz] = S_out [dBW] − N₀,out [dBW/Hz] = SNR_out [dB] + 10 · log₁₀(B)</span>
+              {eq(r"N_{0,\mathrm{in}} = k_B\,T_{A,\mathrm{eff}}\ [\mathrm{W/Hz}],\quad N_{0,\mathrm{out}} = k_B\,T_{\mathrm{sys}}\,G_{\mathrm{tot}}\ [\mathrm{W/Hz}]", "N0,in = kB*TA,eff | N0,out = kB*Tsys*Gtot")}
+              {eq(r"N_{\mathrm{in}} = N_{0,\mathrm{in}}\,B\ [\mathrm{W}],\quad N_{\mathrm{out}} = N_{0,\mathrm{out}}\,B\ [\mathrm{W}]", "Nin = N0,in*B | Nout = N0,out*B")}
+              {eq(r"S_{\mathrm{out}} = S_i\,G_{\mathrm{tot}},\quad (G/L)_{\mathrm{dB}} = \sum_k G_{k,\mathrm{dB}} - L_A", "Sout = Si*Gtot | G/L = sum(Gk) - LA")}
+              {eq(r"\mathrm{SNR}_{\mathrm{out}} = 10\log_{10}\!\left(\frac{S_i}{k_B\,T_{\mathrm{sys}}\,B}\right)\ [\mathrm{dB}]", "SNR_out = 10*log10(Si/(kB*Tsys*B))")}
+              {eq(r"\Delta\mathrm{SNR}_{\mathrm{chain}} = \mathrm{SNR}_{\mathrm{out}} - \mathrm{SNR}_{\mathrm{in}} = -10\log_{10}\!\left(1 + \frac{T_{\mathrm{comp}}}{T_{A,\mathrm{eff}}}\right)\ [\mathrm{dB}]", "dSNR = -10*log10(1 + Tcomp/TA,eff)")}
+              {eq(r"\frac{C}{N_0} = S_{\mathrm{out}}\ [\mathrm{dBW}] - N_{0,\mathrm{out}}\ [\mathrm{dBW/Hz}] = \mathrm{SNR}_{\mathrm{out}} + 10\log_{10}(B)\ [\mathrm{dB-Hz}]", "C/N0 = Sout - N0,out = SNR_out + 10*log10(B)")}
             </div>
 
             <h3>Integrated LNB Front-End &amp; Effective Noise Bandwidth</h3>
             <div class="eq-card">
-              <span class="eq">T_sys = T_A,eff + T_OMT + T_LNB / G_OMT + T_IFL / (G_OMT · G_LNB) + …</span>
-              <span class="eq">B_eff = min(B_ant, B_BPF)   [Hz]</span>
+              {eq(r"T_{\mathrm{sys}} = T_{A,\mathrm{eff}} + T_{\mathrm{OMT}} + \frac{T_{\mathrm{LNB}}}{G_{\mathrm{OMT}}} + \frac{T_{\mathrm{IFL}}}{G_{\mathrm{OMT}}\,G_{\mathrm{LNB}}} + \cdots", "T_sys = T_A,eff + T_OMT + T_LNB/G_OMT + T_IFL/(G_OMT*G_LNB) + ...")}
+              {eq(r"B_{\mathrm{eff}} = \min(B_{\mathrm{ant}},\, B_{\mathrm{BPF}})\ [\mathrm{Hz}]", "B_eff = min(B_ant, B_BPF) [Hz]")}
               <div class="note">An integrated LNB combines LNA + Mixer + LO at the antenna feed ahead of long IFL coax runs; constraining Band-Pass Filters narrow B_eff.</div>
             </div>
 
             <h3>With-LNA vs. Without-LNA Impact</h3>
             <div class="eq-card">
-              <span class="eq">ΔSNR_LNA [dB] = SNR_out(with LNA) − SNR_out(without LNA) = 10 · log₁₀(T_sys,noLNA / T_sys,LNA)</span>
+              {eq(r"\Delta\mathrm{SNR}_{\mathrm{LNA}} = \mathrm{SNR}_{\mathrm{out,LNA}} - \mathrm{SNR}_{\mathrm{out,noLNA}} = 10\log_{10}\!\left(\frac{T_{\mathrm{sys,noLNA}}}{T_{\mathrm{sys,LNA}}}\right)\ [\mathrm{dB}]", "dSNR_LNA = 10*log10(T_sys,noLNA / T_sys,LNA)")}
             </div>
             """
         )
 
-    @staticmethod
-    def _downconv_tab_html() -> str:
+    @classmethod
+    def _downconv_tab_html(cls) -> str:
+        eq = cls._eq
         return _browser_html(
-            """
+            f"""
             <h3>Frequency Downconversion &amp; Image Frequency</h3>
             <div class="eq-card">
-              <span class="eq">Low-Side Injection:    f_out = |f_in − f_LO|,   f_img = |2·f_LO − f_in|</span>
-              <span class="eq">High-Side Injection:   f_out = |f_LO − f_in|,   f_img = |2·f_LO − f_in|</span>
-              <span class="eq">Sum / Upconversion:    f_out = f_in + f_LO</span>
+              {eq(r"\mathrm{Low\text{-}Side:\ } f_{\mathrm{out}} = |f_{\mathrm{in}} - f_{\mathrm{LO}}|,\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|", "Low-Side: f_out = |f_in - f_LO|, f_img = |2*f_LO - f_in|")}
+              {eq(r"\mathrm{High\text{-}Side:\ } f_{\mathrm{out}} = |f_{\mathrm{LO}} - f_{\mathrm{in}}|,\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|", "High-Side: f_out = |f_LO - f_in|, f_img = |2*f_LO - f_in|")}
+              {eq(r"\mathrm{Sum\ / Upconversion:\ } f_{\mathrm{out}} = f_{\mathrm{in}} + f_{\mathrm{LO}}", "Sum: f_out = f_in + f_LO")}
               <div class="note">Single Downconversion uses 1 active Mixer; Dual Downconversion uses 2 active Mixers (RF → IF1 → IF2).</div>
             </div>
 
             <h3>Inverse Problem 1 — Stage-1 Gain Sizing for Target Residual Share</h3>
             <div class="eq-card">
-              <span class="eq">T_rest = T_e2 + T_e3/G₂ + …</span>
-              <span class="eq">Target:  T_rest / G₁ = r · T_e1   ⇒   G₁ = T_rest / (r · T_e1)</span>
+              {eq(r"T_{\mathrm{rest}} = T_{e2} + \frac{T_{e3}}{G_2} + \cdots", "T_rest = Te2 + Te3/G2 + ...")}
+              {eq(r"\frac{T_{\mathrm{rest}}}{G_1} = r \cdot T_{e1} \;\Rightarrow\; G_1 = \frac{T_{\mathrm{rest}}}{r \cdot T_{e1}}", "T_rest / G1 = r * Te1 => G1 = T_rest / (r * Te1)")}
             </div>
 
-            <h3>Inverse Problem 2 — LNA Gain Sizing for Target ΔSNR_out</h3>
+            <h3>Inverse Problem 2 — LNA Gain (G_LNA) Sizing for Target ΔSNR<sub>out</sub></h3>
             <div class="eq-card">
-              <span class="eq">T_sys,target = T_sys,noLNA / 10^(ΔSNR_target / 10)</span>
-              <span class="eq">T_comp,target = T_sys,target − T_A,eff = T_e,LNA + T_comp,rest / G_LNA</span>
-              <span class="eq">Required Gain:  G_LNA = T_comp,rest / (T_sys,target − T_A,eff − T_e,LNA)</span>
-              <span class="eq">Physical Feasibility Ceiling:  T_sys,target &gt; T_A,eff + T_e,LNA</span>
+              {eq(r"T_{\mathrm{sys,target}} = \frac{T_{\mathrm{sys,noLNA}}}{10^{\Delta\mathrm{SNR}_{\mathrm{target}}/10}}", "T_sys,target = T_sys,noLNA / 10^(dSNR_target/10)")}
+              {eq(r"T_{\mathrm{comp,target}} = T_{\mathrm{sys,target}} - T_{A,\mathrm{eff}} = T_{e,\mathrm{LNA}} + \frac{T_{\mathrm{comp,rest}}}{G_{\mathrm{LNA}}}", "T_comp,target = T_sys,target - TA,eff = Te,LNA + Tcomp,rest/G_LNA")}
+              {eq(r"G_{\mathrm{LNA}} = \frac{T_{\mathrm{comp,rest}}}{T_{\mathrm{sys,target}} - T_{A,\mathrm{eff}} - T_{e,\mathrm{LNA}}}", "G_LNA = T_comp,rest / (T_sys,target - TA,eff - Te,LNA)")}
+              {eq(r"T_{\mathrm{sys,target}} > T_{A,\mathrm{eff}} + T_{e,\mathrm{LNA}}\quad (\mathrm{Physical\ Feasibility\ Ceiling})", "Physical ceiling: T_sys,target > TA,eff + Te,LNA")}
               <div class="note">Even with infinite LNA gain, system temperature cannot drop below T_A,eff + T_e,LNA.</div>
             </div>
 

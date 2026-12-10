@@ -56,54 +56,54 @@ def _stage_type_label(raw_value: str) -> str:
 
 
 def _build_kpi_rows(analysis: ChainAnalysisResult) -> list[tuple[str, str, str, str]]:
-    """Return 8 (title, primary_value, subtitle, accent_hex) KPI entries."""
+    """Return 8 (title_html, primary_value, subtitle_html, accent_hex) KPI entries."""
     return [
         (
-            "Composite Noise Temp (Tcomp)",
+            "Composite Noise Temp (T<sub>comp</sub>)",
             f"{_fmt(analysis.t_comp_k)} K",
-            f"Fcomp = {_fmt(analysis.f_comp_linear, 4)}",
+            f"F<sub>comp</sub> = {_fmt(analysis.f_comp_linear, 4)}",
             "#0284C7",
         ),
         (
-            "Composite Noise Figure (NFcomp)",
+            "Composite Noise Figure (NF<sub>comp</sub>)",
             f"{_fmt(analysis.nf_comp_db)} dB",
             "Cascaded RF → IF Noise Figure",
             "#0EA5E9",
         ),
         (
-            "System Noise Temp (Tsys)",
+            "System Noise Temp (T<sub>sys</sub>)",
             f"{_fmt(analysis.t_sys_k)} K",
-            f"TA = {_fmt(analysis.antenna_temp_k)} K + Tcomp = {_fmt(analysis.t_comp_k)} K",
+            f"T<sub>A,eff</sub> = {_fmt(analysis.antenna_temp_k)} K + T<sub>comp</sub> = {_fmt(analysis.t_comp_k)} K",
             "#059669",
         ),
         (
             "Figure of Merit (G/T)",
             f"{_fmt(analysis.g_over_t_db_k)} dB/K",
-            f"Antenna Gain = {_fmt(analysis.antenna_gain_dbi)} dBi",
+            f"Antenna Gain G<sub>rx,eff</sub> = {_fmt(analysis.antenna_gain_dbi)} dBi",
             "#7C3AED",
         ),
         (
-            "Noise Spectral Density (N₀)",
+            "Noise Spectral Density (N<sub>0</sub>)",
             f"{_fmt(analysis.n0_output_dbw_per_hz)} dBW/Hz",
-            f"Input N₀ = {_fmt(analysis.n0_input_dbw_per_hz)} dBW/Hz",
+            f"Input N<sub>0</sub> = {_fmt(analysis.n0_input_dbw_per_hz)} dBW/Hz",
             "#D97706",
         ),
         (
-            "Total Noise Power (N)",
+            "Total Noise Power (N<sub>out</sub>)",
             f"{_fmt(analysis.noise_out_dbw)} dBW",
             f"In = {_fmt(analysis.noise_in_dbw)} dBW | Out = {_fmt(analysis.noise_out_dbm)} dBm",
             "#D97706",
         ),
         (
-            "Output SNR & Degradation",
+            "Output SNR &amp; Chain ΔSNR",
             f"{_fmt(analysis.snr_out_db)} dB",
-            f"SNRin = {_fmt(analysis.snr_in_db)} dB | ΔSNR = {_fmt(analysis.delta_snr_chain_db, signed=True)} dB",
+            f"SNR<sub>in</sub> = {_fmt(analysis.snr_in_db)} dB | ΔSNR = {_fmt(analysis.delta_snr_chain_db, signed=True)} dB",
             "#059669" if analysis.snr_out_db >= 10.0 else "#D97706",
         ),
         (
             "Net Chain Gain (G/L)",
             f"{_fmt(analysis.total_gain_db, signed=True)} dB",
-            f"Sout = {_fmt(analysis.signal_out_dbw)} dBW | C/N₀ = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz",
+            f"S<sub>out</sub> = {_fmt(analysis.signal_out_dbw)} dBW | C/N<sub>0</sub> = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz",
             "#2563EB",
         ),
     ]
@@ -114,14 +114,14 @@ def _build_lna_table_html(analysis: ChainAnalysisResult) -> str:
     if comp is None:
         return ""
     rows = [
-        ("Composite Noise Temp (Tcomp)", _fmt(comp.with_lna_t_comp_k), _fmt(comp.without_lna_t_comp_k), _fmt(comp.with_lna_t_comp_k - comp.without_lna_t_comp_k, signed=True), "K"),
-        ("System Noise Temp (Tsys)", _fmt(comp.with_lna_t_sys_k), _fmt(comp.without_lna_t_sys_k), _fmt(comp.delta_tsys_k, signed=True), "K"),
-        ("Composite Noise Figure (NFcomp)", _fmt(comp.with_lna_nf_comp_db), _fmt(comp.without_lna_nf_comp_db), _fmt(comp.delta_nf_db, signed=True), "dB"),
-        ("Output SNR (SNRout)", _fmt(comp.with_lna_snr_out_db), _fmt(comp.without_lna_snr_out_db), _fmt(comp.delta_snr_lna_db, signed=True), "dB"),
+        ("Composite Noise Temp (T<sub>comp</sub>)", _fmt(comp.with_lna_t_comp_k), _fmt(comp.without_lna_t_comp_k), _fmt(comp.with_lna_t_comp_k - comp.without_lna_t_comp_k, signed=True), "K"),
+        ("System Noise Temp (T<sub>sys</sub>)", _fmt(comp.with_lna_t_sys_k), _fmt(comp.without_lna_t_sys_k), _fmt(comp.delta_tsys_k, signed=True), "K"),
+        ("Composite Noise Figure (NF<sub>comp</sub>)", _fmt(comp.with_lna_nf_comp_db), _fmt(comp.without_lna_nf_comp_db), _fmt(comp.delta_nf_db, signed=True), "dB"),
+        ("Output SNR (SNR<sub>out</sub>)", _fmt(comp.with_lna_snr_out_db), _fmt(comp.without_lna_snr_out_db), _fmt(comp.delta_snr_lna_db, signed=True), "dB"),
         ("Figure of Merit (G/T)", _fmt(comp.with_lna_g_over_t_db_k), _fmt(comp.without_lna_g_over_t_db_k), _fmt(comp.delta_g_over_t_db, signed=True), "dB/K"),
     ]
     row_html = "\n".join(
-        f"<tr><td>{_esc(metric)}</td><td class='num'>{_esc(w)}</td><td class='num'>{_esc(wo)}</td>"
+        f"<tr><td>{metric}</td><td class='num'>{_esc(w)}</td><td class='num'>{_esc(wo)}</td>"
         f"<td class='num'><strong>{_esc(delta)}</strong></td><td>{_esc(unit)}</td></tr>"
         for metric, w, wo, delta, unit in rows
     )
@@ -148,19 +148,19 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
     headers = [
         "#",
         "Stage",
-        "Type",
+        "Block Type",
         "Gain (dB)",
-        "Te (K)",
-        "NF (dB)",
-        "G_prev (dB)",
-        "ΔT_in (K)",
-        "Noise %",
-        "Cum. Tcomp (K)",
+        "Noise Temp (K)",
+        "Noise Fig. (dB)",
+        "Prev. Gain (dB)",
+        "Friis ΔT (K)",
+        "Noise Share",
+        "Cum. Noise (K)",
         "Cum. NF (dB)",
-        "P_sig (dBW)",
-        "P_noise (dBW)",
-        "SNR (dB)",
-        "Freq Out",
+        "Signal Out (dBW)",
+        "Noise Out (dBW)",
+        "SNR Out (dB)",
+        "Output Freq",
     ]
     th_cells = "".join(
         f"<th{' class=\"num\"' if (i == 0 or i >= 3) else ''}>{_esc(h)}</th>"
@@ -268,20 +268,69 @@ def _build_diagnostics_html(report: Optional[ValidationReport]) -> str:
     """
 
 
-def _build_equations_appendix_html() -> str:
-    items = [
-        ("Boltzmann & Reference Constants", "k_B = 1.380649 × 10⁻²³ J/K (−228.60 dBW/Hz/K),  T₀ = 290.0 K"),
-        ("Noise Figure ↔ Equivalent Temp", "F = 1 + T_e / T₀,   NF [dB] = 10·log₁₀(F),   T_e = T₀ · (10^(NF/10) − 1)"),
-        ("Passive Lossy Line (Attenuator)", "L = 10^(L_dB/10),   G = 1 / L,   T_e = (L − 1) · T_phys"),
-        ("Friis Composite Noise Temp", "T_comp = T_e1 + T_e2/G_1 + T_e3/(G_1·G_2) + …,   F_comp = 1 + T_comp / T₀"),
-        ("System Noise Temp & Figure of Merit", "T_sys = T_A,eff + T_comp,   G/T [dB/K] = G_rx,eff [dBi] − 10·log₁₀(T_sys)"),
-        ("Noise Power & Output SNR", "N₀ = k_B · T_sys · G_tot,   N = N₀ · B,   SNR_out = S_out / N_out,   ΔSNR = SNR_out − SNR_in"),
-        ("Polarization Mismatch & BPF Selectivity", "L_pol [dB] = −20·log₁₀(cos ψ_p),   B_eff = min(B_ant, B_BPF),   f_img = |2·f_LO − f_in|"),
-    ]
-    rows = "".join(
-        f"<tr><td><strong>{_esc(name)}</strong></td><td><code>{_esc(eq)}</code></td></tr>"
-        for name, eq in items
-    )
+def _build_equations_appendix_html(
+    equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
+    compact_pdf: bool = False,
+) -> str:
+    if equation_images:
+        row_parts: list[str] = []
+        max_w = 430 if compact_pdf else 640
+        for eq_title, png_bytes, lw, lh in equation_images:
+            if lw > max_w and lw > 0:
+                draw_w = max_w
+                draw_h = max(1, round(lh * max_w / lw))
+            else:
+                draw_w, draw_h = lw, lh
+            img_tag = (
+                f"<img src='{_png_data_uri(png_bytes)}' width='{draw_w}' height='{draw_h}' "
+                f"alt='{_esc(eq_title)}' style='vertical-align:middle;' />"
+            )
+            row_parts.append(
+                f"<tr><td><strong>{_esc(eq_title)}</strong></td><td>{img_tag}</td></tr>"
+            )
+        rows = "".join(row_parts)
+    else:
+        items = [
+            (
+                "Boltzmann & Reference Constants",
+                "k<sub>B</sub> = 1.380649 × 10<sup>−23</sup> J/K (−228.60 dBW/Hz/K), &nbsp; T<sub>0</sub> = 290.0 K",
+                "k_B = 1.380649e-23 J/K (-228.60 dBW/Hz/K), T0 = 290.0 K",
+            ),
+            (
+                "Noise Figure ↔ Equivalent Temp",
+                "F = 1 + T<sub>e</sub> / T<sub>0</sub>, &nbsp; NF [dB] = 10·log<sub>10</sub>(F), &nbsp; T<sub>e</sub> = T<sub>0</sub>·(10<sup>NF/10</sup> − 1)",
+                "F = 1 + T_e / T0, NF [dB] = 10*log10(F), T_e = T0*(10^(NF/10) - 1)",
+            ),
+            (
+                "Passive Lossy Line (Attenuator)",
+                "L = 10<sup>L<sub>dB</sub>/10</sup>, &nbsp; G = 1 / L, &nbsp; T<sub>e</sub> = (L − 1)·T<sub>phys</sub>",
+                "L = 10^(L_dB/10), G = 1/L, T_e = (L - 1)*T_phys",
+            ),
+            (
+                "Friis Composite Noise Temp",
+                "T<sub>comp</sub> = T<sub>e1</sub> + T<sub>e2</sub>/G<sub>1</sub> + T<sub>e3</sub>/(G<sub>1</sub>·G<sub>2</sub>) + …, &nbsp; F<sub>comp</sub> = 1 + T<sub>comp</sub> / T<sub>0</sub>",
+                "T_comp = T_e1 + T_e2/G_1 + T_e3/(G_1*G_2) + ..., F_comp = 1 + T_comp/T0",
+            ),
+            (
+                "System Noise Temp & Figure of Merit",
+                "T<sub>sys</sub> = T<sub>A,eff</sub> + T<sub>comp</sub>, &nbsp; G/T [dB/K] = G<sub>rx,eff</sub> [dBi] − 10·log<sub>10</sub>(T<sub>sys</sub>)",
+                "T_sys = T_A,eff + T_comp, G/T [dB/K] = G_rx,eff [dBi] - 10*log10(T_sys)",
+            ),
+            (
+                "Noise Power & Output SNR",
+                "N<sub>0</sub> = k<sub>B</sub>·T<sub>sys</sub>·G<sub>tot</sub>, &nbsp; N = N<sub>0</sub>·B, &nbsp; SNR<sub>out</sub> = S<sub>out</sub> / N<sub>out</sub>, &nbsp; ΔSNR = SNR<sub>out</sub> − SNR<sub>in</sub>",
+                "N0 = k_B*T_sys*G_tot, N = N0*B, SNR_out = S_out/N_out, dSNR = SNR_out - SNR_in",
+            ),
+            (
+                "Polarization Mismatch & BPF Selectivity",
+                "L<sub>pol</sub> [dB] = −20·log<sub>10</sub>(cos ψ<sub>p</sub>), &nbsp; B<sub>eff</sub> = min(B<sub>ant</sub>, B<sub>BPF</sub>), &nbsp; f<sub>img</sub> = |2·f<sub>LO</sub> − f<sub>in</sub>|",
+                "L_pol [dB] = -20*log10(cos psi_p), B_eff = min(B_ant, B_BPF), f_img = |2*f_LO - f_in|",
+            ),
+        ]
+        rows = "".join(
+            f"<tr><td><strong>{_esc(name)}</strong></td><td><code title='{_esc(plain)}'>{eq}</code></td></tr>"
+            for name, eq, plain in items
+        )
     return f"""
     <h2>Applied RF Equations &amp; Physical Constants</h2>
     <table class="data-table">
@@ -298,6 +347,7 @@ def build_lab_report_html(
     *,
     schematic_png_bytes: Optional[bytes] = None,
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
+    equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
     app_version: str = "1.0.0",
     generated_at: Optional[str] = None,
@@ -357,20 +407,22 @@ def build_lab_report_html(
     lna_html = _build_lna_table_html(analysis)
     stage_html = _build_stage_table_html(analysis, compact_pdf=qt_pdf_mode)
     diag_html = _build_diagnostics_html(report)
-    eq_html = _build_equations_appendix_html()
+    eq_html = _build_equations_appendix_html(
+        equation_images=equation_images, compact_pdf=qt_pdf_mode
+    )
 
     if qt_pdf_mode:
         # HTML4 / CSS2 table layout tailored for QTextDocument + QPdfWriter A4 pages
         kpi_rows_html: list[str] = []
         for r in range(0, len(kpis), 4):
             cells = []
-            for name, val, sub, accent in kpis[r : r + 4]:
+            for name_html, val, sub_html, accent in kpis[r : r + 4]:
                 cells.append(
                     f"<td width='25%' style='border:1px solid #CBD5E1;border-top:3px solid {accent};"
                     f"background:#F8FAFC;padding:7px;vertical-align:top;'>"
-                    f"<div style='font-size:8px;font-weight:bold;color:#475569;text-transform:uppercase;'>{_esc(name)}</div>"
+                    f"<div style='font-size:8px;font-weight:bold;color:#475569;'>{name_html}</div>"
                     f"<div style='font-size:13px;font-weight:bold;color:#0F172A;margin:3px 0;'>{_esc(val)}</div>"
-                    f"<div style='font-size:8px;color:#64748B;'>{_esc(sub)}</div>"
+                    f"<div style='font-size:8px;color:#64748B;'>{sub_html}</div>"
                     f"</td>"
                 )
             kpi_rows_html.append(f"<tr>{''.join(cells)}</tr>")
@@ -441,11 +493,11 @@ def build_lab_report_html(
     # Standalone responsive HTML5/CSS3 report for browsers & printing
     kpi_cards_html = "\n".join(
         f"<div class='kpi-card' style='border-top-color:{accent};'>"
-        f"<div class='kpi-label'>{_esc(name)}</div>"
+        f"<div class='kpi-label'>{name_html}</div>"
         f"<div class='kpi-value'>{_esc(val)}</div>"
-        f"<div class='kpi-sub'>{_esc(sub)}</div>"
+        f"<div class='kpi-sub'>{sub_html}</div>"
         f"</div>"
-        for name, val, sub, accent in kpis
+        for name_html, val, sub_html, accent in kpis
     )
 
     return f"""<!DOCTYPE html>
@@ -530,7 +582,7 @@ def build_lab_report_html(
     border-radius: 7px;
     padding: 10px 12px;
   }}
-  .kpi-label {{ font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; }}
+  .kpi-label {{ font-size: 10.5px; font-weight: 700; color: var(--muted); }}
   .kpi-value {{ font-size: 17px; font-weight: 700; margin: 4px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
   .kpi-sub {{ font-size: 11px; color: #64748b; }}
   .table-wrap {{ overflow-x: auto; }}
@@ -620,6 +672,7 @@ def export_lab_report_html(
     *,
     schematic_png_bytes: Optional[bytes] = None,
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
+    equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
     app_version: str = "1.0.0",
     generated_at: Optional[str] = None,
@@ -633,6 +686,7 @@ def export_lab_report_html(
         report,
         schematic_png_bytes=schematic_png_bytes,
         chart_images=chart_images,
+        equation_images=equation_images,
         app_name=app_name,
         app_version=app_version,
         generated_at=generated_at,

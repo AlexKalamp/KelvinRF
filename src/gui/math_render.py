@@ -1,0 +1,169 @@
+"""Offline Matplotlib mathtext-to-HiDPI-PNG LaTeX equation renderer for Qt widgets & HTML."""
+
+from __future__ import annotations
+
+import base64
+from functools import lru_cache
+import html
+import io
+import math
+import struct
+
+from matplotlib.font_manager import FontProperties
+from matplotlib.mathtext import math_to_image
+from PySide6.QtGui import QPixmap
+
+_BASE_DPI = 96.0
+
+
+@lru_cache(maxsize=512)
+def render_latex_png(
+    latex: str,
+    *,
+    fontsize: float = 11.5,
+    color: str = "#E0F2FE",
+    dpi: int = 192,
+) -> tuple[bytes, int, int]:
+    """Render a single-line LaTeX math expression to PNG bytes and logical (w, h).
+
+    Uses Matplotlib's built-in STIX mathtext engine (no external LaTeX binary needed)
+    at HiDPI resolution and returns the PNG payload plus CSS/Qt logical pixel dimensions.
+    """
+    expr = latex.strip()
+    if expr.startswith("$") and expr.endswith("$") and len(expr) >= 2:
+        expr = expr[1:-1].strip()
+    if not expr:
+        raise ValueError("LaTeX expression must not be empty.")
+
+    prop = FontProperties(size=fontsize, math_fontfamily="stix")
+    buf = io.BytesIO()
+    math_to_image(f"${expr}$", buf, prop=prop, dpi=dpi, format="png", color=color)
+    png_bytes = buf.getvalue()
+
+    if len(png_bytes) < 24 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("Matplotlib mathtext did not emit a valid PNG payload.")
+
+    px_w, px_h = struct.unpack(">II", png_bytes[16:24])
+    scale = dpi / _BASE_DPI
+    logical_w = max(1, round(px_w / scale))
+    logical_h = max(1, round(px_h / scale))
+    return png_bytes, logical_w, logical_h
+
+
+def latex_img_html(
+    latex: str,
+    *,
+    fontsize: float = 11.5,
+    color: str = "#E0F2FE",
+    dpi: int = 192,
+    alt: str = "",
+    block: bool = True,
+) -> str:
+    """Return an HTML `<img>` tag (optionally wrapped in `<div class='eq-line'>`) for LaTeX."""
+    try:
+        png_bytes, logical_w, logical_h = render_latex_png(
+            latex, fontsize=fontsize, color=color, dpi=dpi
+        )
+    except (ValueError, RuntimeError):
+        fallback = html.escape(alt or latex, quote=True)
+        return f"<div class='eq-line'><code>{fallback}</code></div>" if block else f"<code>{fallback}</code>"
+
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    alt_esc = html.escape(alt or latex, quote=True)
+    img = (
+        f"<img src=\"data:image/png;base64,{b64}\" "
+        f"width=\"{logical_w}\" height=\"{logical_h}\" "
+        f"alt=\"{alt_esc}\" style=\"vertical-align:middle;\" />"
+    )
+    if block:
+        return f"<div class=\"eq-line\" style=\"margin:4px 0;\">{img}</div>"
+    return img
+
+
+def render_latex_pixmap(
+    latex: str,
+    *,
+    fontsize: float = 10.5,
+    color: str = "#E0F2FE",
+    dpi: int = 192,
+) -> QPixmap:
+    """Render a LaTeX math expression into a HiDPI-aware QPixmap for QLabel display."""
+    png_bytes, _logical_w, _logical_h = render_latex_png(
+        latex, fontsize=fontsize, color=color, dpi=dpi
+    )
+    pm = QPixmap()
+    pm.loadFromData(png_bytes, "PNG")
+    pm.setDevicePixelRatio(dpi / _BASE_DPI)
+    return pm
+
+
+def latex_num(
+    val: float,
+    decimals: int = 2,
+    *,
+    signed: bool = False,
+    sci_threshold: tuple[float, float] = (1e-3, 1e5),
+) -> str:
+    """Format a numeric scalar cleanly for insertion inside Matplotlib LaTeX math strings."""
+    if math.isnan(val):
+        return r"\mathrm{NaN}"
+    if math.isinf(val):
+        if val < 0.0:
+            return r"-\infty"
+        return r"+\infty" if signed else r"\infty"
+
+    if val == 0.0:
+        val = 0.0
+    abs_v = abs(val)
+    if abs_v > 0.0 and (abs_v < sci_threshold[0] or abs_v >= sci_threshold[1]):
+        sci_dec = max(decimals, 2)
+        mantissa_s, exp_s = f"{val:.{sci_dec}e}".split("e")
+        exp_int = int(exp_s)
+        prefix = "+" if (signed and val > 0.0) else ""
+        return rf"{prefix}{mantissa_s} \times 10^{{{exp_int}}}"
+
+    spec = f"+.{decimals}f" if signed else f".{decimals}f"
+    return format(val, spec)
+
+
+_REPORT_EQUATIONS: tuple[tuple[str, str], ...] = (
+    (
+        "Boltzmann & Reference Constants",
+        r"k_B = 1.380649 \times 10^{-23}\ \mathrm{J/K}\; (-228.60\ \mathrm{dBW/Hz/K}),\quad T_0 = 290.0\ \mathrm{K}",
+    ),
+    (
+        "Noise Figure ↔ Equivalent Temp",
+        r"F = 1 + \frac{T_e}{T_0},\quad \mathrm{NF} = 10\log_{10}(F)\ [\mathrm{dB}],\quad T_e = T_0\!\left(10^{\mathrm{NF}/10} - 1\right)",
+    ),
+    (
+        "Passive Lossy Line (Attenuator)",
+        r"L = 10^{L_{\mathrm{dB}}/10},\quad G = \frac{1}{L},\quad T_e = (L - 1)\,T_{\mathrm{phys}}",
+    ),
+    (
+        "Friis Composite Noise Temp",
+        r"T_{\mathrm{comp}} = T_{e1} + \frac{T_{e2}}{G_1} + \frac{T_{e3}}{G_1 G_2} + \cdots,\quad F_{\mathrm{comp}} = 1 + \frac{T_{\mathrm{comp}}}{T_0}",
+    ),
+    (
+        "System Noise Temp & Figure of Merit",
+        r"T_{\mathrm{sys}} = T_{A,\mathrm{eff}} + T_{\mathrm{comp}},\quad \frac{G}{T} = G_{\mathrm{rx,eff}} - 10\log_{10}(T_{\mathrm{sys}})\ [\mathrm{dB/K}]",
+    ),
+    (
+        "Noise Power & Output SNR",
+        r"N_0 = k_B\,T_{\mathrm{sys}}\,G_{\mathrm{tot}},\quad N = N_0\,B,\quad \mathrm{SNR}_{\mathrm{out}} = \frac{S_{\mathrm{out}}}{N_{\mathrm{out}}},\quad \Delta\mathrm{SNR} = \mathrm{SNR}_{\mathrm{out}} - \mathrm{SNR}_{\mathrm{in}}",
+    ),
+    (
+        "Polarization Mismatch & BPF Selectivity",
+        r"L_{\mathrm{pol}} = -20\log_{10}(\cos\psi_p)\ [\mathrm{dB}],\quad B_{\mathrm{eff}} = \min(B_{\mathrm{ant}},\, B_{\mathrm{BPF}}),\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|",
+    ),
+)
+
+
+def render_report_equations_pngs() -> list[tuple[str, bytes, int, int]]:
+    """Pre-render the lab report appendix equations in dark ink for light-paper HTML/PDF."""
+    out: list[tuple[str, bytes, int, int]] = []
+    for title, latex in _REPORT_EQUATIONS:
+        png_bytes, logical_w, logical_h = render_latex_png(
+            latex, fontsize=10.0, color="#0F172A", dpi=192
+        )
+        out.append((title, png_bytes, logical_w, logical_h))
+    return out

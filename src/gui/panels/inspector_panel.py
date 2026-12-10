@@ -60,6 +60,7 @@ from src.engine.models import (
     RxAntennaBlock,
     NoiseInputMode,
 )
+from src.gui.glossary import bind_glossary, make_formula_banner, make_glossary_label
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS
 
 
@@ -172,9 +173,16 @@ class InspectorPanel(QFrame):
         layout.addWidget(hint_card)
 
         # Quick NF <-> Te engineering converter
-        conv_group = QGroupBox("Quick Converter: NF (dB) ↔ Te (K)")
+        conv_group = QGroupBox("Quick Converter: Noise Figure ↔ Noise Temp")
         conv_form = QFormLayout(conv_group)
         conv_form.setSpacing(8)
+
+        conv_banner = make_formula_banner(
+            r"F = 10^{\mathrm{NF}/10} = 1 + \frac{T_e}{T_0}",
+            plain_alt="F = 10^(NF/10) = 1 + Te / T0 (T0 = 290 K)",
+            fontsize=9.5,
+        )
+        conv_form.addRow(conv_banner)
 
         self.quick_nf_spin = QDoubleSpinBox()
         self.quick_nf_spin.setRange(0.0, 60.0)
@@ -182,6 +190,7 @@ class InspectorPanel(QFrame):
         self.quick_nf_spin.setSingleStep(0.1)
         self.quick_nf_spin.setSuffix(" dB")
         self.quick_nf_spin.setValue(3.0)
+        bind_glossary(self.quick_nf_spin, "stage_nf")
 
         self.quick_te_spin = QDoubleSpinBox()
         self.quick_te_spin.setRange(0.0, 1_000_000.0)
@@ -191,16 +200,19 @@ class InspectorPanel(QFrame):
         self.quick_te_spin.setValue(nf_db_to_temp(3.0))
         self.quick_te_spin.setMinimumWidth(90)
         self.quick_te_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.quick_te_spin, "stage_te")
 
         self.quick_factor_lbl = QLabel(f"F = {nf_db_to_factor(3.0):.4f}")
         self.quick_factor_lbl.setObjectName("monoTelemetry")
         self.quick_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+        bind_glossary(self.quick_factor_lbl, "stage_f")
 
-        conv_form.addRow("Noise Figure (NF):", self.quick_nf_spin)
-        conv_form.addRow("Noise Temp (Te):", self.quick_te_spin)
-        conv_form.addRow("Noise Factor (F):", self.quick_factor_lbl)
+        conv_form.addRow(make_glossary_label("Noise Figure (NF):", "stage_nf"), self.quick_nf_spin)
+        conv_form.addRow(make_glossary_label("Noise Temp (T<sub>e</sub>):", "stage_te"), self.quick_te_spin)
+        conv_form.addRow(make_glossary_label("Noise Factor (F):", "stage_f"), self.quick_factor_lbl)
 
-        note = QLabel("Reference temperature T₀ = 290.0 K")
+        note = QLabel("Reference temperature T<sub>0</sub> = 290.0 K")
+        note.setTextFormat(Qt.TextFormat.RichText)
         note.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
         conv_form.addRow(note)
         layout.addWidget(conv_group)
@@ -296,14 +308,14 @@ class InspectorPanel(QFrame):
         self.ant_temp_spin.setDecimals(2)
         self.ant_temp_spin.setSingleStep(5.0)
         self.ant_temp_spin.setSuffix(" K")
-        self.ant_temp_spin.setToolTip("Antenna noise temperature TA (Kelvin)")
+        bind_glossary(self.ant_temp_spin, "t_ant")
 
         self.ant_gain_spin = QDoubleSpinBox()
         self.ant_gain_spin.setRange(-50.0, 120.0)
         self.ant_gain_spin.setDecimals(2)
         self.ant_gain_spin.setSingleStep(0.5)
         self.ant_gain_spin.setSuffix(" dBi")
-        self.ant_gain_spin.setToolTip("Antenna directive gain GRX for Figure of Merit (G/T)")
+        bind_glossary(self.ant_gain_spin, "ant_gain")
 
         # Signal power with unit selector
         power_row = QHBoxLayout()
@@ -312,6 +324,7 @@ class InspectorPanel(QFrame):
         self.ant_power_spin.setRange(-300.0, 130.0)
         self.ant_power_spin.setDecimals(2)
         self.ant_power_spin.setSingleStep(1.0)
+        bind_glossary(self.ant_power_spin, "signal_power")
         self.ant_power_unit = QComboBox()
         self.ant_power_unit.addItems(["dBW", "dBm", "W"])
         self.ant_power_unit.setFixedWidth(72)
@@ -327,6 +340,7 @@ class InspectorPanel(QFrame):
         self.ant_rf_spin.setSingleStep(0.1)
         self.ant_rf_spin.setMinimumWidth(90)
         self.ant_rf_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.ant_rf_spin, "rf_freq")
         self.ant_rf_unit = QComboBox()
         _populate_freq_combo(self.ant_rf_unit)
         self.ant_rf_unit.setFixedWidth(72)
@@ -342,6 +356,7 @@ class InspectorPanel(QFrame):
         self.ant_bw_spin.setSingleStep(1.0)
         self.ant_bw_spin.setMinimumWidth(90)
         self.ant_bw_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.ant_bw_spin, "bandwidth")
         self.ant_bw_unit = QComboBox()
         _populate_freq_combo(self.ant_bw_unit)
         self.ant_bw_unit.setCurrentIndex(1)  # MHz default
@@ -354,45 +369,56 @@ class InspectorPanel(QFrame):
         self.ant_loss_spin.setDecimals(2)
         self.ant_loss_spin.setSingleStep(0.1)
         self.ant_loss_spin.setSuffix(" dB")
-        self.ant_loss_spin.setToolTip("Internal feeder/ohmic antenna loss (optional)")
+        bind_glossary(self.ant_loss_spin, "ant_loss")
 
         self.ant_phys_temp_spin = QDoubleSpinBox()
         self.ant_phys_temp_spin.setRange(-100.0, 5_000.0)
         self.ant_phys_temp_spin.setDecimals(1)
         self.ant_phys_temp_spin.setSingleStep(5.0)
         self.ant_phys_temp_spin.setSuffix(" K")
+        bind_glossary(self.ant_phys_temp_spin, "t_phys")
 
         self.ant_effective_lbl = QLabel("—")
         self.ant_effective_lbl.setObjectName("monoTelemetry")
+        self.ant_effective_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.ant_effective_lbl.setWordWrap(True)
         self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow("Noise Temp (TA):", self.ant_temp_spin)
-        form.addRow("Antenna Gain (G):", self.ant_gain_spin)
-        form.addRow("Signal Power (Si):", power_row)
-        form.addRow("RF Frequency:", rf_row)
-        form.addRow("Bandwidth (B):", bw_row)
-        form.addRow("Internal Loss:", self.ant_loss_spin)
-        form.addRow("Physical Temp:", self.ant_phys_temp_spin)
+        form.addRow(make_glossary_label("Antenna Temp (T<sub>A</sub>):", "t_ant"), self.ant_temp_spin)
+        form.addRow(make_glossary_label("Antenna Gain (G<sub>rx</sub>):", "ant_gain"), self.ant_gain_spin)
+        form.addRow(make_glossary_label("Input Signal Power (S<sub>i</sub>):", "signal_power"), power_row)
+        form.addRow(make_glossary_label("RF Carrier Frequency:", "rf_freq"), rf_row)
+        form.addRow(make_glossary_label("Noise Bandwidth (B):", "bandwidth"), bw_row)
+        form.addRow(make_glossary_label("Feed / Internal Loss (L<sub>A</sub>):", "ant_loss"), self.ant_loss_spin)
+        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.ant_phys_temp_spin)
         form.addRow("Effective Output:", self.ant_effective_lbl)
         layout.addWidget(rf_group)
 
         # Sky / Ground / Rain TA helper
-        rain_group = QGroupBox("Sky / Ground / Rain TA Helper")
+        rain_group = QGroupBox("Sky, Ground & Rain Noise Helper")
         rain_form = QFormLayout(rain_group)
         rain_form.setSpacing(7)
+
+        rain_banner = make_formula_banner(
+            r"T_A = \frac{T_{\mathrm{sky}} + T_{\mathrm{ground}}}{A} + T_m\!\left(1 - \frac{1}{A}\right)",
+            plain_alt="TA = (T_sky + T_ground)/A + T_m*(1 - 1/A)",
+            fontsize=9.2,
+        )
+        rain_form.addRow(rain_banner)
 
         self.sky_temp_spin = QDoubleSpinBox()
         self.sky_temp_spin.setRange(0.0, 5_000.0)
         self.sky_temp_spin.setDecimals(1)
         self.sky_temp_spin.setSuffix(" K")
         self.sky_temp_spin.setValue(25.0)
+        bind_glossary(self.sky_temp_spin, "t_sky")
 
         self.ground_temp_spin = QDoubleSpinBox()
         self.ground_temp_spin.setRange(0.0, 5_000.0)
         self.ground_temp_spin.setDecimals(1)
         self.ground_temp_spin.setSuffix(" K")
         self.ground_temp_spin.setValue(25.0)
+        bind_glossary(self.ground_temp_spin, "t_ground")
 
         self.rain_loss_spin = QDoubleSpinBox()
         self.rain_loss_spin.setRange(0.0, 60.0)
@@ -400,24 +426,28 @@ class InspectorPanel(QFrame):
         self.rain_loss_spin.setSingleStep(0.5)
         self.rain_loss_spin.setSuffix(" dB")
         self.rain_loss_spin.setValue(0.0)
+        bind_glossary(self.rain_loss_spin, "rain_atten")
 
         self.rain_phys_spin = QDoubleSpinBox()
         self.rain_phys_spin.setRange(1.0, 1_000.0)
         self.rain_phys_spin.setDecimals(1)
         self.rain_phys_spin.setSuffix(" K")
         self.rain_phys_spin.setValue(DEFAULT_RAIN_TEMP_K)
+        bind_glossary(self.rain_phys_spin, "rain_temp")
 
-        self.rain_preview_lbl = QLabel("TA ≈ 50.00 K")
+        self.rain_preview_lbl = QLabel("T<sub>A</sub> ≈ 50.00 K")
         self.rain_preview_lbl.setObjectName("monoTelemetry")
+        self.rain_preview_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.rain_preview_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+        bind_glossary(self.rain_preview_lbl, "t_ant")
 
         self.rain_apply_btn = QPushButton("Apply Computed TA")
         self.rain_apply_btn.setObjectName("primaryButton")
 
-        rain_form.addRow("Sky Temp (Tsky):", self.sky_temp_spin)
-        rain_form.addRow("Ground Spillover:", self.ground_temp_spin)
-        rain_form.addRow("Rain Atten (A):", self.rain_loss_spin)
-        rain_form.addRow("Rain Temp (Tm):", self.rain_phys_spin)
+        rain_form.addRow(make_glossary_label("Sky Temp (T<sub>sky</sub>):", "t_sky"), self.sky_temp_spin)
+        rain_form.addRow(make_glossary_label("Ground Spillover (T<sub>ground</sub>):", "t_ground"), self.ground_temp_spin)
+        rain_form.addRow(make_glossary_label("Rain Fade (A<sub>rain</sub>):", "rain_atten"), self.rain_loss_spin)
+        rain_form.addRow(make_glossary_label("Rain Medium Temp (T<sub>m</sub>):", "rain_temp"), self.rain_phys_spin)
         rain_form.addRow("Preview:", self.rain_preview_lbl)
         rain_form.addRow(self.rain_apply_btn)
         layout.addWidget(rain_group)
@@ -434,19 +464,26 @@ class InspectorPanel(QFrame):
         form = QFormLayout(group)
         form.setSpacing(8)
 
+        cable_banner = make_formula_banner(
+            r"L = 10^{L_{\mathrm{dB}}/10},\quad T_e = (L - 1)\,T_{\mathrm{phys}}",
+            plain_alt="L = 10^(L_dB/10), Te = (L - 1)*T_phys",
+            fontsize=9.5,
+        )
+        form.addRow(cable_banner)
+
         self.cable_loss_spin = QDoubleSpinBox()
         self.cable_loss_spin.setRange(-50.0, 200.0)
         self.cable_loss_spin.setDecimals(2)
         self.cable_loss_spin.setSingleStep(0.25)
         self.cable_loss_spin.setSuffix(" dB")
-        self.cable_loss_spin.setToolTip("Insertion attenuation L in dB (must be >= 0 dB)")
+        bind_glossary(self.cable_loss_spin, "cable_loss")
 
         self.cable_temp_spin = QDoubleSpinBox()
         self.cable_temp_spin.setRange(-100.0, 5_000.0)
         self.cable_temp_spin.setDecimals(2)
         self.cable_temp_spin.setSingleStep(5.0)
         self.cable_temp_spin.setSuffix(" K")
-        self.cable_temp_spin.setToolTip("Physical temperature Tp of the lossy line")
+        bind_glossary(self.cable_temp_spin, "t_phys")
 
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
@@ -457,13 +494,14 @@ class InspectorPanel(QFrame):
 
         self.cable_derived_lbl = QLabel("—")
         self.cable_derived_lbl.setObjectName("monoTelemetry")
+        self.cable_derived_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.cable_derived_lbl.setWordWrap(True)
         self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow("Loss (L):", self.cable_loss_spin)
-        form.addRow("Physical Temp:", self.cable_temp_spin)
+        form.addRow(make_glossary_label("Insertion Loss (L):", "cable_loss"), self.cable_loss_spin)
+        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.cable_temp_spin)
         form.addRow("Quick Temp:", preset_row)
-        form.addRow("Derived Noise:", self.cable_derived_lbl)
+        form.addRow(make_glossary_label("Derived Noise:", "stage_te"), self.cable_derived_lbl)
         layout.addWidget(group)
         return page
 
@@ -482,12 +520,13 @@ class InspectorPanel(QFrame):
         self.stage_gain_spin.setDecimals(2)
         self.stage_gain_spin.setSingleStep(0.5)
         self.stage_gain_spin.setSuffix(" dB")
+        bind_glossary(self.stage_gain_spin, "stage_gain")
 
         # Noise input mode radios + synchronized NF <-> Te fields
         mode_row = QHBoxLayout()
         mode_row.setSpacing(10)
-        self.mode_nf_radio = QRadioButton("NF (dB)")
-        self.mode_te_radio = QRadioButton("Te (K)")
+        self.mode_nf_radio = QRadioButton("Noise Figure (dB)")
+        self.mode_te_radio = QRadioButton("Noise Temp (K)")
         self._noise_mode_group = QButtonGroup(self)
         self._noise_mode_group.addButton(self.mode_nf_radio)
         self._noise_mode_group.addButton(self.mode_te_radio)
@@ -499,6 +538,7 @@ class InspectorPanel(QFrame):
         self.stage_nf_spin.setDecimals(3)
         self.stage_nf_spin.setSingleStep(0.1)
         self.stage_nf_spin.setSuffix(" dB")
+        bind_glossary(self.stage_nf_spin, "stage_nf")
 
         self.stage_te_spin = QDoubleSpinBox()
         self.stage_te_spin.setRange(-300.0, 1_000_000.0)
@@ -507,16 +547,18 @@ class InspectorPanel(QFrame):
         self.stage_te_spin.setSuffix(" K")
         self.stage_te_spin.setMinimumWidth(90)
         self.stage_te_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.stage_te_spin, "stage_te")
 
         self.stage_factor_lbl = QLabel("F = —")
         self.stage_factor_lbl.setObjectName("monoTelemetry")
         self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
+        bind_glossary(self.stage_factor_lbl, "stage_f")
 
-        form.addRow("Gain (G):", self.stage_gain_spin)
-        form.addRow("Mode:", mode_row)
-        form.addRow("NF (dB):", self.stage_nf_spin)
-        form.addRow("Te (K):", self.stage_te_spin)
-        form.addRow("Factor:", self.stage_factor_lbl)
+        form.addRow(make_glossary_label("Power Gain (G):", "stage_gain"), self.stage_gain_spin)
+        form.addRow("Noise Input Mode:", mode_row)
+        form.addRow(make_glossary_label("Noise Figure (NF):", "stage_nf"), self.stage_nf_spin)
+        form.addRow(make_glossary_label("Noise Temp (T<sub>e</sub>):", "stage_te"), self.stage_te_spin)
+        form.addRow(make_glossary_label("Noise Factor (F):", "stage_f"), self.stage_factor_lbl)
         layout.addWidget(stage_group)
 
         # LNA-only sub-group
@@ -525,13 +567,15 @@ class InspectorPanel(QFrame):
         lna_form.setSpacing(8)
 
         self.lna_max_pin_check = QCheckBox("Enforce Max Input Power (Pin,max)")
+        bind_glossary(self.lna_max_pin_check, "max_pin")
         self.lna_max_pin_spin = QDoubleSpinBox()
         self.lna_max_pin_spin.setRange(-200.0, 50.0)
         self.lna_max_pin_spin.setDecimals(1)
         self.lna_max_pin_spin.setSuffix(" dBm")
         self.lna_max_pin_spin.setValue(-10.0)
+        bind_glossary(self.lna_max_pin_spin, "max_pin")
         lna_form.addRow(self.lna_max_pin_check)
-        lna_form.addRow("Max Pin:", self.lna_max_pin_spin)
+        lna_form.addRow(make_glossary_label("Max Input Power (P<sub>in,max</sub>):", "max_pin"), self.lna_max_pin_spin)
         layout.addWidget(self.lna_extra_group)
 
         # Mixer-only sub-group
@@ -543,19 +587,22 @@ class InspectorPanel(QFrame):
         self.mixer_sideband_combo.addItem("Low-Side (|f_in - f_LO|)", MixerSideband.LOW_SIDE)
         self.mixer_sideband_combo.addItem("High-Side (f_LO - f_in)", MixerSideband.HIGH_SIDE)
         self.mixer_sideband_combo.addItem("Sum (f_in + f_LO)", MixerSideband.SUM)
+        bind_glossary(self.mixer_sideband_combo, "sideband")
 
         self.mixer_lo_lbl = QLabel("No LO connected")
         self.mixer_lo_lbl.setObjectName("monoTelemetry")
         self.mixer_lo_lbl.setWordWrap(True)
+        bind_glossary(self.mixer_lo_lbl, "lo_freq")
 
         self.mixer_conv_lbl = QLabel("—")
         self.mixer_conv_lbl.setObjectName("monoTelemetry")
+        self.mixer_conv_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.mixer_conv_lbl.setWordWrap(True)
         self.mixer_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
-        mixer_form.addRow("Sideband:", self.mixer_sideband_combo)
-        mixer_form.addRow("Connected LO:", self.mixer_lo_lbl)
-        mixer_form.addRow("Conversion:", self.mixer_conv_lbl)
+        mixer_form.addRow(make_glossary_label("Injection Sideband:", "sideband"), self.mixer_sideband_combo)
+        mixer_form.addRow(make_glossary_label("Connected LO:", "lo_freq"), self.mixer_lo_lbl)
+        mixer_form.addRow(make_glossary_label("Frequency Output:", "freq_out"), self.mixer_conv_lbl)
         layout.addWidget(self.mixer_extra_group)
 
         # LNB-only sub-group (integrated LO & downconversion)
@@ -571,6 +618,7 @@ class InspectorPanel(QFrame):
         self.lnb_lo_spin.setSingleStep(0.05)
         self.lnb_lo_spin.setMinimumWidth(90)
         self.lnb_lo_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.lnb_lo_spin, "lo_freq")
         self.lnb_lo_unit = QComboBox()
         _populate_freq_combo(self.lnb_lo_unit)
         self.lnb_lo_unit.setFixedWidth(72)
@@ -593,16 +641,18 @@ class InspectorPanel(QFrame):
         self.lnb_sideband_combo.addItem("Low-Side (|f_in - f_LO|)", MixerSideband.LOW_SIDE)
         self.lnb_sideband_combo.addItem("High-Side (f_LO - f_in)", MixerSideband.HIGH_SIDE)
         self.lnb_sideband_combo.addItem("Sum (f_in + f_LO)", MixerSideband.SUM)
+        bind_glossary(self.lnb_sideband_combo, "sideband")
 
         self.lnb_conv_lbl = QLabel("—")
         self.lnb_conv_lbl.setObjectName("monoTelemetry")
+        self.lnb_conv_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.lnb_conv_lbl.setWordWrap(True)
         self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
-        lnb_form.addRow("Internal LO:", lnb_lo_row)
-        lnb_form.addRow("Quick LO:", lnb_presets_row)
-        lnb_form.addRow("Sideband:", self.lnb_sideband_combo)
-        lnb_form.addRow("Conversion:", self.lnb_conv_lbl)
+        lnb_form.addRow(make_glossary_label("Internal LO Freq (f<sub>LO</sub>):", "lo_freq"), lnb_lo_row)
+        lnb_form.addRow("Quick LO Presets:", lnb_presets_row)
+        lnb_form.addRow(make_glossary_label("Injection Sideband:", "sideband"), self.lnb_sideband_combo)
+        lnb_form.addRow(make_glossary_label("Frequency Output:", "freq_out"), self.lnb_conv_lbl)
         layout.addWidget(self.lnb_extra_group)
 
         return page
@@ -625,6 +675,7 @@ class InspectorPanel(QFrame):
         self.lo_freq_spin.setSingleStep(0.1)
         self.lo_freq_spin.setMinimumWidth(90)
         self.lo_freq_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.lo_freq_spin, "lo_freq")
 
         self.lo_freq_unit = QComboBox()
         _populate_freq_combo(self.lo_freq_unit)
@@ -636,8 +687,8 @@ class InspectorPanel(QFrame):
         self.lo_targets_lbl.setObjectName("monoTelemetry")
         self.lo_targets_lbl.setWordWrap(True)
 
-        form.addRow("LO Frequency:", freq_row)
-        form.addRow("Drives Mixer(s):", self.lo_targets_lbl)
+        form.addRow(make_glossary_label("LO Frequency (f<sub>LO</sub>):", "lo_freq"), freq_row)
+        form.addRow(make_glossary_label("Connected Mixer(s):", "lo_freq"), self.lo_targets_lbl)
         layout.addWidget(group)
         return page
 
@@ -656,13 +707,14 @@ class InspectorPanel(QFrame):
         self.bpf_loss_spin.setDecimals(2)
         self.bpf_loss_spin.setSingleStep(0.1)
         self.bpf_loss_spin.setSuffix(" dB")
-        self.bpf_loss_spin.setToolTip("Passband insertion loss IL in dB (>= 0 dB)")
+        bind_glossary(self.bpf_loss_spin, "cable_loss")
 
         self.bpf_temp_spin = QDoubleSpinBox()
         self.bpf_temp_spin.setRange(-100.0, 5_000.0)
         self.bpf_temp_spin.setDecimals(2)
         self.bpf_temp_spin.setSingleStep(5.0)
         self.bpf_temp_spin.setSuffix(" K")
+        bind_glossary(self.bpf_temp_spin, "t_phys")
 
         bpf_temp_row = QHBoxLayout()
         bpf_temp_row.setSpacing(6)
@@ -679,6 +731,7 @@ class InspectorPanel(QFrame):
         self.bpf_fc_spin.setSingleStep(0.1)
         self.bpf_fc_spin.setMinimumWidth(90)
         self.bpf_fc_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.bpf_fc_spin, "bpf_fc")
         self.bpf_fc_unit = QComboBox()
         _populate_freq_combo(self.bpf_fc_unit)
         self.bpf_fc_unit.setFixedWidth(72)
@@ -693,6 +746,7 @@ class InspectorPanel(QFrame):
         self.bpf_bw_spin.setSingleStep(1.0)
         self.bpf_bw_spin.setMinimumWidth(90)
         self.bpf_bw_spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        bind_glossary(self.bpf_bw_spin, "bandwidth")
         self.bpf_bw_unit = QComboBox()
         _populate_freq_combo(self.bpf_bw_unit)
         self.bpf_bw_unit.setCurrentIndex(1)  # MHz default
@@ -705,23 +759,23 @@ class InspectorPanel(QFrame):
         self.bpf_rej_spin.setDecimals(1)
         self.bpf_rej_spin.setSingleStep(5.0)
         self.bpf_rej_spin.setSuffix(" dB")
+        bind_glossary(self.bpf_rej_spin, "bpf_rej")
 
-        self.bpf_constrain_bw_check = QCheckBox("Constrain noise bandwidth B_eff")
-        self.bpf_constrain_bw_check.setToolTip(
-            "When checked, effective receiver noise bandwidth B_eff = min(B_ant, B_BPF)."
-        )
+        self.bpf_constrain_bw_check = QCheckBox("Constrain receiver noise bandwidth (Beff)")
+        bind_glossary(self.bpf_constrain_bw_check, "bandwidth")
 
         self.bpf_derived_lbl = QLabel("—")
         self.bpf_derived_lbl.setObjectName("monoTelemetry")
+        self.bpf_derived_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.bpf_derived_lbl.setWordWrap(True)
         self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow("Insertion Loss:", self.bpf_loss_spin)
-        form.addRow("Physical Temp:", self.bpf_temp_spin)
+        form.addRow(make_glossary_label("Insertion Loss (IL):", "cable_loss"), self.bpf_loss_spin)
+        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.bpf_temp_spin)
         form.addRow("Quick Temp:", bpf_temp_row)
-        form.addRow("Center Freq (fc):", fc_row)
-        form.addRow("Bandwidth (B):", bw_row)
-        form.addRow("Image Rej.:", self.bpf_rej_spin)
+        form.addRow(make_glossary_label("Center Frequency (f<sub>c</sub>):", "bpf_fc"), fc_row)
+        form.addRow(make_glossary_label("Passband Width (B):", "bandwidth"), bw_row)
+        form.addRow(make_glossary_label("Image Rejection:", "bpf_rej"), self.bpf_rej_spin)
         form.addRow("", self.bpf_constrain_bw_check)
         form.addRow("Filter Summary:", self.bpf_derived_lbl)
         layout.addWidget(group)
@@ -742,13 +796,14 @@ class InspectorPanel(QFrame):
         self.dip_loss_spin.setDecimals(2)
         self.dip_loss_spin.setSingleStep(0.05)
         self.dip_loss_spin.setSuffix(" dB")
-        self.dip_loss_spin.setToolTip("Rx-port ohmic insertion loss IL (dB >= 0)")
+        bind_glossary(self.dip_loss_spin, "cable_loss")
 
         self.dip_temp_spin = QDoubleSpinBox()
         self.dip_temp_spin.setRange(-100.0, 5_000.0)
         self.dip_temp_spin.setDecimals(2)
         self.dip_temp_spin.setSingleStep(5.0)
         self.dip_temp_spin.setSuffix(" K")
+        bind_glossary(self.dip_temp_spin, "t_phys")
 
         dip_temp_row = QHBoxLayout()
         dip_temp_row.setSpacing(6)
@@ -762,32 +817,40 @@ class InspectorPanel(QFrame):
         self.dip_pol_spin.setDecimals(2)
         self.dip_pol_spin.setSingleStep(1.0)
         self.dip_pol_spin.setSuffix(" °")
-        self.dip_pol_spin.setToolTip("Polarization mismatch angle ψ_p (0° <= ψ_p < 90°)")
+        bind_glossary(self.dip_pol_spin, "pol_mismatch")
 
         self.dip_iso_spin = QDoubleSpinBox()
         self.dip_iso_spin.setRange(-20.0, 150.0)
         self.dip_iso_spin.setDecimals(1)
         self.dip_iso_spin.setSingleStep(5.0)
         self.dip_iso_spin.setSuffix(" dB")
-        self.dip_iso_spin.setToolTip("Tx-to-Rx port isolation (dB)")
+        bind_glossary(self.dip_iso_spin, "tx_rx_iso")
 
         self.dip_derived_lbl = QLabel("—")
         self.dip_derived_lbl.setObjectName("monoTelemetry")
+        self.dip_derived_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.dip_derived_lbl.setWordWrap(True)
         self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
 
-        form.addRow("Rx Ins. Loss:", self.dip_loss_spin)
-        form.addRow("Physical Temp:", self.dip_temp_spin)
+        form.addRow(make_glossary_label("Rx Insertion Loss (IL):", "cable_loss"), self.dip_loss_spin)
+        form.addRow(make_glossary_label("Physical Temp (T<sub>phys</sub>):", "t_phys"), self.dip_temp_spin)
         form.addRow("Quick Temp:", dip_temp_row)
-        form.addRow("Pol. Mismatch (ψp):", self.dip_pol_spin)
-        form.addRow("Tx/Rx Isolation:", self.dip_iso_spin)
+        form.addRow(make_glossary_label("Polarization Mismatch (ψ<sub>p</sub>):", "pol_mismatch"), self.dip_pol_spin)
+        form.addRow(make_glossary_label("Tx/Rx Port Isolation:", "tx_rx_iso"), self.dip_iso_spin)
         form.addRow("Derived Loss/Noise:", self.dip_derived_lbl)
         layout.addWidget(group)
 
         # Quick Axial Ratio <-> XPD helper
-        xpd_group = QGroupBox("Polarization Purity Helper (AR → XPD)")
+        xpd_group = QGroupBox("Polarization Purity Calculator (AR → XPD)")
         xpd_form = QFormLayout(xpd_group)
         xpd_form.setSpacing(7)
+
+        xpd_banner = make_formula_banner(
+            r"\mathrm{XPD} = 20\log_{10}\!\left(\frac{\mathrm{AR} + 1}{\mathrm{AR} - 1}\right)",
+            plain_alt="XPD = 20*log10((AR + 1) / (AR - 1))",
+            fontsize=9.5,
+        )
+        xpd_form.addRow(xpd_banner)
 
         self.dip_ar_spin = QDoubleSpinBox()
         self.dip_ar_spin.setRange(0.0, 20.0)
@@ -795,13 +858,16 @@ class InspectorPanel(QFrame):
         self.dip_ar_spin.setSingleStep(0.1)
         self.dip_ar_spin.setSuffix(" dB")
         self.dip_ar_spin.setValue(1.0)
+        bind_glossary(self.dip_ar_spin, "axial_ratio")
 
         self.dip_xpd_lbl = QLabel("XPD = 24.80 dB")
         self.dip_xpd_lbl.setObjectName("monoTelemetry")
+        self.dip_xpd_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.dip_xpd_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+        bind_glossary(self.dip_xpd_lbl, "axial_ratio")
 
-        xpd_form.addRow("Axial Ratio (AR):", self.dip_ar_spin)
-        xpd_form.addRow("Computed XPD:", self.dip_xpd_lbl)
+        xpd_form.addRow(make_glossary_label("Axial Ratio (AR):", "axial_ratio"), self.dip_ar_spin)
+        xpd_form.addRow(make_glossary_label("Computed XPD:", "axial_ratio"), self.dip_xpd_lbl)
         layout.addWidget(xpd_group)
 
         return page
@@ -1151,8 +1217,8 @@ class InspectorPanel(QFrame):
             watts = b.signal_power_w
             self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.ant_effective_lbl.setText(
-                f"TA_eff = {eff_ta:.2f} K | G_eff = {eff_g:.2f} dBi\n"
-                f"Si = {b.signal_power_dbw:.2f} dBW ({dbm:.2f} dBm, {watts:.3e} W)"
+                f"T<sub>A,eff</sub> = {eff_ta:.2f} K &nbsp;|&nbsp; G<sub>rx,eff</sub> = {eff_g:.2f} dBi<br>"
+                f"S<sub>i</sub> = {b.signal_power_dbw:.2f} dBW ({dbm:.2f} dBm, {watts:.3e} W)"
             )
         except ValueError as exc:
             self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['warning']};")
@@ -1256,7 +1322,7 @@ class InspectorPanel(QFrame):
     def _update_rain_preview(self) -> None:
         try:
             ta = self._compute_rain_ta()
-            self.rain_preview_lbl.setText(f"TA = {ta:.2f} K")
+            self.rain_preview_lbl.setText(f"T<sub>A</sub> = {ta:.2f} K")
         except ValueError as exc:
             self.rain_preview_lbl.setText(f"Error: {exc}")
 
@@ -1282,8 +1348,8 @@ class InspectorPanel(QFrame):
             t_out = c.get_output_noise_temp_k()
             self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.cable_derived_lbl.setText(
-                f"G = {c.gain_db:.2f} dB | L = {l_lin:.3f} | F = {f_lin:.3f}\n"
-                f"NF = {nf_db:.2f} dB | Te = {te_k:.2f} K | Tout = {t_out:.2f} K"
+                f"G = {c.gain_db:.2f} dB &nbsp;|&nbsp; L = {l_lin:.3f} &nbsp;|&nbsp; F = {f_lin:.3f}<br>"
+                f"NF = {nf_db:.2f} dB &nbsp;|&nbsp; T<sub>e</sub> = {te_k:.2f} K &nbsp;|&nbsp; T<sub>out</sub> = {t_out:.2f} K"
             )
         except ValueError as exc:
             self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
@@ -1435,7 +1501,7 @@ class InspectorPanel(QFrame):
             fin = format_frequency(sm.input_freq_hz) if sm.input_freq_hz is not None else "—"
             fout = format_frequency(sm.output_freq_hz)
             fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
-            self.mixer_conv_lbl.setText(f"In: {fin} → Out: {fout}\nImage: {fimg}")
+            self.mixer_conv_lbl.setText(f"In: {fin} → Out: {fout}<br>Image: {fimg}")
         else:
             self.mixer_conv_lbl.setText("Connect in chain & run analysis to see IF/Image")
 
@@ -1488,7 +1554,7 @@ class InspectorPanel(QFrame):
             fout = format_frequency(sm.output_freq_hz)
             fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
             self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['ok']};")
-            self.lnb_conv_lbl.setText(f"In: {fin} → Out: {fout}\nImage: {fimg}")
+            self.lnb_conv_lbl.setText(f"In: {fin} → Out: {fout}<br>Image: {fimg}")
         else:
             self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
             self.lnb_conv_lbl.setText("Connect in chain to compute IF & Image")
@@ -1564,12 +1630,12 @@ class InspectorPanel(QFrame):
                 fin = self._stage_metrics.input_freq_hz
                 passed = b.contains_frequency(fin)
                 tag = "PASS" if passed else "OUT OF BAND"
-                status_line = f"\nSignal In: {format_frequency(fin)} ({tag})"
+                status_line = f"<br>Signal In: {format_frequency(fin)} ({tag})"
             self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.bpf_derived_lbl.setText(
-                f"Te = {te_k:.2f} K · NF = {nf_db:.2f} dB\n"
+                f"T<sub>e</sub> = {te_k:.2f} K &nbsp;·&nbsp; NF = {nf_db:.2f} dB<br>"
                 f"Passband: [{format_frequency(f_lo)}, {format_frequency(f_hi)}] "
-                f"(B/fc = {frac_pct:.2f}%){status_line}"
+                f"(B/f<sub>c</sub> = {frac_pct:.2f}%){status_line}"
             )
         except ValueError as exc:
             self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
@@ -1652,8 +1718,8 @@ class InspectorPanel(QFrame):
             tot_db = d.get_total_signal_loss_db()
             self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.dip_derived_lbl.setText(
-                f"Te = {te_k:.2f} K · NF = {nf_db:.2f} dB\n"
-                f"L_pol = {pol_db:.3f} dB · Total Loss = {tot_db:.3f} dB"
+                f"T<sub>e</sub> = {te_k:.2f} K &nbsp;·&nbsp; NF = {nf_db:.2f} dB<br>"
+                f"L<sub>pol</sub> = {pol_db:.3f} dB &nbsp;·&nbsp; Total Loss = {tot_db:.3f} dB"
             )
         except ValueError as exc:
             self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")

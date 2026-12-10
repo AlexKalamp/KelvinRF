@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 from typing import Optional
 
@@ -17,17 +18,17 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
-from src.engine.constants import dbw_to_watts, temp_to_nf_db
+from src.engine.constants import T0_KELVIN, db_to_linear, dbw_to_watts, temp_to_nf_db
 from src.engine.scenarios import (
     CascadedStageSpec,
     CascadedStagesResult,
@@ -40,6 +41,8 @@ from src.engine.scenarios import (
     solve_lna_gain_sizing,
     solve_preamp_lossy_line,
 )
+from src.gui.glossary import bind_glossary, glossary_tooltip_html, make_glossary_label
+from src.gui.math_render import latex_img_html, latex_num
 from src.gui.theme import COLORS, get_mono_font_family
 
 
@@ -50,6 +53,65 @@ def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
         return ("+∞" if signed else "∞") if val > 0 else "-∞"
     spec = f"+.{decimals}f" if signed else f".{decimals}f"
     return format(val, spec)
+
+
+def _eq_html(latex: str, alt: str = "") -> str:
+    return latex_img_html(
+        latex, fontsize=10.5, color="#E0F2FE", dpi=192, alt=alt, block=True
+    )
+
+
+def _derivation_doc(body_html: str) -> str:
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  body {{
+    background-color: {COLORS['bg_canvas']};
+    color: {COLORS['text_primary']};
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 6px 8px;
+  }}
+  .step-card {{
+    background-color: {COLORS['bg_surface']};
+    border: 1px solid {COLORS['border']};
+    border-left: 3px solid {COLORS['accent']};
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+  }}
+  .step-card-ok {{
+    border-left-color: {COLORS['ok']};
+  }}
+  .step-card-err {{
+    background-color: #2A1219;
+    border-color: {COLORS['error']};
+    border-left-color: {COLORS['error']};
+  }}
+  .step-title {{
+    color: {COLORS['accent']};
+    font-weight: 700;
+    font-size: 12px;
+    margin-bottom: 4px;
+  }}
+  .step-title-ok {{ color: {COLORS['ok']}; }}
+  .step-title-err {{ color: {COLORS['error']}; }}
+  .step-note {{
+    color: {COLORS['text_secondary']};
+    font-size: 11.5px;
+    margin-top: 3px;
+  }}
+  .eq-line {{
+    margin: 4px 0;
+  }}
+</style>
+</head>
+<body>
+{body_html}
+</body>
+</html>"""
 
 
 class ScenariosPanel(QWidget):
@@ -81,17 +143,23 @@ class ScenariosPanel(QWidget):
         self.scenario_tabs = QTabWidget()
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_1_tab()),
-            "1. Cascaded Stages (T_comp & G1 Sizing)",
+            "1. Cascaded Stages (Friis & Stage-1 Gain)",
         )
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_2_tab()),
-            "2. Preamp (LNA) vs. Lossy Line",
+            "2. LNA Placement vs. Lossy Line",
         )
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_3_tab()),
-            "3. SNR_out & Inverse LNA Gain Sizing",
+            "3. Output SNR & Inverse LNA Sizing",
         )
         root.addWidget(self.scenario_tabs)
+
+    @staticmethod
+    def _make_steps_browser() -> QTextBrowser:
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(False)
+        return browser
 
     @staticmethod
     def _wrap_scroll(inner: QWidget) -> QScrollArea:
@@ -117,8 +185,12 @@ class ScenariosPanel(QWidget):
 
         self.s1_stages_table = QTableWidget(0, 3)
         self.s1_stages_table.setHorizontalHeaderLabels(
-            ["Stage Name", "Gain (dB)", "Noise Temp Te (K)"]
+            ["Stage Name", "Power Gain (dB)", "Noise Temp Te (K)"]
         )
+        for col_idx, g_key in enumerate(("stage_name", "stage_gain", "stage_te")):
+            hdr_item = self.s1_stages_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None:
+                hdr_item.setToolTip(glossary_tooltip_html(g_key))
         self.s1_stages_table.setAlternatingRowColors(True)
         self.s1_stages_table.verticalHeader().setVisible(False)
         self.s1_stages_table.setMinimumHeight(120)
@@ -147,10 +219,11 @@ class ScenariosPanel(QWidget):
         self.s1_target_pct_spin.setSingleStep(1.0)
         self.s1_target_pct_spin.setSuffix(" %")
         self.s1_target_pct_spin.setValue(10.0)
-        self.s1_target_pct_spin.setToolTip(
-            "Maximum allowed downstream noise contribution relative to Stage-1 Te"
+        bind_glossary(self.s1_target_pct_spin, "target_downstream_pct")
+        s1_target_lbl = make_glossary_label(
+            "Target Downstream Share (r):", "target_downstream_pct"
         )
-        target_form.addRow("Target Downstream Noise Share:", self.s1_target_pct_spin)
+        target_form.addRow(s1_target_lbl, self.s1_target_pct_spin)
         left_layout.addLayout(target_form)
 
         action_row = QHBoxLayout()
@@ -164,8 +237,8 @@ class ScenariosPanel(QWidget):
         action_row.addWidget(self.s1_load_solved_btn)
         left_layout.addLayout(action_row)
 
-        # Right column: Result summary + step-by-step derivation
-        right_box = QGroupBox("Composite Temperature & Inverse G1 Solution")
+        # Right column: Result summary + step-by-step LaTeX derivation
+        right_box = QGroupBox("Composite Noise Temperature & Inverse G1 Solution")
         right_layout = QVBoxLayout(right_box)
         right_layout.setSpacing(8)
 
@@ -175,14 +248,13 @@ class ScenariosPanel(QWidget):
         s_card_layout.setContentsMargins(10, 8, 10, 8)
         self.s1_summary_lbl = QLabel("—")
         self.s1_summary_lbl.setObjectName("monoTelemetry")
+        self.s1_summary_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.s1_summary_lbl.setWordWrap(True)
         self.s1_summary_lbl.setStyleSheet(f"color: {COLORS['text_primary']};")
         s_card_layout.addWidget(self.s1_summary_lbl)
         right_layout.addWidget(summary_card)
 
-        self.s1_steps_text = QPlainTextEdit()
-        self.s1_steps_text.setReadOnly(True)
-        self.s1_steps_text.setFont(self._mono_font)
+        self.s1_steps_text = self._make_steps_browser()
         right_layout.addWidget(self.s1_steps_text, 1)
 
         layout.addWidget(left_box, 1)
@@ -245,22 +317,29 @@ class ScenariosPanel(QWidget):
         self.s2_rx_nf_spin = _make_spin(0.0, 50.0, 16.0, " dB", dec=4)
         self.s2_ta_spin = _make_spin(0.0, 5000.0, 290.0, " K")
 
-        grid.addWidget(QLabel("LNA Gain:"), 0, 0)
+        grid.addWidget(make_glossary_label("LNA Power Gain (G<sub>LNA</sub>):", "stage_gain"), 0, 0)
+        bind_glossary(self.s2_lna_gain_spin, "stage_gain")
         grid.addWidget(self.s2_lna_gain_spin, 0, 1)
-        grid.addWidget(QLabel("LNA NF:"), 0, 2)
+        grid.addWidget(make_glossary_label("LNA Noise Fig. (NF<sub>LNA</sub>):", "stage_nf"), 0, 2)
+        bind_glossary(self.s2_lna_nf_spin, "stage_nf")
         grid.addWidget(self.s2_lna_nf_spin, 0, 3)
 
-        grid.addWidget(QLabel("Line Loss:"), 1, 0)
+        grid.addWidget(make_glossary_label("Feed Line Loss (L):", "cable_loss"), 1, 0)
+        bind_glossary(self.s2_line_loss_spin, "cable_loss")
         grid.addWidget(self.s2_line_loss_spin, 1, 1)
-        grid.addWidget(QLabel("Line Temp:"), 1, 2)
+        grid.addWidget(make_glossary_label("Line Phys. Temp (T<sub>phys</sub>):", "t_phys"), 1, 2)
+        bind_glossary(self.s2_line_temp_spin, "t_phys")
         grid.addWidget(self.s2_line_temp_spin, 1, 3)
 
-        grid.addWidget(QLabel("Rx Gain:"), 2, 0)
+        grid.addWidget(make_glossary_label("Receiver Gain (G<sub>Rx</sub>):", "stage_gain"), 2, 0)
+        bind_glossary(self.s2_rx_gain_spin, "stage_gain")
         grid.addWidget(self.s2_rx_gain_spin, 2, 1)
-        grid.addWidget(QLabel("Rx NF:"), 2, 2)
+        grid.addWidget(make_glossary_label("Receiver Noise Fig. (NF<sub>Rx</sub>):", "stage_nf"), 2, 2)
+        bind_glossary(self.s2_rx_nf_spin, "stage_nf")
         grid.addWidget(self.s2_rx_nf_spin, 2, 3)
 
-        grid.addWidget(QLabel("Antenna TA:"), 3, 0)
+        grid.addWidget(make_glossary_label("Antenna Noise Temp (T<sub>A</sub>):", "t_ant"), 3, 0)
+        bind_glossary(self.s2_ta_spin, "t_ant")
         grid.addWidget(self.s2_ta_spin, 3, 1)
         left_layout.addLayout(grid)
 
@@ -287,8 +366,8 @@ class ScenariosPanel(QWidget):
         left_layout.addLayout(load_row)
         left_layout.addStretch()
 
-        # Right column: 3-way comparison table + steps
-        right_box = QGroupBox("3-Topology Comparison & Derivation")
+        # Right column: 3-way comparison table + LaTeX steps
+        right_box = QGroupBox("3-Topology Comparison & Friis Derivation")
         right_layout = QVBoxLayout(right_box)
         right_layout.setSpacing(8)
 
@@ -296,14 +375,20 @@ class ScenariosPanel(QWidget):
         self.s2_compare_table.setHorizontalHeaderLabels(
             [
                 "Configuration",
-                "F_comp",
-                "NF_comp (dB)",
-                "T_comp (K)",
-                "T_sys (K)",
-                "SNR_out (dB)",
+                "Fcomp",
+                "NFcomp (dB)",
+                "Tcomp (K)",
+                "Tsys (K)",
+                "SNR Out (dB)",
                 "G/T (dB/K)",
             ]
         )
+        for col_idx, g_key in enumerate(
+            ("stage_name", "f_comp", "nf_comp", "t_comp", "t_sys", "stage_snr", "g_over_t")
+        ):
+            hdr_item = self.s2_compare_table.horizontalHeaderItem(col_idx)
+            if hdr_item is not None and col_idx > 0:
+                hdr_item.setToolTip(glossary_tooltip_html(g_key))
         self.s2_compare_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.s2_compare_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.s2_compare_table.setAlternatingRowColors(True)
@@ -316,13 +401,12 @@ class ScenariosPanel(QWidget):
 
         self.s2_summary_lbl = QLabel("—")
         self.s2_summary_lbl.setObjectName("monoTelemetry")
+        self.s2_summary_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.s2_summary_lbl.setWordWrap(True)
         self.s2_summary_lbl.setStyleSheet(f"color: {COLORS['accent']};")
         right_layout.addWidget(self.s2_summary_lbl)
 
-        self.s2_steps_text = QPlainTextEdit()
-        self.s2_steps_text.setReadOnly(True)
-        self.s2_steps_text.setFont(self._mono_font)
+        self.s2_steps_text = self._make_steps_browser()
         right_layout.addWidget(self.s2_steps_text, 1)
 
         layout.addWidget(left_box, 1)
@@ -366,27 +450,36 @@ class ScenariosPanel(QWidget):
         self.s3_lna_nf_spin = _make_spin(0.0, 40.0, 2.0, " dB")
         self.s3_target_dsnr_spin = _make_spin(0.05, 60.0, 5.0, " dB")
 
-        grid.addWidget(QLabel("Antenna TA:"), 0, 0)
+        grid.addWidget(make_glossary_label("Antenna Noise Temp (T<sub>A</sub>):", "t_ant"), 0, 0)
+        bind_glossary(self.s3_ta_spin, "t_ant")
         grid.addWidget(self.s3_ta_spin, 0, 1)
-        grid.addWidget(QLabel("Signal Si:"), 0, 2)
+        grid.addWidget(make_glossary_label("Input Signal Power (S<sub>i</sub>):", "signal_power"), 0, 2)
+        bind_glossary(self.s3_si_dbw_spin, "signal_power")
         grid.addWidget(self.s3_si_dbw_spin, 0, 3)
 
-        grid.addWidget(QLabel("Bandwidth B:"), 1, 0)
+        grid.addWidget(make_glossary_label("Channel Bandwidth (B):", "bandwidth"), 1, 0)
+        bind_glossary(self.s3_bw_mhz_spin, "bandwidth")
         grid.addWidget(self.s3_bw_mhz_spin, 1, 1)
-        grid.addWidget(QLabel("Line Loss:"), 1, 2)
+        grid.addWidget(make_glossary_label("Feed Line Loss (L):", "cable_loss"), 1, 2)
+        bind_glossary(self.s3_line_loss_spin, "cable_loss")
         grid.addWidget(self.s3_line_loss_spin, 1, 3)
 
-        grid.addWidget(QLabel("Line Temp:"), 2, 0)
+        grid.addWidget(make_glossary_label("Line Phys. Temp (T<sub>phys</sub>):", "t_phys"), 2, 0)
+        bind_glossary(self.s3_line_temp_spin, "t_phys")
         grid.addWidget(self.s3_line_temp_spin, 2, 1)
-        grid.addWidget(QLabel("Rx Gain:"), 2, 2)
+        grid.addWidget(make_glossary_label("Receiver Gain (G<sub>Rx</sub>):", "stage_gain"), 2, 2)
+        bind_glossary(self.s3_rx_gain_spin, "stage_gain")
         grid.addWidget(self.s3_rx_gain_spin, 2, 3)
 
-        grid.addWidget(QLabel("Rx NF:"), 3, 0)
+        grid.addWidget(make_glossary_label("Receiver Noise Fig. (NF<sub>Rx</sub>):", "stage_nf"), 3, 0)
+        bind_glossary(self.s3_rx_nf_spin, "stage_nf")
         grid.addWidget(self.s3_rx_nf_spin, 3, 1)
-        grid.addWidget(QLabel("LNA NF:"), 3, 2)
+        grid.addWidget(make_glossary_label("LNA Noise Fig. (NF<sub>LNA</sub>):", "stage_nf"), 3, 2)
+        bind_glossary(self.s3_lna_nf_spin, "stage_nf")
         grid.addWidget(self.s3_lna_nf_spin, 3, 3)
 
-        grid.addWidget(QLabel("Target ΔSNR:"), 4, 0)
+        grid.addWidget(make_glossary_label("Target SNR Gain (ΔSNR):", "target_delta_snr"), 4, 0)
+        bind_glossary(self.s3_target_dsnr_spin, "target_delta_snr")
         grid.addWidget(self.s3_target_dsnr_spin, 4, 1)
         left_layout.addLayout(grid)
 
@@ -414,13 +507,12 @@ class ScenariosPanel(QWidget):
         s3_card_layout.setContentsMargins(10, 8, 10, 8)
         self.s3_summary_lbl = QLabel("—")
         self.s3_summary_lbl.setObjectName("monoTelemetry")
+        self.s3_summary_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.s3_summary_lbl.setWordWrap(True)
         s3_card_layout.addWidget(self.s3_summary_lbl)
         right_layout.addWidget(self.s3_status_card)
 
-        self.s3_steps_text = QPlainTextEdit()
-        self.s3_steps_text.setReadOnly(True)
-        self.s3_steps_text.setFont(self._mono_font)
+        self.s3_steps_text = self._make_steps_browser()
         right_layout.addWidget(self.s3_steps_text, 1)
 
         layout.addWidget(left_box, 1)
@@ -507,6 +599,82 @@ class ScenariosPanel(QWidget):
             specs.append(CascadedStageSpec(name=name, gain_db=gain_db, noise_temp_k=te_k))
         return specs
 
+    def _render_s1_derivation_html(self, res: CascadedStagesResult) -> str:
+        gains_lin = [db_to_linear(s.gain_db) for s in res.stages]
+        step1_lines: list[str] = []
+        for idx, (s, g_lin) in enumerate(zip(res.stages, gains_lin), start=1):
+            step1_lines.append(
+                f"<div class='step-note'><b>Stage {idx}:</b> {html.escape(s.name)}</div>"
+                + _eq_html(
+                    rf"G_{idx} = 10^{{{latex_num(s.gain_db)}/10}} = {latex_num(g_lin, 4)},\quad T_{{e{idx}}} = {latex_num(s.noise_temp_k)}\ \mathrm{{K}}",
+                    f"G{idx} = {g_lin:.4g}, Te{idx} = {s.noise_temp_k:g} K",
+                )
+            )
+
+        terms_tex = [latex_num(res.stages[0].noise_temp_k)]
+        cum = 1.0
+        for idx in range(1, len(res.stages)):
+            cum *= gains_lin[idx - 1]
+            terms_tex.append(
+                rf"\frac{{{latex_num(res.stages[idx].noise_temp_k)}}}{{{latex_num(cum, 4)}}}"
+            )
+        tcomp_expr = (
+            rf"T_{{\mathrm{{comp}}}} = {' + '.join(terms_tex)} = {latex_num(res.t_comp_k)}\ \mathrm{{K}}"
+        )
+        fcomp_expr = (
+            rf"F_{{\mathrm{{comp}}}} = 1 + \frac{{{latex_num(res.t_comp_k)}}}{{{T0_KELVIN:g}}} = "
+            rf"{latex_num(res.f_comp_linear, 4)}\quad (\mathrm{{NF}}_{{\mathrm{{comp}}}} = {latex_num(res.nf_comp_db)}\ \mathrm{{dB}})"
+        )
+
+        cards = [
+            f"<div class='step-card'><div class='step-title'>Step 1 — Convert Stage Gains (dB → Linear)</div>{''.join(step1_lines)}</div>",
+            (
+                f"<div class='step-card'><div class='step-title'>Step 2 — Friis Composite Noise Temperature &amp; Factor</div>"
+                f"{_eq_html(tcomp_expr, f'T_comp = {res.t_comp_k:.2f} K')}"
+                f"{_eq_html(fcomp_expr, f'F_comp = {res.f_comp_linear:.4g} ({res.nf_comp_db:.2f} dB)')}"
+                f"<div class='step-note'>Composite Noise Temperature: <b>T<sub>comp</sub> = {res.t_comp_k:.2f} K</b> · "
+                f"F<sub>comp</sub> = {res.f_comp_linear:.4g} ({res.nf_comp_db:.2f} dB)</div></div>"
+            ),
+        ]
+
+        if len(res.stages) >= 2:
+            t1 = res.stages[0].noise_temp_k
+            if (
+                res.required_g1_db is not None
+                and res.required_g1_linear is not None
+                and res.new_t_comp_k is not None
+            ):
+                t_rest = res.downstream_contribution_k * gains_lin[0]
+                target_downstream_k = (res.target_downstream_pct / 100.0) * t1
+                cards.append(
+                    "<div class='step-card step-card-ok'>"
+                    "<div class='step-title step-title-ok'>Steps 3 &amp; 4 — Inverse Stage-1 Gain Sizing</div>"
+                    + _eq_html(
+                        rf"T_{{\mathrm{{rest}}}} = {latex_num(t_rest)}\ \mathrm{{K}},\quad \frac{{T_{{\mathrm{{rest}}}}}}{{G_1}} = {latex_num(res.target_downstream_pct)}\% \cdot {latex_num(t1)}\ \mathrm{{K}} = {latex_num(target_downstream_k)}\ \mathrm{{K}}",
+                        f"T_rest = {t_rest:.2f} K",
+                    )
+                    + _eq_html(
+                        rf"G_1 = \frac{{{latex_num(t_rest)}}}{{{latex_num(target_downstream_k)}}} = {latex_num(res.required_g1_linear, 4)}\quad ({latex_num(res.required_g1_db)}\ \mathrm{{dB}})",
+                        f"G1 = {res.required_g1_linear:.4g} ({res.required_g1_db:.2f} dB)",
+                    )
+                    + _eq_html(
+                        rf"T_{{\mathrm{{comp,new}}}} = {latex_num(t1)} + {latex_num(target_downstream_k)} = {latex_num(res.new_t_comp_k)}\ \mathrm{{K}}",
+                        f"T_comp(new) = {res.new_t_comp_k:.2f} K",
+                    )
+                    + "</div>"
+                )
+            else:
+                extra_notes = "<br>".join(
+                    html.escape(s) for s in res.steps if s.startswith("Step 3")
+                )
+                if extra_notes:
+                    cards.append(
+                        f"<div class='step-card'><div class='step-title'>Step 3 — Sizing Note</div>"
+                        f"<div class='step-note'>{extra_notes}</div></div>"
+                    )
+
+        return _derivation_doc("".join(cards))
+
     def _solve_scenario_1(self) -> None:
         try:
             stages = self._parse_s1_stages()
@@ -516,8 +684,8 @@ class ScenariosPanel(QWidget):
         except ValueError as exc:
             self.s1_last_result = None
             self.s1_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s1_summary_lbl.setText(f"Input Error: {exc}")
-            self.s1_steps_text.setPlainText("")
+            self.s1_summary_lbl.setText(f"Input Error: {html.escape(str(exc))}")
+            self.s1_steps_text.setHtml("")
             self.s1_load_baseline_btn.setEnabled(False)
             self.s1_load_solved_btn.setEnabled(False)
             return
@@ -528,17 +696,18 @@ class ScenariosPanel(QWidget):
         self.s1_load_solved_btn.setEnabled(res.required_g1_db is not None)
 
         req_str = (
-            f"{res.required_g1_db:.2f} dB ({res.required_g1_linear:.3g} linear) -> New T_comp = {res.new_t_comp_k:.2f} K"
+            f"{res.required_g1_db:.2f} dB ({res.required_g1_linear:.3g} linear) → New T<sub>comp</sub> = {res.new_t_comp_k:.2f} K"
             if res.required_g1_db is not None and res.required_g1_linear is not None and res.new_t_comp_k is not None
             else "N/A (see derivation below)"
         )
         self.s1_summary_lbl.setStyleSheet(f"color: {COLORS['ok']};")
         self.s1_summary_lbl.setText(
-            f"T_comp = {res.t_comp_k:.2f} K | F_comp = {res.f_comp_linear:.3f} ({res.nf_comp_db:.2f} dB)\n"
-            f"Downstream noise share = {res.downstream_share_of_first_pct:.2f}% of T1\n"
-            f"Required G1 (for {res.target_downstream_pct:g}% share): {req_str}"
+            f"<b>T<sub>comp</sub></b> = {res.t_comp_k:.2f} K &nbsp;|&nbsp; "
+            f"<b>F<sub>comp</sub></b> = {res.f_comp_linear:.3f} ({res.nf_comp_db:.2f} dB)<br>"
+            f"Downstream noise share = {res.downstream_share_of_first_pct:.2f}% of T<sub>1</sub><br>"
+            f"Required G<sub>1</sub> (for {res.target_downstream_pct:g}% share): {req_str}"
         )
-        self.s1_steps_text.setPlainText("\n".join(res.steps))
+        self.s1_steps_text.setHtml(self._render_s1_derivation_html(res))
 
     def _load_s1_on_canvas(self, solved: bool) -> None:
         self._solve_scenario_1()
@@ -592,14 +761,66 @@ class ScenariosPanel(QWidget):
             "antenna_temp_k": self.s2_ta_spin.value(),
         }
 
+    def _render_s2_derivation_html(self, res: PreampComparisonResult) -> str:
+        cases = [
+            (
+                "1. With Preamplifier (LNA → Lossy Line → Receiver)",
+                res.with_lna_before_line,
+                "step-card step-card-ok",
+                "step-title step-title-ok",
+                r"T_{\mathrm{comp}} = T_{e,\mathrm{LNA}} + \frac{T_{e,\mathrm{line}}}{G_{\mathrm{LNA}}} + \frac{T_{e,\mathrm{Rx}}}{G_{\mathrm{LNA}}\,G_{\mathrm{line}}}",
+            ),
+            (
+                "2. Without Preamplifier (Lossy Line → Receiver)",
+                res.without_lna,
+                "step-card",
+                "step-title",
+                r"T_{\mathrm{comp}} = T_{e,\mathrm{line}} + \frac{T_{e,\mathrm{Rx}}}{G_{\mathrm{line}}}",
+            ),
+            (
+                "3. Misplaced Preamplifier (Lossy Line → LNA → Receiver)",
+                res.with_lna_after_line,
+                "step-card step-card-err",
+                "step-title step-title-err",
+                r"T_{\mathrm{comp}} = T_{e,\mathrm{line}} + \frac{T_{e,\mathrm{LNA}}}{G_{\mathrm{line}}} + \frac{T_{e,\mathrm{Rx}}}{G_{\mathrm{line}}\,G_{\mathrm{LNA}}}",
+            ),
+        ]
+        cards: list[str] = []
+        for title, chain_res, card_cls, title_cls, formula in cases:
+            vals_tex = (
+                rf"F_{{\mathrm{{comp}}}} = {latex_num(chain_res.f_comp_linear, 3)}\ ({latex_num(chain_res.nf_comp_db)}\ \mathrm{{dB}}),\quad "
+                rf"T_{{\mathrm{{comp}}}} = {latex_num(chain_res.t_comp_k)}\ \mathrm{{K}},\quad "
+                rf"T_{{\mathrm{{sys}}}} = {latex_num(chain_res.t_sys_k)}\ \mathrm{{K}},\quad "
+                rf"\mathrm{{SNR}}_{{\mathrm{{out}}}} = {latex_num(chain_res.snr_out_db)}\ \mathrm{{dB}}"
+            )
+            cards.append(
+                f"<div class='{card_cls}'><div class='{title_cls}'>{html.escape(title)}</div>"
+                + _eq_html(formula, title)
+                + _eq_html(vals_tex, f"T_sys = {chain_res.t_sys_k:.2f} K")
+                + "</div>"
+            )
+
+        summary_tex = (
+            rf"\Delta\mathrm{{NF}} = {latex_num(res.delta_nf_with_vs_without_db, signed=True)}\ \mathrm{{dB}},\quad "
+            rf"\Delta T_{{\mathrm{{sys}}}} = {latex_num(res.delta_tsys_with_vs_without_k, signed=True)}\ \mathrm{{K}},\quad "
+            rf"\Delta\mathrm{{SNR}} = {latex_num(res.delta_snr_with_vs_without_db, signed=True)}\ \mathrm{{dB}}"
+        )
+        cards.append(
+            "<div class='step-card'><div class='step-title'>4. Summary — LNA Placement Advantage</div>"
+            + _eq_html(summary_tex, "LNA advantage")
+            + f"<div class='step-note'>Placing the LNA before the line saves "
+            f"<b>{-res.delta_tsys_before_vs_after_line_k:.2f} K</b> compared to placing it after the line.</div></div>"
+        )
+        return _derivation_doc("".join(cards))
+
     def _solve_scenario_2(self) -> None:
         try:
             res = solve_preamp_lossy_line(**self._s2_kwargs())
         except ValueError as exc:
             self.s2_last_result = None
             self.s2_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s2_summary_lbl.setText(f"Input Error: {exc}")
-            self.s2_steps_text.setPlainText("")
+            self.s2_summary_lbl.setText(f"Input Error: {html.escape(str(exc))}")
+            self.s2_steps_text.setHtml("")
             return
 
         self.s2_last_result = res
@@ -634,11 +855,12 @@ class ScenariosPanel(QWidget):
 
         self.s2_summary_lbl.setStyleSheet(f"color: {COLORS['accent']};")
         self.s2_summary_lbl.setText(
-            f"LNA Advantage (Before Line vs. No LNA): ΔNF = {_fmt(res.delta_nf_with_vs_without_db, 2, signed=True)} dB | "
-            f"ΔT_sys = {_fmt(res.delta_tsys_with_vs_without_k, 2, signed=True)} K | "
+            f"<b>LNA Advantage (Before Line vs. No LNA):</b> "
+            f"ΔNF = {_fmt(res.delta_nf_with_vs_without_db, 2, signed=True)} dB &nbsp;|&nbsp; "
+            f"ΔT<sub>sys</sub> = {_fmt(res.delta_tsys_with_vs_without_k, 2, signed=True)} K &nbsp;|&nbsp; "
             f"ΔSNR = {_fmt(res.delta_snr_with_vs_without_db, 2, signed=True)} dB"
         )
-        self.s2_steps_text.setPlainText("\n".join(res.steps))
+        self.s2_steps_text.setHtml(self._render_s2_derivation_html(res))
 
     def _load_s2_on_canvas(self, placement: str) -> None:
         self._solve_scenario_2()
@@ -677,6 +899,97 @@ class ScenariosPanel(QWidget):
             "target_delta_snr_db": self.s3_target_dsnr_spin.value(),
         }
 
+    def _render_s3_derivation_html(self, res: LNASizingResult) -> str:
+        b = res.baseline
+        ta = b.antenna_temp_k
+        t_sys_min = ta + res.lna_temp_k
+
+        cards = [
+            (
+                "<div class='step-card'><div class='step-title'>Step 1 — Baseline Chain (Without LNA)</div>"
+                + _eq_html(
+                    rf"F_{{\mathrm{{comp}},0}} = {latex_num(b.f_comp_linear, 3)}\ ({latex_num(b.nf_comp_db)}\ \mathrm{{dB}}),\quad "
+                    rf"T_{{\mathrm{{comp}},0}} = {latex_num(b.t_comp_k)}\ \mathrm{{K}},\quad "
+                    rf"T_{{\mathrm{{sys}},0}} = {latex_num(b.t_sys_k)}\ \mathrm{{K}}",
+                    f"T_sys0 = {b.t_sys_k:.2f} K",
+                )
+                + _eq_html(
+                    rf"\mathrm{{SNR}}_{{\mathrm{{out}},0}} = 10\log_{{10}}\!\left(\frac{{S_i}}{{k_B\,T_{{\mathrm{{sys}},0}}\,B}}\right) = {latex_num(b.snr_out_db)}\ \mathrm{{dB}}",
+                    f"SNR_out0 = {b.snr_out_db:.2f} dB",
+                )
+                + "</div>"
+            ),
+            (
+                f"<div class='step-card'><div class='step-title'>Step 2 — Target Performance (+{res.target_delta_snr_db:.2f} dB → {res.target_snr_out_db:.2f} dB)</div>"
+                + _eq_html(
+                    rf"T_{{\mathrm{{sys,target}}}} = \frac{{T_{{\mathrm{{sys}},0}}}}{{10^{{{latex_num(res.target_delta_snr_db)}/10}}}} = {latex_num(res.target_tsys_k)}\ \mathrm{{K}},\quad "
+                    rf"T_{{\mathrm{{comp,target}}}} = T_{{\mathrm{{sys,target}}}} - T_A = {latex_num(res.target_tcomp_k)}\ \mathrm{{K}}",
+                    f"T_sys,target = {res.target_tsys_k:.2f} K",
+                )
+                + (
+                    _eq_html(
+                        rf"F_{{\mathrm{{comp,target}}}} = 1 + \frac{{{latex_num(res.target_tcomp_k)}}}{{{T0_KELVIN:g}}} = "
+                        rf"{latex_num(res.target_fcomp_linear, 3)}\ ({latex_num(res.target_nf_comp_db)}\ \mathrm{{dB}})",
+                        f"F_comp,target = {res.target_fcomp_linear:.3f}",
+                    )
+                    if (res.target_fcomp_linear is not None and res.target_nf_comp_db is not None)
+                    else ""
+                )
+                + "</div>"
+            ),
+        ]
+
+        if (
+            res.is_feasible
+            and res.required_lna_gain_db is not None
+            and res.required_lna_gain_linear is not None
+            and res.with_lna_analysis is not None
+        ):
+            cards.append(
+                "<div class='step-card step-card-ok'>"
+                "<div class='step-title step-title-ok'>Step 3 — Inverse Friis Solution for Required LNA Gain</div>"
+                + _eq_html(
+                    rf"T_{{e,\mathrm{{LNA}}}} = T_0\!\left(10^{{{latex_num(res.lna_nf_db)}/10}} - 1\right) = {latex_num(res.lna_temp_k)}\ \mathrm{{K}}",
+                    f"Te,LNA = {res.lna_temp_k:.2f} K",
+                )
+                + _eq_html(
+                    rf"G_{{\mathrm{{LNA}}}} = \frac{{T_{{\mathrm{{comp}},0}}}}{{T_{{\mathrm{{sys,target}}}} - (T_A + T_{{e,\mathrm{{LNA}}}})}} = "
+                    rf"\frac{{{latex_num(b.t_comp_k)}}}{{{latex_num(res.target_tsys_k)} - {latex_num(t_sys_min)}}} = "
+                    rf"{latex_num(res.required_lna_gain_linear, 4)}\ ({latex_num(res.required_lna_gain_db)}\ \mathrm{{dB}})",
+                    f"G_LNA = {res.required_lna_gain_db:.2f} dB",
+                )
+                + "</div>"
+            )
+            w = res.with_lna_analysis
+            cards.append(
+                "<div class='step-card step-card-ok'>"
+                "<div class='step-title step-title-ok'>Step 4 — Closed-Loop Verification &amp; Physical Ceiling</div>"
+                + _eq_html(
+                    rf"T_{{\mathrm{{sys}}}} = {latex_num(w.t_sys_k)}\ \mathrm{{K}},\quad "
+                    rf"\mathrm{{SNR}}_{{\mathrm{{out}}}} = {latex_num(w.snr_out_db)}\ \mathrm{{dB}},\quad "
+                    rf"\Delta\mathrm{{SNR}}_{{\max}}\ (G_{{\mathrm{{LNA}}}} \to \infty) = +{latex_num(res.max_achievable_delta_snr_db)}\ \mathrm{{dB}}",
+                    f"T_sys = {w.t_sys_k:.2f} K, SNR_out = {w.snr_out_db:.2f} dB",
+                )
+                + "</div>"
+            )
+        else:
+            cards.append(
+                "<div class='step-card step-card-err'>"
+                "<div class='step-title step-title-err'>Step 3 — Infeasible Target (Physical Ceiling Exceeded)</div>"
+                + _eq_html(
+                    rf"T_{{\mathrm{{sys,min}}}} = T_A + T_{{e,\mathrm{{LNA}}}} = {latex_num(t_sys_min)}\ \mathrm{{K}} \geq T_{{\mathrm{{sys,target}}}} = {latex_num(res.target_tsys_k)}\ \mathrm{{K}}",
+                    f"T_sys,min = {t_sys_min:.2f} K >= T_sys,target = {res.target_tsys_k:.2f} K",
+                )
+                + _eq_html(
+                    rf"\Delta\mathrm{{SNR}}_{{\max}} = 10\log_{{10}}\!\left(\frac{{T_{{\mathrm{{sys}},0}}}}{{T_{{\mathrm{{sys,min}}}}}}\right) = +{latex_num(res.max_achievable_delta_snr_db)}\ \mathrm{{dB}}",
+                    f"Max Delta SNR = +{res.max_achievable_delta_snr_db:.2f} dB",
+                )
+                + f"<div class='step-note'>{html.escape(res.infeasibility_reason or '')}</div>"
+                + "</div>"
+            )
+
+        return _derivation_doc("".join(cards))
+
     def _solve_scenario_3(self) -> None:
         try:
             res = solve_lna_gain_sizing(**self._s3_kwargs())
@@ -687,8 +1000,8 @@ class ScenariosPanel(QWidget):
                 f"border: 1px solid {COLORS['error']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s3_summary_lbl.setText(f"Input Error: {exc}")
-            self.s3_steps_text.setPlainText("")
+            self.s3_summary_lbl.setText(f"Input Error: {html.escape(str(exc))}")
+            self.s3_steps_text.setHtml("")
             self.s3_load_baseline_btn.setEnabled(False)
             self.s3_load_solved_btn.setEnabled(False)
             return
@@ -704,10 +1017,10 @@ class ScenariosPanel(QWidget):
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['ok']};")
             self.s3_summary_lbl.setText(
-                f"FEASIBLE · Required LNA Gain = {res.required_lna_gain_db:.2f} dB "
-                f"({res.required_lna_gain_linear:.3g} linear)\n"
-                f"Baseline SNR_out = {_fmt(res.baseline.snr_out_db)} dB → "
-                f"Target = {_fmt(res.target_snr_out_db)} dB (+{res.target_delta_snr_db:.2f} dB) | "
+                f"<b>FEASIBLE</b> · Required LNA Gain = <b>{res.required_lna_gain_db:.2f} dB</b> "
+                f"({res.required_lna_gain_linear:.3g} linear)<br>"
+                f"Baseline SNR<sub>out</sub> = {_fmt(res.baseline.snr_out_db)} dB → "
+                f"Target = {_fmt(res.target_snr_out_db)} dB (+{res.target_delta_snr_db:.2f} dB) &nbsp;|&nbsp; "
                 f"Physical Ceiling = +{_fmt(res.max_achievable_delta_snr_db)} dB"
             )
         else:
@@ -717,12 +1030,12 @@ class ScenariosPanel(QWidget):
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.s3_summary_lbl.setText(
-                f"INFEASIBLE TARGET (+{res.target_delta_snr_db:.2f} dB > "
-                f"+{_fmt(res.max_achievable_delta_snr_db)} dB ceiling)\n"
-                f"{res.infeasibility_reason or ''}"
+                f"<b>INFEASIBLE TARGET</b> (+{res.target_delta_snr_db:.2f} dB &gt; "
+                f"+{_fmt(res.max_achievable_delta_snr_db)} dB ceiling)<br>"
+                f"{html.escape(res.infeasibility_reason or '')}"
             )
 
-        self.s3_steps_text.setPlainText("\n".join(res.steps))
+        self.s3_steps_text.setHtml(self._render_s3_derivation_html(res))
 
     def _load_s3_on_canvas(self, solved: bool) -> None:
         self._solve_scenario_3()

@@ -314,9 +314,19 @@ def build_dark_stylesheet() -> str:
         background-color: #0B1220;
         color: {c["text_primary"]};
         border: 1px solid {c["border_strong"]};
-        padding: 6px 8px;
-        border-radius: 5px;
+        padding: 8px 10px;
+        border-radius: 7px;
         font-size: 12px;
+    }}
+
+    QLabel[glossary="true"] {{
+        border-bottom: 1px dotted {c["border_strong"]};
+        padding-bottom: 1px;
+    }}
+
+    QLabel[glossary="true"]:hover {{
+        color: {c["accent"]};
+        border-bottom: 1px solid {c["accent"]};
     }}
 
     QFrame#panelSurface {{
@@ -443,6 +453,15 @@ def build_dark_stylesheet() -> str:
         selection-background-color: #0284C7;
         font-family: "{mono_font}";
         font-size: 11px;
+    }}
+
+    QTextBrowser {{
+        background-color: {c["bg_canvas"]};
+        color: {c["text_primary"]};
+        border: 1px solid {c["border"]};
+        border-radius: 6px;
+        padding: 6px 8px;
+        selection-background-color: #0284C7;
     }}
 
     QMenuBar {{

@@ -25,12 +25,12 @@ _PALETTE_SPECS: list[tuple[BlockType, str, str]] = [
     (
         BlockType.RX_ANTENNA,
         "Rx Antenna",
-        "Source TA, Grx, Si & RF frequency",
+        "Antenna noise temp, gain, signal & RF",
     ),
     (
         BlockType.DIPLEXER_OMT,
         "Diplexer / OMT",
-        "Feed diplexer, OMT & pol. mismatch",
+        "Feed loss, Tx/Rx isolation & polarization",
     ),
     (
         BlockType.LNA,
@@ -45,7 +45,7 @@ _PALETTE_SPECS: list[tuple[BlockType, str, str]] = [
     (
         BlockType.BANDPASS_FILTER,
         "Band-Pass Filter",
-        "RF image-reject or IF channel BPF",
+        "RF image-rejection or IF channel filter",
     ),
     (
         BlockType.CABLE,
@@ -60,7 +60,7 @@ _PALETTE_SPECS: list[tuple[BlockType, str, str]] = [
     (
         BlockType.LOCAL_OSCILLATOR,
         "Local Oscillator",
-        "LO reference feed for Mixer",
+        "Reference frequency source for Mixer",
     ),
     (
         BlockType.IF_AMPLIFIER,

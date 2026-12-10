@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from src.engine.calculator import ChainAnalysisResult
 from src.engine.constants import format_frequency
+from src.gui.glossary import bind_glossary, glossary_tooltip_html
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS, get_mono_font_family
 
 
@@ -64,20 +65,33 @@ class _KpiCard(QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(2)
 
-        self.title_lbl = QLabel(title.upper())
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(4)
+
+        self.title_lbl = QLabel(title)
+        self.title_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.title_lbl.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; letter-spacing: 0.6px; "
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.3px; "
             f"color: {COLORS['text_secondary']};"
         )
+        info_badge = QLabel("ⓘ")
+        info_badge.setStyleSheet(
+            f"font-size: 11px; color: {COLORS['text_muted']};"
+        )
+        top_row.addWidget(self.title_lbl, 1)
+        top_row.addWidget(info_badge)
+
         self.value_lbl = QLabel("—")
         self.value_lbl.setObjectName("monoTelemetry")
         self.value_lbl.setStyleSheet(
             f"font-size: 16px; font-weight: 700; color: {COLORS['text_primary']};"
         )
         self.sub_lbl = QLabel("Waiting for valid chain")
+        self.sub_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.sub_lbl.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
 
-        layout.addWidget(self.title_lbl)
+        layout.addLayout(top_row)
         layout.addWidget(self.value_lbl)
         layout.addWidget(self.sub_lbl)
 
@@ -96,37 +110,37 @@ class MetricsPanel(QWidget):
     _COLUMNS = [
         "#",
         "Stage",
-        "Type",
+        "Block Type",
         "Gain (dB)",
-        "Te (K)",
-        "NF (dB)",
-        "G_prev (dB)",
-        "ΔT_in (K)",
-        "Noise %",
-        "Cum. Tcomp (K)",
+        "Noise Temp (K)",
+        "Noise Fig. (dB)",
+        "Prev. Gain (dB)",
+        "Friis ΔT (K)",
+        "Noise Share",
+        "Cum. Noise (K)",
         "Cum. NF (dB)",
-        "P_sig (dBW)",
-        "P_noise (dBW)",
-        "SNR (dB)",
-        "Freq Out",
+        "Signal Out (dBW)",
+        "Noise Out (dBW)",
+        "SNR Out (dB)",
+        "Output Freq",
     ]
 
-    _COLUMN_TOOLTIPS = [
-        "Stage index along active signal chain (0 = Rx Antenna)",
-        "Block name in the receiver schematic",
-        "RF block category (Antenna, Diplexer/OMT, LNA, LNB, BPF, Cable, Mixer, IF Amp)",
-        "Stage power gain G_k in dB (negative for passive loss or conversion loss)",
-        "Equivalent input noise temperature Te_k (K); for cables Te = (L - 1) * T_phys",
-        "Stage Noise Figure NF_k = 10 * log10(1 + Te_k / T0) in dB (T0 = 290 K)",
-        "Cumulative upstream power gain prod_{i=1..k-1} G_i before this stage (dB)",
-        "Friis input-referred contribution ΔT_in = Te_k / prod_{i=1..k-1} G_i (K)",
-        "Percentage share of total receiver composite noise temperature T_comp (%)",
-        "Cumulative composite noise temperature T_comp up to this stage (K)",
-        "Cumulative composite Noise Figure NF_comp = 10 * log10(1 + T_comp / T0) (dB)",
-        "Signal power at stage output: P_sig,k = S_i * prod_{i=1..k} G_i (dBW)",
-        "Total thermal noise power at stage output: P_noise,k = k_B * T^(k) * B (dBW)",
-        "Signal-to-Noise Ratio at stage output: SNR_k = P_sig,k - P_noise,k (dB)",
-        "Carrier or intermediate frequency at stage output (Hz/MHz/GHz)",
+    _COLUMN_GLOSSARY_KEYS = [
+        "stage_index",
+        "stage_name",
+        "stage_type",
+        "stage_gain",
+        "stage_te",
+        "stage_nf",
+        "cum_gain_before",
+        "delta_t_in",
+        "noise_share",
+        "cum_tcomp",
+        "cum_nf",
+        "p_sig",
+        "p_noise",
+        "stage_snr",
+        "freq_out",
     ]
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -156,9 +170,12 @@ class MetricsPanel(QWidget):
         self.summary_strip_lbl = QLabel("No active simulation results.")
         self.summary_strip_lbl.setObjectName("monoTelemetry")
         self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+        hover_hint = QLabel("ⓘ Hover any metric or column header for its definition & LaTeX formula")
+        hover_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
         header_row.addWidget(self.arch_lbl)
         header_row.addSpacing(8)
         header_row.addWidget(self.summary_strip_lbl, 1)
+        header_row.addWidget(hover_hint)
         layout.addLayout(header_row)
 
         # 4x2 KPI Grid
@@ -166,59 +183,44 @@ class MetricsPanel(QWidget):
         kpi_grid.setSpacing(8)
 
         self.card_tcomp = _KpiCard(
-            "Composite Noise Temp (Tcomp)",
+            "Composite Noise Temp (T<sub>comp</sub>)",
             COLORS["accent"],
-            "Friis Composite Noise Temperature (K):\n"
-            "T_comp = Te1 + Te2/G1 + Te3/(G1*G2) + ...\n"
-            "F_comp = 1 + T_comp / T0  (T0 = 290 K)",
+            glossary_tooltip_html("t_comp"),
         )
         self.card_nfcomp = _KpiCard(
-            "Composite Noise Figure (NFcomp)",
+            "Composite Noise Figure (NF<sub>comp</sub>)",
             COLORS["info"],
-            "Composite Noise Figure (dB):\n"
-            "NF_comp = 10 * log10(F_comp)\n"
-            "where F_comp = 1 + T_comp / 290 K",
+            glossary_tooltip_html("nf_comp"),
         )
         self.card_tsys = _KpiCard(
-            "System Noise Temp (Tsys)",
+            "System Noise Temp (T<sub>sys</sub>)",
             COLORS["ok"],
-            "System Noise Temperature (K):\n"
-            "T_sys = T_A,eff + T_comp\n"
-            "Combines effective antenna sky/ground noise and receiver chain noise.",
+            glossary_tooltip_html("t_sys"),
         )
         self.card_gt = _KpiCard(
             "Figure of Merit (G/T)",
             "#A78BFA",
-            "Receiver Figure of Merit (dB/K):\n"
-            "G/T = G_rx,eff [dBi] - 10 * log10(T_sys)\n"
-            "Higher G/T indicates stronger satellite link sensitivity.",
+            glossary_tooltip_html("g_over_t"),
         )
         self.card_n0 = _KpiCard(
-            "Noise Spectral Density (N₀)",
+            "Noise Spectral Density (N<sub>0</sub>)",
             COLORS["warning"],
-            "Output Noise Power Spectral Density (dBW/Hz):\n"
-            "N0_out = k_B * T_sys * G_tot  [W/Hz]\n"
-            "where k_B = 1.380649e-23 J/K (-228.60 dBW/Hz/K).",
+            glossary_tooltip_html("n0"),
         )
         self.card_noise_pwr = _KpiCard(
-            "Total Noise Power (N)",
+            "Total Noise Power (N<sub>out</sub>)",
             COLORS["warning"],
-            "Total Output Thermal Noise Power (dBW / dBm):\n"
-            "N_out = N0_out * B = k_B * T_sys * B * G_tot",
+            glossary_tooltip_html("noise_power"),
         )
         self.card_snr = _KpiCard(
-            "SNR Out & Degradation (ΔSNR)",
+            "Output SNR &amp; Chain ΔSNR",
             COLORS["ok"],
-            "Output Signal-to-Noise Ratio & Chain Degradation (dB):\n"
-            "SNR_in = S_i / (k_B * T_A,eff * B)\n"
-            "SNR_out = S_out / N_out  |  ΔSNR = SNR_out - SNR_in",
+            glossary_tooltip_html("snr"),
         )
         self.card_gain = _KpiCard(
             "Net Chain Gain (G/L)",
             "#60A5FA",
-            "Net Cascaded Gain / Attenuation (dB):\n"
-            "G/L = sum(G_k [dB]) - sum(L_k [dB]) - L_A\n"
-            "C/N0 = S_out [dBW] - N0_out [dBW/Hz]",
+            glossary_tooltip_html("net_gain"),
         )
 
         cards = [
@@ -238,10 +240,7 @@ class MetricsPanel(QWidget):
         # LNA Comparison Card (shown whenever an active LNA is present in chain)
         self.lna_comparison_card = QFrame()
         self.lna_comparison_card.setObjectName("elevatedCard")
-        self.lna_comparison_card.setToolTip(
-            "Compares the active receiver chain against the same topology with LNA(s) bypassed:\n"
-            "ΔSNR_LNA = SNR_out(with LNA) - SNR_out(without LNA) = 10 * log10(T_sys,noLNA / T_sys,LNA)"
-        )
+        bind_glossary(self.lna_comparison_card, "lna_impact")
         self.lna_comparison_card.setStyleSheet(
             f"QFrame#elevatedCard {{ "
             f"background-color: #0D2229; "
@@ -269,6 +268,7 @@ class MetricsPanel(QWidget):
 
         self.lna_details_lbl = QLabel("")
         self.lna_details_lbl.setObjectName("monoTelemetry")
+        self.lna_details_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.lna_details_lbl.setWordWrap(True)
         self.lna_details_lbl.setStyleSheet(f"color: {COLORS['text_primary']}; font-size: 12px;")
         lna_layout.addWidget(self.lna_details_lbl)
@@ -288,10 +288,10 @@ class MetricsPanel(QWidget):
 
         self.stage_table = QTableWidget(0, len(self._COLUMNS))
         self.stage_table.setHorizontalHeaderLabels(self._COLUMNS)
-        for col_idx, tip in enumerate(self._COLUMN_TOOLTIPS):
+        for col_idx, glossary_key in enumerate(self._COLUMN_GLOSSARY_KEYS):
             hdr_item = self.stage_table.horizontalHeaderItem(col_idx)
             if hdr_item is not None:
-                hdr_item.setToolTip(tip)
+                hdr_item.setToolTip(glossary_tooltip_html(glossary_key))
         self.stage_table.setAlternatingRowColors(True)
         self.stage_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.stage_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -344,7 +344,7 @@ class MetricsPanel(QWidget):
         # Populate 8 KPI cards
         self.card_tcomp.set_values(
             f"{_fmt(result.t_comp_k)} K",
-            f"Fcomp = {_fmt(result.f_comp_linear, 4)} (receiver only)",
+            f"F<sub>comp</sub> = {_fmt(result.f_comp_linear, 4)} (receiver only)",
             COLORS["accent"],
         )
         self.card_nfcomp.set_values(
@@ -354,12 +354,12 @@ class MetricsPanel(QWidget):
         )
         self.card_tsys.set_values(
             f"{_fmt(result.t_sys_k)} K",
-            f"TA = {_fmt(result.antenna_temp_k)} K + Tcomp = {_fmt(result.t_comp_k)} K",
+            f"T<sub>A,eff</sub> = {_fmt(result.antenna_temp_k)} K + T<sub>comp</sub> = {_fmt(result.t_comp_k)} K",
             COLORS["ok"],
         )
         self.card_gt.set_values(
             f"{_fmt(result.g_over_t_db_k)} dB/K",
-            f"Ant Gain G = {_fmt(result.antenna_gain_dbi)} dBi",
+            f"Antenna Gain G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} dBi",
             "#C4B5FD",
         )
         self.card_n0.set_values(
@@ -375,13 +375,13 @@ class MetricsPanel(QWidget):
         snr_color = COLORS["ok"] if result.snr_out_db >= 10.0 else COLORS["warning"]
         self.card_snr.set_values(
             f"{_fmt(result.snr_out_db)} dB",
-            f"SNRin = {_fmt(result.snr_in_db)} dB | ΔSNR = {_fmt(result.delta_snr_chain_db, signed=True)} dB",
+            f"SNR<sub>in</sub> = {_fmt(result.snr_in_db)} dB | ΔSNR = {_fmt(result.delta_snr_chain_db, signed=True)} dB",
             snr_color,
         )
         gain_color = COLORS["ok"] if result.total_gain_db >= 0.0 else COLORS["warning"]
         self.card_gain.set_values(
             f"{_fmt(result.total_gain_db, signed=True)} dB",
-            f"Sout = {_fmt(result.signal_out_dbw)} dBW ({_fmt(result.signal_out_dbm)} dBm)",
+            f"S<sub>out</sub> = {_fmt(result.signal_out_dbw)} dBW ({_fmt(result.signal_out_dbm)} dBm)",
             gain_color,
         )
 
@@ -400,13 +400,13 @@ class MetricsPanel(QWidget):
                 f"SNR Gain with LNA: {_fmt(comp.delta_snr_lna_db, signed=True)} dB"
             )
             self.lna_details_lbl.setText(
-                f"NFcomp: {_fmt(comp.with_lna_nf_comp_db)} dB (with LNA) vs "
-                f"{_fmt(comp.without_lna_nf_comp_db)} dB (no LNA) [Δ = {_fmt(comp.delta_nf_db, signed=True)} dB]  |  "
-                f"Tcomp: {_fmt(comp.with_lna_t_comp_k)} K vs {_fmt(comp.without_lna_t_comp_k)} K\n"
-                f"Tsys: {_fmt(comp.with_lna_t_sys_k)} K vs {_fmt(comp.without_lna_t_sys_k)} K "
-                f"[Δ = {_fmt(comp.delta_tsys_k, signed=True)} K]  |  "
-                f"SNRout: {_fmt(comp.with_lna_snr_out_db)} dB vs {_fmt(comp.without_lna_snr_out_db)} dB  |  "
-                f"G/T: {_fmt(comp.with_lna_g_over_t_db_k)} vs {_fmt(comp.without_lna_g_over_t_db_k)} dB/K"
+                f"<b>NF<sub>comp</sub>:</b> {_fmt(comp.with_lna_nf_comp_db)} dB (with LNA) vs "
+                f"{_fmt(comp.without_lna_nf_comp_db)} dB (no LNA) [Δ = {_fmt(comp.delta_nf_db, signed=True)} dB] &nbsp;|&nbsp; "
+                f"<b>T<sub>comp</sub>:</b> {_fmt(comp.with_lna_t_comp_k)} K vs {_fmt(comp.without_lna_t_comp_k)} K<br>"
+                f"<b>T<sub>sys</sub>:</b> {_fmt(comp.with_lna_t_sys_k)} K vs {_fmt(comp.without_lna_t_sys_k)} K "
+                f"[Δ = {_fmt(comp.delta_tsys_k, signed=True)} K] &nbsp;|&nbsp; "
+                f"<b>SNR<sub>out</sub>:</b> {_fmt(comp.with_lna_snr_out_db)} dB vs {_fmt(comp.without_lna_snr_out_db)} dB &nbsp;|&nbsp; "
+                f"<b>G/T:</b> {_fmt(comp.with_lna_g_over_t_db_k)} vs {_fmt(comp.without_lna_g_over_t_db_k)} dB/K"
             )
 
         # Stage-by-Stage Table

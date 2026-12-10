@@ -62,6 +62,7 @@ from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
 from src.gui.dialogs import AboutDialog, FormulaReferenceDialog
 from src.gui.history import TopologyHistory
+from src.gui.math_render import render_report_equations_pngs
 from src.gui.panels.charts_panel import ChartsPanel
 from src.gui.panels.diagnostics_panel import DiagnosticsPanel
 from src.gui.panels.inspector_panel import InspectorPanel
@@ -651,6 +652,7 @@ class MainWindow(QMainWindow):
         chart_imgs = self.charts_panel.render_views_png_bytes(
             view_indices=self._report_chart_indices(), dpi=140
         )
+        eq_imgs = render_report_equations_pngs()
         write_lab_report_html(
             target,
             self.scene.topology,
@@ -658,6 +660,7 @@ class MainWindow(QMainWindow):
             self.last_report,
             schematic_png_bytes=schematic_png,
             chart_images=chart_imgs,
+            equation_images=eq_imgs,
             app_name=APP_NAME,
             app_version=APP_VERSION,
         )
@@ -674,12 +677,14 @@ class MainWindow(QMainWindow):
         chart_imgs = self.charts_panel.render_views_png_bytes(
             view_indices=self._report_chart_indices(), dpi=140
         )
+        eq_imgs = render_report_equations_pngs()
         html_text = build_lab_report_html(
             self.scene.topology,
             self.last_analysis,
             self.last_report,
             schematic_png_bytes=schematic_png,
             chart_images=chart_imgs,
+            equation_images=eq_imgs,
             app_name=APP_NAME,
             app_version=APP_VERSION,
             qt_pdf_mode=True,

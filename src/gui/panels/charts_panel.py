@@ -11,6 +11,7 @@ from typing import Optional, Sequence
 import matplotlib
 
 matplotlib.use("QtAgg")
+matplotlib.rcParams["mathtext.fontset"] = "stix"
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 import numpy as np
@@ -36,6 +37,7 @@ from src.engine.models import (
     ReceiverTopology,
     RxAntennaBlock,
 )
+from src.gui.glossary import bind_glossary, make_glossary_label
 from src.gui.theme import BLOCK_COLORS, COLORS
 
 
@@ -80,14 +82,14 @@ class ChartsPanel(QWidget):
         bar_layout.addWidget(view_lbl)
 
         self.chart_combo = QComboBox()
-        self.chart_combo.setMinimumWidth(290)
-        self.chart_combo.addItem("Noise Contribution & T_sys Cascade")
-        self.chart_combo.addItem("SNR & Signal/Noise Power Cascade")
-        self.chart_combo.addItem("LNA Gain Sweep (T_sys & ΔSNR vs. G_LNA)")
-        self.chart_combo.addItem("With LNA vs. Without LNA Comparison")
+        self.chart_combo.setMinimumWidth(310)
+        self.chart_combo.addItem("Per-Stage Noise Contribution & System Temp Cascade")
+        self.chart_combo.addItem("SNR & Signal / Noise Power Progression")
+        self.chart_combo.addItem("LNA / LNB Gain Sweep (System Temp & SNR Gain)")
+        self.chart_combo.addItem("With LNA vs. Without LNA Performance Comparison")
         bar_layout.addWidget(self.chart_combo)
 
-        self.hyp_lna_nf_label = QLabel("Hypothetical LNA NF:")
+        self.hyp_lna_nf_label = make_glossary_label("Hypothetical LNA NF:", "stage_nf")
         self.hyp_lna_nf_label.setStyleSheet(
             f"color: {COLORS['text_secondary']}; font-size: 12px;"
         )
@@ -97,9 +99,7 @@ class ChartsPanel(QWidget):
         self.hyp_lna_nf_spin.setSingleStep(0.1)
         self.hyp_lna_nf_spin.setSuffix(" dB")
         self.hyp_lna_nf_spin.setValue(1.5)
-        self.hyp_lna_nf_spin.setToolTip(
-            "Noise Figure of hypothetical front-end LNA for gain sweep"
-        )
+        bind_glossary(self.hyp_lna_nf_spin, "stage_nf")
 
         bar_layout.addSpacing(10)
         bar_layout.addWidget(self.hyp_lna_nf_label)
@@ -285,7 +285,7 @@ class ChartsPanel(QWidget):
         ax1.set_yticks(y_pos)
         ax1.set_yticklabels(labels)
         ax1.invert_yaxis()
-        ax1.set_xlabel("Input-Referred Noise Contribution ΔT_in (K)")
+        ax1.set_xlabel(r"Input-Referred Noise Contribution $\Delta T_{\mathrm{in}}$ (K)")
         ax1.set_title("Per-Stage Friis Noise Contribution")
 
         max_c = max(contribs) if contribs else 0.0
@@ -303,7 +303,7 @@ class ChartsPanel(QWidget):
             )
 
         # Cumulative T_comp and T_sys trajectory
-        x_labels = ["TA"] + [_truncate_label(st.block_name, 10) for st in stages]
+        x_labels = [r"$T_A$"] + [_truncate_label(st.block_name, 10) for st in stages]
         x_idx = np.arange(len(x_labels))
         t_comp_vals = [0.0] + [
             st.cumulative_t_comp_k if math.isfinite(st.cumulative_t_comp_k) else 0.0
@@ -318,7 +318,7 @@ class ChartsPanel(QWidget):
             marker="o",
             linewidth=2.0,
             color=COLORS["ok"],
-            label=f"T_sys ({analysis.t_sys_k:.1f} K)",
+            label=rf"$T_{{\mathrm{{sys}}}}$ ({analysis.t_sys_k:.1f} K)",
         )
         ax2.plot(
             x_idx,
@@ -327,13 +327,13 @@ class ChartsPanel(QWidget):
             linestyle="--",
             linewidth=1.8,
             color=COLORS["accent"],
-            label=f"T_comp ({analysis.t_comp_k:.1f} K)",
+            label=rf"$T_{{\mathrm{{comp}}}}$ ({analysis.t_comp_k:.1f} K)",
         )
         ax2.fill_between(x_idx, t_comp_vals, t_sys_vals, alpha=0.12, color=COLORS["ok"])
         ax2.set_xticks(x_idx)
         ax2.set_xticklabels(x_labels, rotation=18, ha="right")
         ax2.set_ylabel("Temperature (K)")
-        ax2.set_title("Cumulative T_comp & System Temp T_sys")
+        ax2.set_title(r"Cumulative $T_{\mathrm{comp}}$ & System Temp $T_{\mathrm{sys}}$")
         self._style_legend(ax2, loc="upper left")
 
     # ------------------------------------------------------------------
@@ -366,7 +366,7 @@ class ChartsPanel(QWidget):
                     linestyle=":",
                     linewidth=1.3,
                     color=COLORS["text_secondary"],
-                    label=f"SNR_in = {analysis.snr_in_db:.2f} dB",
+                    label=rf"$\mathrm{{SNR}}_{{\mathrm{{in}}}} = {analysis.snr_in_db:.2f}$ dB",
                 )
             for xi, yi in zip(x_idx, snr_vals):
                 ax1.annotate(
@@ -386,14 +386,14 @@ class ChartsPanel(QWidget):
                 if math.isfinite(analysis.delta_snr_chain_db)
                 else "—"
             )
-            ax1.set_title(f"SNR Cascade (ΔSNR = {delta_txt})")
+            ax1.set_title(rf"SNR Cascade ($\Delta\mathrm{{SNR}} =$ {delta_txt})")
             self._style_legend(ax1, loc="best")
         else:
             ax1.set_title("SNR Cascade")
             ax1.text(
                 0.5,
                 0.5,
-                "SNR = +∞ dB\n(Noiseless 0 K system)",
+                r"$\mathrm{SNR} = +\infty\ \mathrm{dB}$" + "\n(Noiseless 0 K system)",
                 ha="center",
                 va="center",
                 fontsize=10.0,
@@ -430,7 +430,7 @@ class ChartsPanel(QWidget):
             ax2.text(
                 0.5,
                 0.15,
-                "Noise Power N = -∞ dBW (T = 0 K)",
+                r"Noise Power $N = -\infty\ \mathrm{dBW}\ (T = 0\ \mathrm{K})$",
                 ha="center",
                 va="center",
                 fontsize=8.5,
@@ -604,13 +604,13 @@ class ChartsPanel(QWidget):
         label = str(sweep["label"])
         stage_tag = "LNB" if sweep.get("is_lnb") else "LNA"
 
-        ax1.plot(gains, tsys, linewidth=2.2, color=COLORS["accent"], label="T_sys (K)")
+        ax1.plot(gains, tsys, linewidth=2.2, color=COLORS["accent"], label=r"$T_{\mathrm{sys}}$ (K)")
         ax1.axhline(
             t_sys_min,
             linestyle="--",
             linewidth=1.4,
             color=COLORS["ok"],
-            label=f"Asymptote TA + Te,{stage_tag} = {t_sys_min:.1f} K",
+            label=rf"Asymptote $T_A + T_{{e,\mathrm{{{stage_tag}}}}} = {t_sys_min:.1f}$ K",
         )
         if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
             og = float(sweep["orig_gain_db"])
@@ -625,16 +625,16 @@ class ChartsPanel(QWidget):
                     edgecolors="#FFFFFF",
                     label=f"Current ({og:.1f} dB, {ot:.1f} K)",
                 )
-        ax1.set_xlabel(f"{stage_tag} Gain G_{stage_tag} (dB)")
-        ax1.set_ylabel("System Noise Temp T_sys (K)")
-        ax1.set_title(f"T_sys vs. Gain — {label}")
+        ax1.set_xlabel(rf"{stage_tag} Gain $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
+        ax1.set_ylabel(r"System Noise Temp $T_{\mathrm{sys}}$ (K)")
+        ax1.set_title(rf"$T_{{\mathrm{{sys}}}}$ vs. Gain — {label}")
         self._style_legend(ax1, loc="best")
 
         finite_pairs = [(g, d) for g, d in zip(gains, dsnr) if math.isfinite(d)]
         if finite_pairs:
             fg = [p[0] for p in finite_pairs]
             fd = [p[1] for p in finite_pairs]
-            ax2.plot(fg, fd, linewidth=2.2, color=COLORS["ok"], label=f"ΔSNR vs. No-{stage_tag}")
+            ax2.plot(fg, fd, linewidth=2.2, color=COLORS["ok"], label=rf"$\Delta\mathrm{{SNR}}$ vs. No-{stage_tag}")
             if math.isfinite(max_dsnr):
                 ax2.axhline(
                     max_dsnr,
@@ -656,8 +656,8 @@ class ChartsPanel(QWidget):
                         edgecolors="#FFFFFF",
                         label=f"Current ({og:.1f} dB, {od:+.2f} dB)",
                     )
-            ax2.set_xlabel(f"{stage_tag} Gain G_{stage_tag} (dB)")
-            ax2.set_ylabel("SNR Improvement ΔSNR (dB)")
+            ax2.set_xlabel(rf"{stage_tag} Gain $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
+            ax2.set_ylabel(r"SNR Improvement $\Delta\mathrm{SNR}$ (dB)")
             ax2.set_title(f"Output SNR Improvement vs. {stage_tag} Gain")
             self._style_legend(ax2, loc="best")
         else:
@@ -665,7 +665,7 @@ class ChartsPanel(QWidget):
             ax2.text(
                 0.5,
                 0.5,
-                "ΔSNR undefined (infinite baseline SNR at 0 K).",
+                r"$\Delta\mathrm{SNR}$ undefined (infinite baseline SNR at 0 K).",
                 ha="center",
                 va="center",
                 fontsize=9.5,
@@ -692,7 +692,7 @@ class ChartsPanel(QWidget):
         self._style_axes(ax2)
 
         # Left: Noise Temperatures (T_comp, T_sys)
-        labels_t = ["T_comp (K)", "T_sys (K)"]
+        labels_t = [r"$T_{\mathrm{comp}}$ (K)", r"$T_{\mathrm{sys}}$ (K)"]
         with_t = [comp.with_lna_t_comp_k, comp.with_lna_t_sys_k]
         without_t = [comp.without_lna_t_comp_k, comp.without_lna_t_sys_k]
         x_t = np.arange(len(labels_t))
@@ -723,9 +723,9 @@ class ChartsPanel(QWidget):
 
         # Right: dB Metrics (NF_comp, SNR_out, G/T) guarding inf values cleanly
         candidates = [
-            ("NF_comp (dB)", comp.with_lna_nf_comp_db, comp.without_lna_nf_comp_db),
-            ("SNR_out (dB)", comp.with_lna_snr_out_db, comp.without_lna_snr_out_db),
-            ("G/T (dB/K)", comp.with_lna_g_over_t_db_k, comp.without_lna_g_over_t_db_k),
+            (r"$\mathrm{NF}_{\mathrm{comp}}$ (dB)", comp.with_lna_nf_comp_db, comp.without_lna_nf_comp_db),
+            (r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)", comp.with_lna_snr_out_db, comp.without_lna_snr_out_db),
+            (r"$G/T$ (dB/K)", comp.with_lna_g_over_t_db_k, comp.without_lna_g_over_t_db_k),
         ]
         valid = [
             (lbl, wv, wov)
@@ -738,13 +738,13 @@ class ChartsPanel(QWidget):
             if math.isfinite(comp.delta_snr_lna_db)
             else "—"
         )
-        ax2.set_title(f"NF, SNR & G/T Impact (ΔSNR = {delta_txt})")
+        ax2.set_title(rf"$\mathrm{{NF}}$, $\mathrm{{SNR}}$ & $G/T$ Impact ($\Delta\mathrm{{SNR}} =$ {delta_txt})")
 
         if not valid:
             ax2.text(
                 0.5,
                 0.5,
-                "Comparison metrics contain non-finite (±∞) values at 0 K.",
+                r"Comparison metrics contain non-finite ($\pm\infty$) values at 0 K.",
                 ha="center",
                 va="center",
                 fontsize=9.5,
