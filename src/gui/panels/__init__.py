@@ -1,1 +1,1 @@
-"""Dockable side and bottom panels for Project Satellite GUI."""
+"""Dockable side and bottom panels for KelvinRF GUI."""

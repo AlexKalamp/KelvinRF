@@ -5,9 +5,11 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 import pytest
 
+from src import APP_NAME
 from src.engine import (
     LNABlock,
     ReceiverTopology,
@@ -178,4 +180,20 @@ class TestMainWindowExportMenusAndShortcuts:
         assert win.bottom_tabs.currentIndex() == 3
         win.act_tab_metrics.trigger()
         assert win.bottom_tabs.currentIndex() == 0
+        win.close()
+
+    def test_branding_and_icon_rendering(self, qapp: QApplication) -> None:
+        win = MainWindow()
+        qapp.processEvents()
+
+        assert APP_NAME == "KelvinRF"
+        assert win.windowTitle().startswith("KelvinRF — ")
+        assert win.act_about.text() == "&About KelvinRF"
+
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "icon.svg"
+        assert icon_path.is_file()
+        icon = QIcon(str(icon_path))
+        pixmap = icon.pixmap(64, 64)
+        assert not pixmap.isNull()
+        assert pixmap.width() > 0 and pixmap.height() > 0
         win.close()

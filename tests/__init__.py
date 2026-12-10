@@ -1,1 +1,1 @@
-"""Unit test package for Project Satellite."""
+"""Unit test package for KelvinRF."""

@@ -1,4 +1,4 @@
-"""Application entry point for Project Satellite RF Receiver Workbench."""
+"""Application entry point for KelvinRF RF Receiver Workbench."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
+from src import APP_NAME
 from src.gui import configure_qt_plugins
 from src.gui.main_window import MainWindow
 from src.gui.theme import apply_theme
@@ -21,7 +22,7 @@ def main() -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication(sys.argv)
-    app.setApplicationName("Project Satellite")
+    app.setApplicationName(APP_NAME)
     app.setOrganizationName("Satellite Communications Lab")
 
     apply_theme(app)

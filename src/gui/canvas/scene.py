@@ -30,7 +30,7 @@ from src.gui.theme import BLOCK_LABELS, COLORS
 from .block_item import BlockGraphicsItem, GRID_SIZE, PortItem, PortRole
 from .wire_item import TempWireItem, WireGraphicsItem
 
-BLOCK_MIME_TYPE = "application/x-satellite-block-type"
+BLOCK_MIME_TYPE = "application/x-kelvinrf-block-type"
 
 
 def _snap_point(pt: QPointF) -> QPointF:

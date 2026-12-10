@@ -1,4 +1,4 @@
-# Project Satellite — Receiver Noise & Link Margin Workbench
+# KelvinRF — Receiver Noise & Link Margin Workbench
 
 ## Implementation Progress
 

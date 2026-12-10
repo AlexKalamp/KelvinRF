@@ -1,4 +1,4 @@
-"""PySide6 graphical user interface for Project Satellite."""
+"""PySide6 graphical user interface for KelvinRF."""
 
 from __future__ import annotations
 

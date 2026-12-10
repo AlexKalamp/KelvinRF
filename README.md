@@ -1,6 +1,6 @@
-<img src="assets/icon.svg" width="64" height="64" alt="Project Satellite">
+<img src="assets/icon.svg" width="64" height="64" alt="KelvinRF">
 
-# Project Satellite — RF Receiver Noise & Link Margin Workbench
+# KelvinRF — RF Receiver Noise & Link Margin Workbench
 
 A cross-platform (**macOS** & **Windows**) desktop RF workbench written in Python for modeling **cascode satellite receiver topologies**, computing electronic and thermal noise along the receive chain, tracking frequency downconversion, diagnosing design flaws, and solving worked theory & inverse LNA sizing problems in real time.
 
@@ -38,7 +38,7 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench written in Pytho
 ## Project Architecture
 
 ```text
-project-satellite/
+KelvinRF/
 ├── main.py                       # Cross-platform HiDPI launcher
 ├── requirements.txt              # Python dependencies
 ├── assets/icon.svg               # Application icon

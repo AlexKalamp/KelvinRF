@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src import APP_NAME
 from src.engine.calculator import ChainAnalysisResult, StageMetrics, analyze_topology
 from src.engine.models import (
     BlockType,
@@ -52,7 +53,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Project Satellite — Receiver Noise & Link Margin Workbench")
+        self.setWindowTitle(f"{APP_NAME} — Receiver Noise & Link Margin Workbench")
         self.resize(1420, 880)
 
         self.last_analysis: Optional[ChainAnalysisResult] = None
@@ -315,7 +316,7 @@ class MainWindow(QMainWindow):
         self.help_menu = mb.addMenu("&Help")
         self.act_shortcuts = QAction("&Keyboard Shortcuts && Quick Guide", self)
         self.act_shortcuts.setShortcut(QKeySequence("F1"))
-        self.act_about = QAction("&About Project Satellite", self)
+        self.act_about = QAction(f"&About {APP_NAME}", self)
         self.help_menu.addAction(self.act_shortcuts)
         self.help_menu.addSeparator()
         self.help_menu.addAction(self.act_about)
@@ -367,7 +368,7 @@ class MainWindow(QMainWindow):
         self.scenarios_panel.loadTopologyRequested.connect(self.load_custom_topology)
 
     def _update_window_title(self) -> None:
-        title = f"Project Satellite — {self.scene.topology.name}"
+        title = f"{APP_NAME} — {self.scene.topology.name}"
         if self._current_file_path is not None:
             title += f" [{self._current_file_path.name}]"
         self.setWindowTitle(title)
@@ -513,13 +514,13 @@ class MainWindow(QMainWindow):
 
     def _show_about_dialog(self) -> None:
         about_text = (
-            "<h3>Project Satellite</h3>"
+            f"<h3>{APP_NAME}</h3>"
             "<p>Interactive RF Satellite Receiver Noise &amp; Link Margin Workbench "
             "supporting Single &amp; Dual Downconversion cascode chains, Friis noise figure "
             "analysis, G/T, SNR degradation, LNA sizing, and diagnostic checks.</p>"
             "<p>Cross-platform PySide6 + Matplotlib architecture with a pure-Python simulation core.</p>"
         )
-        QMessageBox.about(self, "About Project Satellite", about_text)
+        QMessageBox.about(self, f"About {APP_NAME}", about_text)
 
     def load_preset(self, preset_id: str) -> None:
         """Load a built-in preset topology onto the canvas and fit the view."""
