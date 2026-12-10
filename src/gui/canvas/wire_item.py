@@ -88,6 +88,7 @@ class WireGraphicsItem(QGraphicsPathItem):
         self._diag_tooltip: str = ""
         self._arrow_poly = QPolygonF()
         self._label_pos = QPointF()
+        self._tight_pill: bool = False
         self._label_font = QFont(get_mono_font_family(), 8)
         self._label_font.setWeight(QFont.Weight.DemiBold)
 
@@ -101,6 +102,9 @@ class WireGraphicsItem(QGraphicsPathItem):
         if self._label != text:
             self.prepareGeometryChange()
             self._label = text
+            self._update_pill_clearance(
+                self.source_port.scenePos(), self.target_port.scenePos()
+            )
             self.update()
 
     def set_diagnostic_status(
@@ -125,6 +129,17 @@ class WireGraphicsItem(QGraphicsPathItem):
         if math.hypot(p2.x() - tangent_pt.x(), p2.y() - tangent_pt.y()) < 1e-3:
             tangent_pt = c2
         self._arrow_poly = _make_arrowhead(p2, tangent_pt, size=9.5)
+        self._update_pill_clearance(p1, p2)
+
+    def _update_pill_clearance(self, p1: QPointF, p2: QPointF) -> None:
+        if self._label and self.kind == ConnectionKind.SIGNAL:
+            fm = QFontMetricsF(self._label_font)
+            w = max(46.0, fm.horizontalAdvance(self._label) + 14.0)
+            self._tight_pill = abs(p2.x() - p1.x()) < (w + 8.0)
+            self.setZValue(2.0 if self._tight_pill else 0.0)
+        else:
+            self._tight_pill = False
+            self.setZValue(0.0)
 
     def distance_to_point(self, scene_pos: QPointF) -> float:
         """Return approximate minimum distance in pixels from scene_pos to the curve."""
@@ -145,9 +160,14 @@ class WireGraphicsItem(QGraphicsPathItem):
         text_w = fm.horizontalAdvance(self._label)
         w = max(46.0, text_w + 14.0)
         h = 20.0
+        y_top = (
+            self._label_pos.y() - h - 5.0
+            if self._tight_pill
+            else self._label_pos.y() - h / 2.0
+        )
         return QRectF(
             self._label_pos.x() - w / 2.0,
-            self._label_pos.y() - h / 2.0,
+            y_top,
             w,
             h,
         )

@@ -6,7 +6,7 @@ import html
 import math
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -171,31 +171,31 @@ class ScenariosPanel(QWidget):
         return [
             L("Configuration", "Διάταξη"),
             "Fcomp",
-            "NFcomp (dB)",
+            "NF (dB)",
             "Tcomp (K)",
             "Tsys (K)",
-            L("SNR Out (dB)", "SNR Εξόδου (dB)"),
+            "SNR (dB)",
             "G/T (dB/K)",
         ]
 
     def retranslate_ui(self) -> None:
         """Refresh tabs, group boxes, form labels, buttons, table headers, and solutions."""
         self.scenario_tabs.setTabText(
-            0, L("1. Cascaded Stages (Friis & Stage-1 Gain)", "1. Βαθμίδες σε Διαδοχή (Friis & Απολαβή G1)")
+            0, L("1. Cascaded Stages (Friis && Stage-1 Gain)", "1. Βαθμίδες σε Διαδοχή (Friis && Απολαβή G1)")
         )
         self.scenario_tabs.setTabText(
             1, L("2. LNA Placement vs. Lossy Line", "2. Τοποθέτηση LNA vs. Γραμμή Απωλειών")
         )
         self.scenario_tabs.setTabText(
-            2, L("3. Output SNR & Inverse LNA Sizing", "3. SNR Εξόδου & Αντίστροφος Υπολογισμός LNA")
+            2, L("3. Output SNR && Inverse LNA Sizing", "3. SNR Εξόδου && Αντίστροφος Υπολογισμός LNA")
         )
 
         # Scenario 1 static widgets
         self._s1_left_box.setTitle(
-            L("Cascaded Stages & Target Specification", "Βαθμίδες σε Διαδοχή & Στόχος")
+            L("Cascaded Stages && Target Specification", "Βαθμίδες σε Διαδοχή && Στόχος")
         )
         self._s1_right_box.setTitle(
-            L("Composite Noise Temperature & Inverse G1 Solution", "Σύνθετη Θερμοκρασία Θορύβου & Λύση G1")
+            L("Composite Noise Temperature && Inverse G1 Solution", "Σύνθετη Θερμοκρασία Θορύβου && Λύση G1")
         )
         self.s1_stages_table.setHorizontalHeaderLabels(self._s1_headers())
         self.s1_add_btn.setText(L("+ Add Stage", "+ Προσθήκη Βαθμίδας"))
@@ -210,10 +210,10 @@ class ScenariosPanel(QWidget):
 
         # Scenario 2 static widgets
         self._s2_left_box.setTitle(
-            L("Preamplifier, Lossy Line & Receiver Inputs", "Είσοδοι Προενισχυτή, Γραμμής Απωλειών & Δέκτη")
+            L("Preamplifier, Lossy Line && Receiver Inputs", "Είσοδοι Προενισχυτή, Γραμμής Απωλειών && Δέκτη")
         )
         self._s2_right_box.setTitle(
-            L("3-Topology Comparison & Friis Derivation", "Σύγκριση 3 Διατάξεων & Παραγωγή Friis")
+            L("3-Topology Comparison && Friis Derivation", "Σύγκριση 3 Διατάξεων && Παραγωγή Friis")
         )
         for lbl, (en_txt, el_txt) in self._retranslatable_labels:
             lbl.setText(L(en_txt, el_txt))
@@ -227,10 +227,10 @@ class ScenariosPanel(QWidget):
 
         # Scenario 3 static widgets
         self._s3_left_box.setTitle(
-            L("Link, Feed Line, Receiver & Target ΔSNR", "Ζεύξη, Γραμμή Τροφοδοσίας, Δέκτης & Στόχος ΔSNR")
+            L("Link, Feed Line, Receiver && Target ΔSNR", "Ζεύξη, Γραμμή Τροφοδοσίας, Δέκτης && Στόχος ΔSNR")
         )
         self._s3_right_box.setTitle(
-            L("Feasibility & Inverse LNA Gain Solution", "Εφικτότητα & Αντίστροφη Λύση Απολαβής LNA")
+            L("Feasibility && Inverse LNA Gain Solution", "Εφικτότητα && Αντίστροφη Λύση Απολαβής LNA")
         )
         self.s3_solve_btn.setText(L("Solve LNA Gain", "Υπολογισμός Απολαβής LNA"))
         self.s3_load_baseline_btn.setText(L("Load Baseline (No LNA)", "Φόρτωση Βάσης (Χωρίς LNA)"))
@@ -248,7 +248,7 @@ class ScenariosPanel(QWidget):
         self.scenario_tabs = QTabWidget()
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_1_tab()),
-            L("1. Cascaded Stages (Friis & Stage-1 Gain)", "1. Βαθμίδες σε Διαδοχή (Friis & Απολαβή G1)"),
+            L("1. Cascaded Stages (Friis && Stage-1 Gain)", "1. Βαθμίδες σε Διαδοχή (Friis && Απολαβή G1)"),
         )
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_2_tab()),
@@ -256,7 +256,7 @@ class ScenariosPanel(QWidget):
         )
         self.scenario_tabs.addTab(
             self._wrap_scroll(self._build_scenario_3_tab()),
-            L("3. Output SNR & Inverse LNA Sizing", "3. SNR Εξόδου & Αντίστροφος Υπολογισμός LNA"),
+            L("3. Output SNR && Inverse LNA Sizing", "3. SNR Εξόδου && Αντίστροφος Υπολογισμός LNA"),
         )
         root.addWidget(self.scenario_tabs)
 
@@ -285,7 +285,7 @@ class ScenariosPanel(QWidget):
 
         # Left column: Editable stages table + target + actions
         left_box = QGroupBox(
-            L("Cascaded Stages & Target Specification", "Βαθμίδες σε Διαδοχή & Στόχος")
+            L("Cascaded Stages && Target Specification", "Βαθμίδες σε Διαδοχή && Στόχος")
         )
         self._s1_left_box = left_box
         left_layout = QVBoxLayout(left_box)
@@ -320,6 +320,7 @@ class ScenariosPanel(QWidget):
 
         target_form = QFormLayout()
         self.s1_target_pct_spin = QDoubleSpinBox()
+        self.s1_target_pct_spin.setLocale(QLocale.c())
         self.s1_target_pct_spin.setRange(0.1, 500.0)
         self.s1_target_pct_spin.setDecimals(2)
         self.s1_target_pct_spin.setSingleStep(1.0)
@@ -351,7 +352,7 @@ class ScenariosPanel(QWidget):
 
         # Right column: Result summary + step-by-step LaTeX derivation
         right_box = QGroupBox(
-            L("Composite Noise Temperature & Inverse G1 Solution", "Σύνθετη Θερμοκρασία Θορύβου & Λύση G1")
+            L("Composite Noise Temperature && Inverse G1 Solution", "Σύνθετη Θερμοκρασία Θορύβου && Λύση G1")
         )
         self._s1_right_box = right_box
         right_layout = QVBoxLayout(right_box)
@@ -409,7 +410,7 @@ class ScenariosPanel(QWidget):
 
         # Left column: Parameters + quick presets + load triggers
         left_box = QGroupBox(
-            L("Preamplifier, Lossy Line & Receiver Inputs", "Είσοδοι Προενισχυτή, Γραμμής Απωλειών & Δέκτη")
+            L("Preamplifier, Lossy Line && Receiver Inputs", "Είσοδοι Προενισχυτή, Γραμμής Απωλειών && Δέκτη")
         )
         self._s2_left_box = left_box
         left_layout = QVBoxLayout(left_box)
@@ -420,6 +421,7 @@ class ScenariosPanel(QWidget):
 
         def _make_spin(lo: float, hi: float, val: float, suffix: str, dec: int = 2) -> QDoubleSpinBox:
             sp = QDoubleSpinBox()
+            sp.setLocale(QLocale.c())
             sp.setRange(lo, hi)
             sp.setDecimals(dec)
             sp.setSingleStep(0.5 if dec <= 2 else 0.05)
@@ -497,7 +499,7 @@ class ScenariosPanel(QWidget):
 
         # Right column: 3-way comparison table + LaTeX steps
         right_box = QGroupBox(
-            L("3-Topology Comparison & Friis Derivation", "Σύγκριση 3 Διατάξεων & Παραγωγή Friis")
+            L("3-Topology Comparison && Friis Derivation", "Σύγκριση 3 Διατάξεων && Παραγωγή Friis")
         )
         self._s2_right_box = right_box
         right_layout = QVBoxLayout(right_box)
@@ -517,8 +519,8 @@ class ScenariosPanel(QWidget):
         self.s2_compare_table.verticalHeader().setVisible(False)
         self.s2_compare_table.setMinimumHeight(112)
         s2_hdr = self.s2_compare_table.horizontalHeader()
-        s2_hdr.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        s2_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        s2_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        s2_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         right_layout.addWidget(self.s2_compare_table)
 
         self.s2_summary_lbl = QLabel("—")
@@ -546,7 +548,7 @@ class ScenariosPanel(QWidget):
         layout.setSpacing(12)
 
         left_box = QGroupBox(
-            L("Link, Feed Line, Receiver & Target ΔSNR", "Ζεύξη, Γραμμή Τροφοδοσίας, Δέκτης & Στόχος ΔSNR")
+            L("Link, Feed Line, Receiver && Target ΔSNR", "Ζεύξη, Γραμμή Τροφοδοσίας, Δέκτης && Στόχος ΔSNR")
         )
         self._s3_left_box = left_box
         left_layout = QVBoxLayout(left_box)
@@ -557,6 +559,7 @@ class ScenariosPanel(QWidget):
 
         def _make_spin(lo: float, hi: float, val: float, suffix: str, dec: int = 2) -> QDoubleSpinBox:
             sp = QDoubleSpinBox()
+            sp.setLocale(QLocale.c())
             sp.setRange(lo, hi)
             sp.setDecimals(dec)
             sp.setSingleStep(0.5)
@@ -632,7 +635,7 @@ class ScenariosPanel(QWidget):
         left_layout.addStretch()
 
         right_box = QGroupBox(
-            L("Feasibility & Inverse LNA Gain Solution", "Εφικτότητα & Αντίστροφη Λύση Απολαβής LNA")
+            L("Feasibility && Inverse LNA Gain Solution", "Εφικτότητα && Αντίστροφη Λύση Απολαβής LNA")
         )
         self._s3_right_box = right_box
         right_layout = QVBoxLayout(right_box)
@@ -724,8 +727,8 @@ class ScenariosPanel(QWidget):
             name = name_item.text().strip() if name_item else f"Stage {r + 1}"
             if not name:
                 name = f"Stage {r + 1}"
-            gain_str = gain_item.text().strip() if gain_item else ""
-            te_str = te_item.text().strip() if te_item else ""
+            gain_str = (gain_item.text().strip() if gain_item else "").replace(",", ".")
+            te_str = (te_item.text().strip() if te_item else "").replace(",", ".")
             try:
                 gain_db = float(gain_str)
                 te_k = float(te_str)

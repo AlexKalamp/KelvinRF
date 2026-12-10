@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import platform
+import re
 from typing import Optional
 
 import matplotlib
@@ -152,15 +153,15 @@ class FormulaReferenceDialog(QDialog):
         self.tabs = QTabWidget(self)
         self.tabs.addTab(
             self._make_browser(self._constants_tab_html()),
-            L("Constants & Noise Conversions", "Σταθερές & Μετατροπές Θορύβου"),
+            L("Constants && Noise Conversions", "Σταθερές && Μετατροπές Θορύβου"),
         )
         self.tabs.addTab(
             self._make_browser(self._friis_tab_html()),
-            L("Friis Cascade & Link Budget", "Αλυσίδα Friis & Ισολογισμός Ζεύξης"),
+            L("Friis Cascade && Link Budget", "Αλυσίδα Friis && Ισολογισμός Ζεύξης"),
         )
         self.tabs.addTab(
             self._make_browser(self._downconv_tab_html()),
-            L("Downconversion & Inverse Sizing", "Υποβιβασμός & Αντίστροφη Διαστασιολόγηση"),
+            L("Downconversion && Inverse Sizing", "Υποβιβασμός && Αντίστροφη Διαστασιολόγηση"),
         )
         root.addWidget(self.tabs, 1)
 
@@ -291,7 +292,7 @@ class FormulaReferenceDialog(QDialog):
             <div class="eq-card">
               {eq(r"T_{\mathrm{sys}} = T_{A,\mathrm{eff}} + T_{\mathrm{OMT}} + \frac{T_{\mathrm{LNB}}}{G_{\mathrm{OMT}}} + \frac{T_{\mathrm{IFL}}}{G_{\mathrm{OMT}}\,G_{\mathrm{LNB}}} + \cdots", "T_sys = T_A,eff + T_OMT + T_LNB/G_OMT + T_IFL/(G_OMT*G_LNB) + ...")}
               {eq(r"B_{\mathrm{eff}} = \min(B_{\mathrm{ant}},\, B_{\mathrm{BPF}})\ [\mathrm{Hz}]", "B_eff = min(B_ant, B_BPF) [Hz]")}
-              <div class="note">{L("An integrated LNB combines LNA + Mixer + LO at the antenna feed ahead of long IFL coax runs; constraining Band-Pass Filters narrow B_eff.", "Το ενσωματωμένο LNB συνδυάζει LNA + Μείκτη + LO στην κεραία πριν τα καλώδια IFL· περιοριστικά φίλτρα BPF στενεύουν το B_eff.")}</div>
+              <div class="note">{L("An integrated LNB combines LNA + Mixer + LO at the antenna feed ahead of long IFL coax runs; constraining Band-Pass Filters narrow B<sub>eff</sub>.", "Το ενσωματωμένο LNB συνδυάζει LNA + Μίκτη + LO στην κεραία πριν τα καλώδια IFL· περιοριστικά φίλτρα BPF στενεύουν το B<sub>eff</sub>.")}</div>
             </div>
 
             <h3>{L("With-LNA vs. Without-LNA Impact", "Επίδραση Με LNA vs. Χωρίς LNA")}</h3>
@@ -317,7 +318,7 @@ class FormulaReferenceDialog(QDialog):
               {eq(r"\mathrm{Low\text{-}Side:\ } f_{\mathrm{out}} = |f_{\mathrm{in}} - f_{\mathrm{LO}}|,\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|", "Low-Side: f_out = |f_in - f_LO|, f_img = |2*f_LO - f_in|")}
               {eq(r"\mathrm{High\text{-}Side:\ } f_{\mathrm{out}} = |f_{\mathrm{LO}} - f_{\mathrm{in}}|,\quad f_{\mathrm{img}} = |2f_{\mathrm{LO}} - f_{\mathrm{in}}|", "High-Side: f_out = |f_LO - f_in|, f_img = |2*f_LO - f_in|")}
               {eq(r"\mathrm{Sum\ / Upconversion:\ } f_{\mathrm{out}} = f_{\mathrm{in}} + f_{\mathrm{LO}}", "Sum: f_out = f_in + f_LO")}
-              <div class="note">{L("Single Downconversion uses 1 active Mixer; Dual Downconversion uses 2 active Mixers (RF → IF1 → IF2).", "Απλός υποβιβασμός χρησιμοποιεί 1 ενεργό Μείκτη· Διπλός χρησιμοποιεί 2 Μείκτες (RF → IF1 → IF2).")}</div>
+              <div class="note">{L("Single Downconversion uses 1 active Mixer; Dual Downconversion uses 2 active Mixers (RF → IF1 → IF2).", "Απλός υποβιβασμός χρησιμοποιεί 1 ενεργό Μίκτη· Διπλός χρησιμοποιεί 2 Μίκτες (RF → IF1 → IF2).")}</div>
             </div>
 
             <h3>{L("Inverse Problem 1 — Stage-1 Gain Sizing for Target Residual Share", "Αντίστροφο Πρόβλημα 1 — Διαστασιολόγηση Κέρδους G₁")}</h3>
@@ -326,19 +327,19 @@ class FormulaReferenceDialog(QDialog):
               {eq(r"\frac{T_{\mathrm{rest}}}{G_1} = r \cdot T_{e1} \;\Rightarrow\; G_1 = \frac{T_{\mathrm{rest}}}{r \cdot T_{e1}}", "T_rest / G1 = r * Te1 => G1 = T_rest / (r * Te1)")}
             </div>
 
-            <h3>{L("Inverse Problem 2 — LNA Gain (G_LNA) Sizing for Target ΔSNR<sub>out</sub>", "Αντίστροφο Πρόβλημα 2 — Διαστασιολόγηση G_LNA για Στόχο ΔSNR<sub>out</sub>")}</h3>
+            <h3>{L("Inverse Problem 2 — LNA Gain (G<sub>LNA</sub>) Sizing for Target ΔSNR<sub>out</sub>", "Αντίστροφο Πρόβλημα 2 — Διαστασιολόγηση G<sub>LNA</sub> για Στόχο ΔSNR<sub>out</sub>")}</h3>
             <div class="eq-card">
               {eq(r"T_{\mathrm{sys,target}} = \frac{T_{\mathrm{sys,noLNA}}}{10^{\Delta\mathrm{SNR}_{\mathrm{target}}/10}}", "T_sys,target = T_sys,noLNA / 10^(dSNR_target/10)")}
               {eq(r"T_{\mathrm{comp,target}} = T_{\mathrm{sys,target}} - T_{A,\mathrm{eff}} = T_{e,\mathrm{LNA}} + \frac{T_{\mathrm{comp,rest}}}{G_{\mathrm{LNA}}}", "T_comp,target = T_sys,target - TA,eff = Te,LNA + Tcomp,rest/G_LNA")}
               {eq(r"G_{\mathrm{LNA}} = \frac{T_{\mathrm{comp,rest}}}{T_{\mathrm{sys,target}} - T_{A,\mathrm{eff}} - T_{e,\mathrm{LNA}}}", "G_LNA = T_comp,rest / (T_sys,target - TA,eff - Te,LNA)")}
               {eq(r"T_{\mathrm{sys,target}} > T_{A,\mathrm{eff}} + T_{e,\mathrm{LNA}}\quad (\mathrm{Physical\ Feasibility\ Ceiling})", "Physical ceiling: T_sys,target > TA,eff + Te,LNA")}
-              <div class="note">{L("Even with infinite LNA gain, system temperature cannot drop below T_A,eff + T_e,LNA.", "Ακόμη και με άπειρο κέρδος LNA, η θερμοκρασία συστήματος δεν μπορεί να πέσει κάτω από T_A,eff + T_e,LNA.")}</div>
+              <div class="note">{L("Even with infinite LNA gain, system temperature cannot drop below T<sub>A,eff</sub> + T<sub>e,LNA</sub>.", "Ακόμη και με άπειρο κέρδος LNA, η θερμοκρασία συστήματος δεν μπορεί να πέσει κάτω από T<sub>A,eff</sub> + T<sub>e,LNA</sub>.")}</div>
             </div>
 
             <h3>{L("Topology &amp; RF Placement Rules Checked Live", "Κανόνες Τοπολογίας &amp; Διάταξης RF (Ζωντανός Έλεγχος)")}</h3>
             <ul>
-              <li>{L("<strong>LNA After IF Amplifier / Mixer (Error):</strong> Upstream loss and high IF/Mixer noise appear unattenuated before LNA gain, severely degrading NF_comp and risking LNA saturation.", "<strong>LNA μετά από Ενισχυτή IF / Μείκτη (Σφάλμα):</strong> Οι απώλειες και ο θόρυβος Μείκτη/IF προηγούνται του LNA, υποβαθμίζοντας το NF_comp και απειλώντας με κόρο.")}</li>
-              <li>{L("<strong>LNA After Lossy Cable (Warning):</strong> Feeder loss L multiplies LNA noise and adds (L − 1)·T_phys directly at input; mount the LNA directly at the antenna when possible.", "<strong>LNA μετά από Καλώδιο Απωλειών (Προειδοποίηση):</strong> Η απώλεια καλωδίου L πολλαπλασιάζει τον θόρυβο του LNA· τοποθετήστε τον LNA στην κεραία.")}</li>
+              <li>{L("<strong>LNA After IF Amplifier / Mixer (Error):</strong> Upstream loss and high IF/Mixer noise appear unattenuated before LNA gain, severely degrading NF<sub>comp</sub> and risking LNA saturation.", "<strong>LNA μετά από Ενισχυτή IF / Μίκτη (Σφάλμα):</strong> Οι απώλειες και ο θόρυβος Μίκτη/IF προηγούνται του LNA, υποβαθμίζοντας το NF<sub>comp</sub> και απειλώντας με κόρο.")}</li>
+              <li>{L("<strong>LNA After Lossy Cable (Warning):</strong> Feeder loss L multiplies LNA noise and adds (L − 1)·T<sub>phys</sub> directly at input; mount the LNA directly at the antenna when possible.", "<strong>LNA μετά από Καλώδιο Απωλειών (Προειδοποίηση):</strong> Η απώλεια καλωδίου L πολλαπλασιάζει τον θόρυβο του LNA· τοποθετήστε τον LNA στην κεραία.")}</li>
               <li>{L("<strong>LNA / LNB Input Overdrive (Error):</strong> Flags whenever upstream signal power exceeds the LNA/LNB's optional <code>Pin,max</code> compression threshold.", "<strong>Υπερφόρτωση Εισόδου LNA/LNB (Σφάλμα):</strong> Ειδοποιεί όταν η ισχύς εισόδου υπερβαίνει το όριο συμπίεσης <code>Pin,max</code>.")}</li>
               <li>{L("<strong>RF Image-Reject &amp; IF Channel BPFs:</strong> Flags passband mismatches, image frequencies passing through a pre-Mixer BPF, and narrow fractional RF bandwidths (<code>B/fc &lt; 1%</code> at GHz frequencies requiring IF downconversion).", "<strong>Φίλτρα Απόρριψης Ειδώλου RF &amp; Καναλιού IF:</strong> Ελέγχει ασυμφωνία ζώνης, διέλευση συχνότητας ειδώλου και στενά εύρη <code>B/fc &lt; 1%</code> στα GHz.")}</li>
               <li>{L("<strong>Diplexer / OMT Feed Placement:</strong> Expects the feed Diplexer/OMT ahead of active stages; warns on high feed loss (&gt;1.5 dB), large polarization mismatch (&gt;15°), or low Tx/Rx isolation (&lt;40 dB).", "<strong>Τοποθέτηση Diplexer / OMT:</strong> Αναμένεται πριν τις ενεργές βαθμίδες· προειδοποιεί για απώλειες &gt;1.5 dB, απόκλιση πόλωσης &gt;15° ή απομόνωση &lt;40 dB.")}</li>
@@ -466,6 +467,17 @@ class AboutDialog(QDialog):
     def _open_formula_reference(self) -> None:
         dlg = FormulaReferenceDialog(self)
         dlg.exec()
+
+
+_PROSE_SUB_RE = re.compile(
+    r"\b(NF|SNR|IIP|OIP|SFDR|MDS|T|G|L|B|N|k|f|R|A|P|E|M|S)_([A-Za-z0-9]+(?:,[A-Za-z0-9]+)?)\b"
+)
+
+
+def _format_prose_html(text: str) -> str:
+    escaped = html.escape(text)
+    escaped = escaped.replace("ψ_p", "ψ<sub>p</sub>")
+    return _PROSE_SUB_RE.sub(r"\1<sub>\2</sub>", escaped)
 
 
 class CircuitMathDialog(QDialog):
@@ -609,7 +621,7 @@ class CircuitMathDialog(QDialog):
         for sec in self.derivation.sections:
             parts.append(f"<h3>{html.escape(sec.title)}</h3>")
             if sec.summary:
-                parts.append(f"<div class='sec-summary'>{html.escape(sec.summary)}</div>")
+                parts.append(f"<div class='sec-summary'>{_format_prose_html(sec.summary)}</div>")
             for step in sec.steps:
                 eq_blocks = "".join(
                     latex_img_html(
@@ -623,12 +635,12 @@ class CircuitMathDialog(QDialog):
                     for expr, alt in step.equations
                 )
                 sub_html = (
-                    f"<div class='step-title'>{html.escape(step.subtitle)}</div>"
+                    f"<div class='step-title'>{_format_prose_html(step.subtitle)}</div>"
                     if step.subtitle
                     else ""
                 )
                 exp_html = (
-                    f"<div class='note'>{html.escape(step.explanation)}</div>"
+                    f"<div class='note'>{_format_prose_html(step.explanation)}</div>"
                     if step.explanation
                     else ""
                 )

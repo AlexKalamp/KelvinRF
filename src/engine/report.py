@@ -113,7 +113,7 @@ def _build_kpi_rows(analysis: ChainAnalysisResult) -> list[tuple[str, str, str, 
             "#059669" if analysis.snr_out_db >= 10.0 else "#D97706",
         ),
         (
-            L("Net Chain Gain (G/L)", "Καθαρό Κέρδος Αλυσίδας (G/L)"),
+            L("Total Chain Gain / Loss", "Συνολική Απολαβή / Απώλεια"),
             f"{_fmt(analysis.total_gain_db, signed=True)} dB",
             f"S<sub>out</sub> = {_fmt(analysis.signal_out_dbw)} dBW | C/N<sub>0</sub> = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz",
             "#2563EB",
@@ -164,10 +164,10 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
         L("Gain (dB)", "Κέρδος (dB)"),
         L("Noise Temp (K)", "Θερμ. Θορύβου (K)"),
         L("Noise Fig. (dB)", "Δείκτης NF (dB)"),
-        L("Prev. Gain (dB)", "Προηγ. Κέρδος (dB)"),
+        L("Upstream Gain (dB)", "Προηγ. Απολαβή (dB)"),
         L("Friis ΔT (K)", "Friis ΔT (K)"),
         L("Noise Share", "Ποσοστό Θορ."),
-        L("Cum. Noise (K)", "Αθρ. Θόρυβος (K)"),
+        L("Cum. Tcomp (K)", "Αθρ. Tcomp (K)"),
         L("Cum. NF (dB)", "Αθρ. NF (dB)"),
         L("Signal Out (dBW)", "Σήμα Έξ. (dBW)"),
         L("Noise Out (dBW)", "Θόρυβος Έξ. (dBW)"),
@@ -564,7 +564,7 @@ def build_lab_report_html(
       </tr>
       <tr>
         <td><strong>{L("Active Stages:", "Ενεργές Βαθμίδες:")}</strong> {len(analysis.stages)}</td>
-        <td><strong>{L("Mixers:", "Μείκτες:")}</strong> {analysis.mixer_count}</td>
+        <td><strong>{L("Mixers:", "Μίκτες:")}</strong> {analysis.mixer_count}</td>
         <td><strong>{L("Generated:", "Δημιουργία:")}</strong> {_esc(timestamp)}</td>
       </tr>
     </table>
@@ -739,7 +739,7 @@ def build_lab_report_html(
         <span><strong>{L("Frequency Path:", "Διαδρομή Συχνότητας:")}</strong> {_esc(rf_txt)} → {_esc(out_txt)}</span>
         <span><strong>{L("Bandwidth B:", "Εύρος Ζώνης B:")}</strong> {_esc(bw_txt)}</span>
         <span><strong>{L("Active Stages:", "Ενεργές Βαθμίδες:")}</strong> {len(analysis.stages)}</span>
-        <span><strong>{L("Mixers:", "Μείκτες:")}</strong> {analysis.mixer_count}</span>
+        <span><strong>{L("Mixers:", "Μίκτες:")}</strong> {analysis.mixer_count}</span>
         <span><strong>{L("Generated:", "Δημιουργία:")}</strong> {_esc(timestamp)}</span>
       </div>
     </div>

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -110,8 +110,8 @@ class InspectorPanel(QFrame):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setObjectName("panelSurface")
-        self.setMinimumWidth(280)
-        self.setMaximumWidth(420)
+        self.setMinimumWidth(300)
+        self.setMaximumWidth(460)
 
         self._block: Optional[ReceiverBlock] = None
         self._topology: Optional[ReceiverTopology] = None
@@ -182,6 +182,25 @@ class InspectorPanel(QFrame):
         # Page 1: Scrollable block parameter editor
         self._main_stack.addWidget(self._build_editor_page())
 
+        # Enforce consistent C-locale decimal dots and shrink-friendly width policies
+        for spin in self.findChildren(QDoubleSpinBox):
+            spin.setLocale(QLocale.c())
+            spin.setMinimumWidth(75)
+            spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        for combo in self.findChildren(QComboBox):
+            if combo.maximumWidth() > 200:
+                combo.setMinimumWidth(85)
+                combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        for line_edit in self.findChildren(QLineEdit):
+            line_edit.setMinimumWidth(85)
+            line_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        for form in self.findChildren(QFormLayout):
+            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            form.setFieldGrowthPolicy(
+                QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+            )
+            form.setHorizontalSpacing(6)
+
     def _build_empty_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -219,8 +238,8 @@ class InspectorPanel(QFrame):
         self._reg_tr(
             conv_group,
             "setTitle",
-            "Quick Converter: Noise Figure ↔ Noise Temp",
-            "Γρήγορος Μετατροπέας: Δείκτης Θορύβου ↔ Θερμ. Θορύβου",
+            "Quick Converter: NF ↔ Noise Temp",
+            "Μετατροπέας: NF ↔ Θερμ. Θορύβου",
         )
         conv_form = QFormLayout(conv_group)
         conv_form.setSpacing(8)
@@ -352,6 +371,8 @@ class InspectorPanel(QFrame):
         btn_row = QHBoxLayout()
         btn_row.setSpacing(5)
         self.move_up_btn = QPushButton()
+        self.move_up_btn.setObjectName("compactButton")
+        self.move_up_btn.setMinimumWidth(0)
         self._reg_tr(self.move_up_btn, "setText", "↑ Earlier", "↑ Νωρίτερα")
         self._reg_tr(
             self.move_up_btn,
@@ -360,6 +381,8 @@ class InspectorPanel(QFrame):
             "Μετακίνηση βαθμίδας μία θέση πιο κοντά στην κεραία",
         )
         self.move_down_btn = QPushButton()
+        self.move_down_btn.setObjectName("compactButton")
+        self.move_down_btn.setMinimumWidth(0)
         self._reg_tr(self.move_down_btn, "setText", "↓ Later", "↓ Αργότερα")
         self._reg_tr(
             self.move_down_btn,
@@ -369,6 +392,7 @@ class InspectorPanel(QFrame):
         )
         self.delete_btn = QPushButton()
         self.delete_btn.setObjectName("dangerButton")
+        self.delete_btn.setMinimumWidth(0)
         self._reg_tr(self.delete_btn, "setText", "Delete", "Διαγραφή")
         self._reg_tr(
             self.delete_btn,
@@ -422,7 +446,7 @@ class InspectorPanel(QFrame):
         layout.setSpacing(10)
 
         rf_group = QGroupBox()
-        self._reg_tr(rf_group, "setTitle", "Antenna & Input Signal", "Κεραία & Σήμα Εισόδου")
+        self._reg_tr(rf_group, "setTitle", "Antenna && Input Signal", "Κεραία && Σήμα Εισόδου")
         form = QFormLayout(rf_group)
         form.setSpacing(8)
 
@@ -450,7 +474,7 @@ class InspectorPanel(QFrame):
         bind_glossary(self.ant_power_spin, "signal_power")
         self.ant_power_unit = QComboBox()
         self.ant_power_unit.addItems(["dBW", "dBm", "W"])
-        self.ant_power_unit.setFixedWidth(72)
+        self.ant_power_unit.setFixedWidth(74)
         power_row.addWidget(self.ant_power_spin, 1)
         power_row.addWidget(self.ant_power_unit)
 
@@ -466,7 +490,7 @@ class InspectorPanel(QFrame):
         bind_glossary(self.ant_rf_spin, "rf_freq")
         self.ant_rf_unit = QComboBox()
         _populate_freq_combo(self.ant_rf_unit)
-        self.ant_rf_unit.setFixedWidth(72)
+        self.ant_rf_unit.setFixedWidth(74)
         rf_row.addWidget(self.ant_rf_spin, 1)
         rf_row.addWidget(self.ant_rf_unit)
 
@@ -483,7 +507,7 @@ class InspectorPanel(QFrame):
         self.ant_bw_unit = QComboBox()
         _populate_freq_combo(self.ant_bw_unit)
         self.ant_bw_unit.setCurrentIndex(1)  # MHz default
-        self.ant_bw_unit.setFixedWidth(72)
+        self.ant_bw_unit.setFixedWidth(74)
         bw_row.addWidget(self.ant_bw_spin, 1)
         bw_row.addWidget(self.ant_bw_unit)
 
@@ -519,7 +543,7 @@ class InspectorPanel(QFrame):
 
         # Sky / Ground / Rain TA helper
         rain_group = QGroupBox()
-        self._reg_tr(rain_group, "setTitle", "Sky, Ground & Rain Noise Helper", "Υπολογιστής Θορύβου Ουρανού, Εδάφους & Βροχής")
+        self._reg_tr(rain_group, "setTitle", "Sky, Ground && Rain Noise Helper", "Θόρυβος Ουρανού, Εδάφους && Βροχής")
         rain_form = QFormLayout(rain_group)
         rain_form.setSpacing(7)
 
@@ -584,20 +608,23 @@ class InspectorPanel(QFrame):
         self._reg_tr(
             self.link_budget_group,
             "setTitle",
-            "Downlink Link Budget (FSPL & Eb/N0)",
-            "Ισοζύγιο Σύνδεσης Καθόδου (FSPL & Eb/N0)",
+            "Downlink Link Budget (FSPL && Eb/N0)",
+            "Ισοζύγιο Ζεύξης (FSPL && Eb/N0)",
         )
         lb_form = QFormLayout(self.link_budget_group)
         lb_form.setSpacing(7)
 
         orbit_row = QHBoxLayout()
         orbit_row.setSpacing(4)
-        self.lb_geo_btn = QPushButton("GEO (37,500 km)")
-        self.lb_meo_btn = QPushButton("MEO (20,200 km)")
-        self.lb_leo_btn = QPushButton("LEO (1,200 km)")
-        self._reg_tr(self.lb_geo_btn, "setToolTip", "Geostationary slant range preset", "Προεπιλογή απόστασης τροχιάς GEO")
-        self._reg_tr(self.lb_meo_btn, "setToolTip", "Medium-Earth Orbit slant range preset", "Προεπιλογή απόστασης τροχιάς MEO")
-        self._reg_tr(self.lb_leo_btn, "setToolTip", "Low-Earth Orbit slant range preset", "Προεπιλογή απόστασης τροχιάς LEO")
+        self.lb_geo_btn = QPushButton("GEO")
+        self.lb_geo_btn.setObjectName("compactButton")
+        self.lb_meo_btn = QPushButton("MEO")
+        self.lb_meo_btn.setObjectName("compactButton")
+        self.lb_leo_btn = QPushButton("LEO")
+        self.lb_leo_btn.setObjectName("compactButton")
+        self._reg_tr(self.lb_geo_btn, "setToolTip", "Geostationary slant range preset (37,500 km)", "Προεπιλογή απόστασης τροχιάς GEO (37.500 km)")
+        self._reg_tr(self.lb_meo_btn, "setToolTip", "Medium-Earth Orbit slant range preset (20,200 km)", "Προεπιλογή απόστασης τροχιάς MEO (20.200 km)")
+        self._reg_tr(self.lb_leo_btn, "setToolTip", "Low-Earth Orbit slant range preset (1,200 km)", "Προεπιλογή απόστασης τροχιάς LEO (1.200 km)")
         orbit_row.addWidget(self.lb_geo_btn)
         orbit_row.addWidget(self.lb_meo_btn)
         orbit_row.addWidget(self.lb_leo_btn)
@@ -734,10 +761,14 @@ class InspectorPanel(QFrame):
         bind_glossary(self.cable_temp_spin, "t_phys")
 
         preset_row = QHBoxLayout()
-        preset_row.setSpacing(6)
+        preset_row.setSpacing(5)
         self.cable_290_btn = QPushButton()
+        self.cable_290_btn.setObjectName("compactButton")
+        self.cable_290_btn.setMinimumWidth(0)
         self._reg_tr(self.cable_290_btn, "setText", "290 K (Std)", "290 K (Πρότυπο)")
         self.cable_190_btn = QPushButton()
+        self.cable_190_btn.setObjectName("compactButton")
+        self.cable_190_btn.setMinimumWidth(0)
         self._reg_tr(self.cable_190_btn, "setText", "190 K (Cold)", "190 K (Ψυχρό)")
         preset_row.addWidget(self.cable_290_btn)
         preset_row.addWidget(self.cable_190_btn)
@@ -762,7 +793,7 @@ class InspectorPanel(QFrame):
         layout.setSpacing(10)
 
         stage_group = QGroupBox()
-        self._reg_tr(stage_group, "setTitle", "Active Stage Gain & Noise", "Απολαβή & Θόρυβος Ενεργής Βαθμίδας")
+        self._reg_tr(stage_group, "setTitle", "Active Stage Gain && Noise", "Απολαβή && Θόρυβος Ενεργής Βαθμίδας")
         form = QFormLayout(stage_group)
         form.setSpacing(8)
 
@@ -773,9 +804,9 @@ class InspectorPanel(QFrame):
         self.stage_gain_spin.setSuffix(" dB")
         bind_glossary(self.stage_gain_spin, "stage_gain")
 
-        # Noise input mode radios + synchronized NF <-> Te fields
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(10)
+        # Noise input mode radios + synchronized NF <-> Te fields (stacked for narrow sidebar)
+        mode_row = QVBoxLayout()
+        mode_row.setSpacing(4)
         self.mode_nf_radio = QRadioButton()
         self._reg_tr(self.mode_nf_radio, "setText", "Noise Figure (dB)", "Δείκτης Θορύβου (dB)")
         self.mode_te_radio = QRadioButton()
@@ -819,8 +850,8 @@ class InspectorPanel(QFrame):
         self._reg_tr(
             self.linearity_group,
             "setTitle",
-            "Linearity & Dynamic Range (Optional)",
-            "Γραμμικότητα & Δυναμική Περιοχή (Προαιρετικό)",
+            "Linearity && Dynamic Range (Optional)",
+            "Γραμμικότητα && SFDR (Προαιρετικό)",
         )
         lin_form = QFormLayout(self.linearity_group)
         lin_form.setSpacing(7)
@@ -855,7 +886,7 @@ class InspectorPanel(QFrame):
 
         # LNA-only sub-group
         self.lna_extra_group = QGroupBox()
-        self._reg_tr(self.lna_extra_group, "setTitle", "LNA Overload Protection (Optional)", "Προστασία Υπερφόρτωσης LNA (Προαιρετικό)")
+        self._reg_tr(self.lna_extra_group, "setTitle", "LNA Overload Protection (Optional)", "Όριο Ισχύος LNA (Προαιρετικό)")
         lna_form = QFormLayout(self.lna_extra_group)
         lna_form.setSpacing(8)
 
@@ -863,8 +894,8 @@ class InspectorPanel(QFrame):
         self._reg_tr(
             self.lna_max_pin_check,
             "setText",
-            "Enforce Max Input Power (Pin,max)",
-            "Επιβολή Μέγιστης Ισχύος Εισόδου (Pin,max)",
+            "Max Input Power Limit (Pin,max)",
+            "Όριο Μέγ. Ισχύος Εισόδου (Pin,max)",
         )
         bind_glossary(self.lna_max_pin_check, "max_pin")
         self.lna_max_pin_spin = QDoubleSpinBox()
@@ -879,7 +910,7 @@ class InspectorPanel(QFrame):
 
         # Mixer-only sub-group
         self.mixer_extra_group = QGroupBox()
-        self._reg_tr(self.mixer_extra_group, "setTitle", "Frequency Conversion & LO", "Μετατροπή Συχνότητας & LO")
+        self._reg_tr(self.mixer_extra_group, "setTitle", "Frequency Conversion && LO", "Μετατροπή Συχνότητας && LO")
         mixer_form = QFormLayout(self.mixer_extra_group)
         mixer_form.setSpacing(8)
 
@@ -912,7 +943,7 @@ class InspectorPanel(QFrame):
 
         # LNB-only sub-group (integrated LO & downconversion)
         self.lnb_extra_group = QGroupBox()
-        self._reg_tr(self.lnb_extra_group, "setTitle", "Integrated LNB Local Oscillator & Downconversion", "Ενσωματωμένος Ταλαντωτής LNB & Υπομετατροπή")
+        self._reg_tr(self.lnb_extra_group, "setTitle", "Integrated LNB LO && Downconversion", "Εσωτερικός LO && Υπομετατροπή LNB")
         lnb_form = QFormLayout(self.lnb_extra_group)
         lnb_form.setSpacing(8)
 
@@ -927,13 +958,15 @@ class InspectorPanel(QFrame):
         bind_glossary(self.lnb_lo_spin, "lo_freq")
         self.lnb_lo_unit = QComboBox()
         _populate_freq_combo(self.lnb_lo_unit)
-        self.lnb_lo_unit.setFixedWidth(72)
+        self.lnb_lo_unit.setFixedWidth(74)
         lnb_lo_row.addWidget(self.lnb_lo_spin, 1)
         lnb_lo_row.addWidget(self.lnb_lo_unit)
 
         lnb_presets_row = QHBoxLayout()
         lnb_presets_row.setSpacing(4)
         self.lnb_ku_low_btn = QPushButton("9.75 GHz")
+        self.lnb_ku_low_btn.setObjectName("compactButton")
+        self.lnb_ku_low_btn.setMinimumWidth(0)
         self._reg_tr(
             self.lnb_ku_low_btn,
             "setToolTip",
@@ -941,6 +974,8 @@ class InspectorPanel(QFrame):
             "Καθολικός LO Χαμηλής Ζώνης Ku-Band (9.75 GHz, Low-Side)",
         )
         self.lnb_ku_high_btn = QPushButton("10.6 GHz")
+        self.lnb_ku_high_btn.setObjectName("compactButton")
+        self.lnb_ku_high_btn.setMinimumWidth(0)
         self._reg_tr(
             self.lnb_ku_high_btn,
             "setToolTip",
@@ -948,6 +983,8 @@ class InspectorPanel(QFrame):
             "LO Υψηλής Ζώνης Ku-Band (10.6 GHz, Low-Side)",
         )
         self.lnb_c_band_btn = QPushButton("5.15 GHz")
+        self.lnb_c_band_btn.setObjectName("compactButton")
+        self.lnb_c_band_btn.setMinimumWidth(0)
         self._reg_tr(
             self.lnb_c_band_btn,
             "setToolTip",
@@ -1006,7 +1043,7 @@ class InspectorPanel(QFrame):
 
         self.lo_freq_unit = QComboBox()
         _populate_freq_combo(self.lo_freq_unit)
-        self.lo_freq_unit.setFixedWidth(72)
+        self.lo_freq_unit.setFixedWidth(74)
         freq_row.addWidget(self.lo_freq_spin, 1)
         freq_row.addWidget(self.lo_freq_unit)
 
@@ -1045,10 +1082,14 @@ class InspectorPanel(QFrame):
         bind_glossary(self.bpf_temp_spin, "t_phys")
 
         bpf_temp_row = QHBoxLayout()
-        bpf_temp_row.setSpacing(6)
+        bpf_temp_row.setSpacing(5)
         self.bpf_290_btn = QPushButton()
+        self.bpf_290_btn.setObjectName("compactButton")
+        self.bpf_290_btn.setMinimumWidth(0)
         self._reg_tr(self.bpf_290_btn, "setText", "290 K (Std)", "290 K (Πρότυπο)")
         self.bpf_190_btn = QPushButton()
+        self.bpf_190_btn.setObjectName("compactButton")
+        self.bpf_190_btn.setMinimumWidth(0)
         self._reg_tr(self.bpf_190_btn, "setText", "190 K (Cold)", "190 K (Ψυχρό)")
         bpf_temp_row.addWidget(self.bpf_290_btn)
         bpf_temp_row.addWidget(self.bpf_190_btn)
@@ -1064,7 +1105,7 @@ class InspectorPanel(QFrame):
         bind_glossary(self.bpf_fc_spin, "bpf_fc")
         self.bpf_fc_unit = QComboBox()
         _populate_freq_combo(self.bpf_fc_unit)
-        self.bpf_fc_unit.setFixedWidth(72)
+        self.bpf_fc_unit.setFixedWidth(74)
         fc_row.addWidget(self.bpf_fc_spin, 1)
         fc_row.addWidget(self.bpf_fc_unit)
 
@@ -1080,7 +1121,7 @@ class InspectorPanel(QFrame):
         self.bpf_bw_unit = QComboBox()
         _populate_freq_combo(self.bpf_bw_unit)
         self.bpf_bw_unit.setCurrentIndex(1)  # MHz default
-        self.bpf_bw_unit.setFixedWidth(72)
+        self.bpf_bw_unit.setFixedWidth(74)
         bw_row.addWidget(self.bpf_bw_spin, 1)
         bw_row.addWidget(self.bpf_bw_unit)
 
@@ -1095,8 +1136,8 @@ class InspectorPanel(QFrame):
         self._reg_tr(
             self.bpf_constrain_bw_check,
             "setText",
-            "Constrain receiver noise bandwidth (Beff)",
-            "Περιορισμός εύρους ζώνης θορύβου δέκτη (Beff)",
+            "Limit receiver noise BW (Beff)",
+            "Περιορισμός εύρους ζώνης (Beff)",
         )
         bind_glossary(self.bpf_constrain_bw_check, "bandwidth")
 
@@ -1112,7 +1153,7 @@ class InspectorPanel(QFrame):
         self._add_tr_row(form, "Center Frequency (f<sub>c</sub>):", "Κεντρική Συχνότητα (f<sub>c</sub>):", fc_row, "bpf_fc")
         self._add_tr_row(form, "Passband Width (B):", "Εύρος Ζώνης Διέλευσης (B):", bw_row, "bandwidth")
         self._add_tr_row(form, "Image Rejection:", "Απόρριψη Ειδώλου:", self.bpf_rej_spin, "bpf_rej")
-        form.addRow("", self.bpf_constrain_bw_check)
+        form.addRow(self.bpf_constrain_bw_check)
         self._add_tr_row(form, "Filter Summary:", "Σύνοψη Φίλτρου:", self.bpf_derived_lbl)
         layout.addWidget(group)
         return page
@@ -1143,10 +1184,14 @@ class InspectorPanel(QFrame):
         bind_glossary(self.dip_temp_spin, "t_phys")
 
         dip_temp_row = QHBoxLayout()
-        dip_temp_row.setSpacing(6)
+        dip_temp_row.setSpacing(5)
         self.dip_290_btn = QPushButton()
+        self.dip_290_btn.setObjectName("compactButton")
+        self.dip_290_btn.setMinimumWidth(0)
         self._reg_tr(self.dip_290_btn, "setText", "290 K (Std)", "290 K (Πρότυπο)")
         self.dip_190_btn = QPushButton()
+        self.dip_190_btn.setObjectName("compactButton")
+        self.dip_190_btn.setMinimumWidth(0)
         self._reg_tr(self.dip_190_btn, "setText", "190 K (Cold)", "190 K (Ψυχρό)")
         dip_temp_row.addWidget(self.dip_290_btn)
         dip_temp_row.addWidget(self.dip_190_btn)
@@ -1185,7 +1230,7 @@ class InspectorPanel(QFrame):
             xpd_group,
             "setTitle",
             "Polarization Purity Calculator (AR → XPD)",
-            "Υπολογιστής Καθαρότητας Πόλωσης (AR → XPD)",
+            "Καθαρότητα Πόλωσης (AR → XPD)",
         )
         xpd_form = QFormLayout(xpd_group)
         xpd_form.setSpacing(7)

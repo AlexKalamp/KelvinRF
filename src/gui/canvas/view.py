@@ -56,6 +56,7 @@ class ReceiverCanvasView(QGraphicsView):
         layout.setSpacing(4)
 
         btn_out = QPushButton("-")
+        btn_out.setObjectName("compactIconButton")
         btn_out.setFixedSize(26, 24)
         btn_out.clicked.connect(self.zoom_out)
         self._btn_out = btn_out
@@ -65,11 +66,13 @@ class ReceiverCanvasView(QGraphicsView):
         self._zoom_label.setFixedWidth(44)
 
         btn_in = QPushButton("+")
+        btn_in.setObjectName("compactIconButton")
         btn_in.setFixedSize(26, 24)
         btn_in.clicked.connect(self.zoom_in)
         self._btn_in = btn_in
 
         btn_fit = QPushButton(L("Fit", "Προσαρμογή"))
+        btn_fit.setObjectName("compactButton")
         btn_fit.setFixedHeight(24)
         btn_fit.clicked.connect(self.fit_to_contents)
         self._btn_fit = btn_fit

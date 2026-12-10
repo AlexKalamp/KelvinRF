@@ -120,11 +120,11 @@ def _front_end_target_hint(stages: list[ReceiverBlock]) -> str:
             f"immediately after Diplexer / OMT '{stages[0].name}' "
             "(before cables, mixers, and IF stages)",
             f"αμέσως μετά το Diplexer / OMT '{stages[0].name}' "
-            "(πριν από καλώδια, μείκτες και βαθμίδες IF)",
+            "(πριν από καλώδια, μίκτες και βαθμίδες IF)",
         )
     return L(
         "directly after Rx Antenna (ahead of cables, mixers, and IF stages)",
-        "αμέσως μετά την Κεραία Λήψης (πριν από καλώδια, μείκτες και βαθμίδες IF)",
+        "αμέσως μετά την Κεραία Λήψης (πριν από καλώδια, μίκτες και βαθμίδες IF)",
     )
 
 
@@ -264,7 +264,7 @@ def _append_frequency_conversion_issues(
         return
     is_lnb = isinstance(block, LNBBlock)
     dev_kind = "LNB" if is_lnb else "Mixer"
-    dev_kind_el = "LNB" if is_lnb else "Μείκτης"
+    dev_kind_el = "LNB" if is_lnb else "Μίκτης"
     lo_target = L(
         f"LNB '{block.name}' internal LO"
         if is_lnb
@@ -411,7 +411,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     "Drag an Rx Antenna onto the canvas first, then add front-end stages "
                     "(LNA/LNB, Cable, Mixer + LO, IF Amp) and wire them left-to-right.",
                     "Σύρετε πρώτα μια Κεραία Λήψης στον καμβά, έπειτα προσθέστε βαθμίδες "
-                    "(LNA/LNB, Καλώδιο, Μείκτη + LO, Ενισχυτή IF) και συνδέστε τες από αριστερά προς τα δεξιά.",
+                    "(LNA/LNB, Καλώδιο, Μίκτη + LO, Ενισχυτή IF) και συνδέστε τες από αριστερά προς τα δεξιά.",
                 ),
             )
         )
@@ -520,7 +520,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         message=L(
                             "Local Oscillators must connect to a Mixer's LO port via an LO link, "
                             "not inline along the main RF/IF signal path.",
-                            "Ο Τοπικός Ταλαντωτής πρέπει να συνδέεται στη θύρα LO ενός Μείκτη μέσω γραμμής LO, "
+                            "Ο Τοπικός Ταλαντωτής πρέπει να συνδέεται στη θύρα LO ενός Μίκτη μέσω γραμμής LO, "
                             "όχι σειριακά πάνω στην κύρια διαδρομή RF/IF.",
                         ),
                         block_ids=tuple(dict.fromkeys((*lo_ids, src.id, dst.id))),
@@ -531,7 +531,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             "Select and delete this signal wire, reconnect the RF/IF stages without "
                             "the Local Oscillator, and wire the LO's top port to a Mixer's bottom LO port.",
                             "Διαγράψτε αυτή τη σύνδεση σήματος, ενώστε ξανά τις βαθμίδες RF/IF χωρίς τον LO "
-                            "και συνδέστε την άνω θύρα του LO στην κάτω θύρα LO του Μείκτη.",
+                            "και συνδέστε την άνω θύρα του LO στην κάτω θύρα LO του Μίκτη.",
                         ),
                     )
                 )
@@ -545,14 +545,14 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         "frequency inside the LNB Parameter Inspector). External LO blocks only "
                         "connect to discrete Mixer LO ports.",
                         "Διαγράψτε αυτή τη σύνδεση: το LNB διαθέτει ενσωματωμένο LO (ρυθμίστε τον στον "
-                        "Επιθεωρητή του LNB). Οι εξωτερικοί LO συνδέονται μόνο σε διακριτούς Μείκτες.",
+                        "Επιθεωρητή του LNB). Οι εξωτερικοί LO συνδέονται μόνο σε διακριτούς Μίκτες.",
                     )
                 else:
                     lnb_sugg = L(
                         "Delete this LO wire and connect a Local Oscillator's top LO port "
                         "exclusively to a Mixer's bottom LO port.",
                         "Διαγράψτε τη σύνδεση LO και ενώστε την άνω θύρα ενός LO αποκλειστικά "
-                        "με την κάτω θύρα LO ενός Μείκτη.",
+                        "με την κάτω θύρα LO ενός Μίκτη.",
                     )
                 issues.append(
                     DiagnosticIssue(
@@ -563,7 +563,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"LO connection from '{src.name}' to '{dst.name}' is invalid: "
                             "LO ports only connect a Local Oscillator to a Mixer.",
                             f"Η σύνδεση LO από '{src.name}' σε '{dst.name}' δεν είναι έγκυρη: "
-                            "οι θύρες LO συνδέουν μόνο Τοπικό Ταλαντωτή σε Μείκτη.",
+                            "οι θύρες LO συνδέουν μόνο Τοπικό Ταλαντωτή σε Μίκτη.",
                         ),
                         block_ids=(src.id, dst.id),
                         blocks_simulation=False,
@@ -681,7 +681,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         lo_sugg = L(
                             f"Drag an LO wire from '{block.name}' (top port) to Mixer "
                             f"'{missing_lo_mixers[0].name}' (bottom LO port), or delete the unused LO.",
-                            f"Σύρετε γραμμή LO από '{block.name}' (άνω θύρα) στον Μείκτη "
+                            f"Σύρετε γραμμή LO από '{block.name}' (άνω θύρα) στον Μίκτη "
                             f"'{missing_lo_mixers[0].name}' (κάτω θύρα LO) ή διαγράψτε τον ανενεργό LO.",
                         )
                     elif has_lnb_in_chain:
@@ -689,13 +689,13 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             "LNBs include an internal LO; delete this standalone LO block unless "
                             "you also insert a discrete Mixer stage.",
                             "Τα LNB περιλαμβάνουν εσωτερικό LO· διαγράψτε αυτόν τον εξωτερικό LO εκτός "
-                            "αν προσθέσετε διακριτό Μείκτη.",
+                            "αν προσθέσετε διακριτό Μίκτη.",
                         )
                     else:
                         lo_sugg = L(
                             f"Drag an LO wire from '{block.name}' (top port) to a Mixer's bottom "
                             "LO port, or delete this unused Local Oscillator.",
-                            f"Σύρετε γραμμή LO από '{block.name}' (άνω θύρα) στην κάτω θύρα LO ενός Μείκτη "
+                            f"Σύρετε γραμμή LO από '{block.name}' (άνω θύρα) στην κάτω θύρα LO ενός Μίκτη "
                             "ή διαγράψτε αυτόν τον LO.",
                         )
                     issues.append(
@@ -705,7 +705,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             title=L("Unconnected Local Oscillator", "Ασύνδετος Τοπικός Ταλαντωτής (LO)"),
                             message=L(
                                 f"Local Oscillator '{block.name}' is not connected to an active Mixer in the signal path.",
-                                f"Ο Τοπικός Ταλαντωτής '{block.name}' δεν είναι συνδεδεμένος σε ενεργό Μείκτη.",
+                                f"Ο Τοπικός Ταλαντωτής '{block.name}' δεν είναι συνδεδεμένος σε ενεργό Μίκτη.",
                             ),
                             block_ids=(block.id,),
                             blocks_simulation=False,
@@ -783,7 +783,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     title=L("No Downstream Receiver Stages", "Χωρίς Επόμενες Βαθμίδες Δέκτη"),
                     message=L(
                         "Only the Rx Antenna is active. Connect RF/IF stages (LNA, Cable, Mixer, IF Amp) to model receiver noise.",
-                        "Μόνο η Κεραία Λήψης είναι ενεργή. Συνδέστε βαθμίδες RF/IF (LNA, Καλώδιο, Μείκτη, Ενισχυτή IF).",
+                        "Μόνο η Κεραία Λήψης είναι ενεργή. Συνδέστε βαθμίδες RF/IF (LNA, Καλώδιο, Μίκτη, Ενισχυτή IF).",
                     ),
                     block_ids=(primary_ant.id,),
                     blocks_simulation=False,
@@ -794,7 +794,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     suggestion=L(
                         "Drag receiver stages (e.g., LNA or LNB, Cable, Mixer + LO, IF Amplifier) "
                         "onto the canvas and wire them to the antenna's Signal Out port.",
-                        "Σύρετε βαθμίδες δέκτη (π.χ. LNA ή LNB, Καλώδιο, Μείκτη + LO, Ενισχυτή IF) "
+                        "Σύρετε βαθμίδες δέκτη (π.χ. LNA ή LNB, Καλώδιο, Μίκτη + LO, Ενισχυτή IF) "
                         "στον καμβά και συνδέστε τες στην έξοδο της κεραίας.",
                     ),
                 )
@@ -819,25 +819,25 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     lo_sugg = L(
                         f"Drag an LO wire from '{unconnected_los[0].name}' (top port) to "
                         f"Mixer '{block.name}' (bottom LO port).",
-                        f"Σύρετε γραμμή LO από '{unconnected_los[0].name}' (άνω θύρα) στον Μείκτη "
+                        f"Σύρετε γραμμή LO από '{unconnected_los[0].name}' (άνω θύρα) στον Μίκτη "
                         f"'{block.name}' (κάτω θύρα LO).",
                     )
                 else:
                     lo_sugg = L(
                         f"Drag a Local Oscillator from the palette below Mixer '{block.name}' "
                         "(or wire its top LO port to the Mixer's bottom LO port).",
-                        f"Σύρετε έναν Τοπικό Ταλαντωτή (LO) από την παλέτα κάτω από τον Μείκτη '{block.name}' "
-                        "και συνδέστε την άνω θύρα LO στην κάτω θύρα LO του Μείκτη.",
+                        f"Σύρετε έναν Τοπικό Ταλαντωτή (LO) από την παλέτα κάτω από τον Μίκτη '{block.name}' "
+                        "και συνδέστε την άνω θύρα LO στην κάτω θύρα LO του Μίκτη.",
                     )
                 issues.append(
                     DiagnosticIssue(
                         code="MIXER_MISSING_LO",
                         severity=Severity.ERROR,
-                        title=L("Mixer Missing Local Oscillator", "Λείπει Τοπικός Ταλαντωτής (LO) από Μείκτη"),
+                        title=L("Mixer Missing Local Oscillator", "Λείπει Τοπικός Ταλαντωτής (LO) από Μίκτη"),
                         message=L(
                             f"Mixer '{block.name}' has no connected Local Oscillator (LO). "
                             "Attach an LO block to determine IF and image frequencies.",
-                            f"Ο Μείκτης '{block.name}' δεν έχει συνδεδεμένο Τοπικό Ταλαντωτή (LO). "
+                            f"Ο Μίκτης '{block.name}' δεν έχει συνδεδεμένο Τοπικό Ταλαντωτή (LO). "
                             "Συνδέστε έναν LO για τον υπολογισμό της IF και της συχνότητας ειδώλου.",
                         ),
                         block_ids=(block.id,),
@@ -852,12 +852,12 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     DiagnosticIssue(
                         code="MIXER_MULTIPLE_LOS",
                         severity=Severity.ERROR,
-                        title=L("Multiple LOs Connected to Mixer", "Πολλαπλοί LO Συνδεδεμένοι σε Μείκτη"),
+                        title=L("Multiple LOs Connected to Mixer", "Πολλαπλοί LO Συνδεδεμένοι σε Μίκτη"),
                         message=L(
                             f"Mixer '{block.name}' has {len(attached_los)} enabled Local Oscillators attached. "
                             "Keep exactly one LO per Mixer.",
-                            f"Ο Μείκτης '{block.name}' έχει {len(attached_los)} ενεργούς LO συνδεδεμένους. "
-                            "Διατηρήστε ακριβώς έναν LO ανά Μείκτη.",
+                            f"Ο Μίκτης '{block.name}' έχει {len(attached_los)} ενεργούς LO συνδεδεμένους. "
+                            "Διατηρήστε ακριβώς έναν LO ανά Μίκτη.",
                         ),
                         block_ids=(block.id,) + tuple(lo.id for lo in attached_los),
                         blocks_simulation=False,
@@ -1539,7 +1539,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Diplexer / OMT '{block.name}' belongs at the antenna feed ahead of "
                             "the LNA/LNB and Mixer to separate Rx/Tx signals or orthogonal polarizations.",
                             f"Το Diplexer / OMT '{block.name}' ανήκει στην τροφοδοσία της κεραίας πριν από "
-                            "τον LNA/LNB και τον Μείκτη για διαχωρισμό σημάτων Rx/Tx ή πολώσεων.",
+                            "τον LNA/LNB και τον Μίκτη για διαχωρισμό σημάτων Rx/Tx ή πολώσεων.",
                         ),
                         block_ids=(block.id,),
                         blocks_simulation=False,
@@ -1548,7 +1548,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Move Diplexer / OMT '{block.name}' directly after the Rx Antenna "
                             "(ahead of LNA/LNB and Mixers) using Alt+Left (Move Left).",
                             f"Μετακινήστε το Diplexer / OMT '{block.name}' αμέσως μετά την Κεραία Λήψης "
-                            "(πριν από LNA/LNB και Μείκτες) με Alt+Left (Μετακίνηση Αριστερά).",
+                            "(πριν από LNA/LNB και Μίκτες) με Alt+Left (Μετακίνηση Αριστερά).",
                         ),
                     )
                 )
@@ -1690,7 +1690,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             "is exposed to frequency mismatch and risk of saturation / overdrive from "
                             "already-amplified IF signal levels.",
                             f"Ο LNA '{block.name}' βρίσκεται μετά από Ενισχυτή IF. "
-                            "Κατά τον τύπο Friis, οι προηγούμενες απώλειες και ο θόρυβος Μείκτη/IF δεν "
+                            "Κατά τον τύπο Friis, οι προηγούμενες απώλειες και ο θόρυβος Μίκτη/IF δεν "
                             "καταστέλλονται από το κέρδος του LNA—υποβαθμίζοντας δραματικά το NF_comp—ενώ ο LNA "
                             "κινδυνεύει από ασυμφωνία συχνότητας και κόρο/υπερφόρτωση.",
                         ),
@@ -1710,14 +1710,14 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     DiagnosticIssue(
                         code="LNA_AFTER_MIXER",
                         severity=Severity.ERROR,
-                        title=L("Misplaced LNA After Mixer", "Εσφαλμένη Θέση LNA Μετά από Μείκτη"),
+                        title=L("Misplaced LNA After Mixer", "Εσφαλμένη Θέση LNA Μετά από Μίκτη"),
                         message=L(
                             f"LNA '{block.name}' is placed after a frequency Mixer stage. "
                             "Because the Mixer's conversion loss and noise temperature appear before LNA gain, "
                             "system Noise Figure F_comp degrades dramatically, and the RF LNA faces IF "
                             "frequency mismatch and potential overdrive if preceded by gain.",
-                            f"Ο LNA '{block.name}' βρίσκεται μετά από Μείκτη. "
-                            "Οι απώλειες και ο θόρυβος του Μείκτη προηγούνται του κέρδους LNA, επιδεινώνοντας "
+                            f"Ο LNA '{block.name}' βρίσκεται μετά από Μίκτη. "
+                            "Οι απώλειες και ο θόρυβος του Μίκτη προηγούνται του κέρδους LNA, επιδεινώνοντας "
                             "δραματικά το F_comp, ενώ ο RF LNA δέχεται σήμα συχνότητας IF.",
                         ),
                         block_ids=(block.id,),
@@ -1777,7 +1777,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Unless strong out-of-band interference requires preselection, consider placing "
                             f"the Band-Pass Filter after LNA '{block.name}' (before the Mixer) to lower T_sys.",
                             f"Αν δεν απαιτείται ισχυρή προ-επιλογή παρεμβολών, εξετάστε να τοποθετήσετε "
-                            f"το Φίλτρο Ζώνης μετά τον LNA '{block.name}' (πριν τον Μείκτη) για χαμηλότερο T_sys.",
+                            f"το Φίλτρο Ζώνης μετά τον LNA '{block.name}' (πριν τον Μίκτη) για χαμηλότερο T_sys.",
                         ),
                     )
                 )
@@ -1845,12 +1845,12 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     DiagnosticIssue(
                         code="LNB_AFTER_MIXER",
                         severity=Severity.ERROR,
-                        title=L("Misplaced LNB After Mixer", "Εσφαλμένη Θέση LNB Μετά από Μείκτη"),
+                        title=L("Misplaced LNB After Mixer", "Εσφαλμένη Θέση LNB Μετά από Μίκτη"),
                         message=L(
                             f"LNB '{block.name}' is placed after a frequency Mixer stage. "
                             "Because the LNB acts as both the low-noise RF preamplifier and first downconverter, "
                             "upstream conversion losses severely degrade composite Noise Figure.",
-                            f"Το LNB '{block.name}' βρίσκεται μετά από Μείκτη. "
+                            f"Το LNB '{block.name}' βρίσκεται μετά από Μίκτη. "
                             "Εφόσον το LNB λειτουργεί ως προενισχυτής RF και πρώτος υποβιβαστής, οι προηγούμενες "
                             "απώλειες μετατροπής επιδεινώνουν σοβαρά το NF_comp.",
                         ),
@@ -1861,7 +1861,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Move LNB '{block.name}' {front_end_hint} using Alt+Left (Move Left) "
                             "or remove the redundant upstream Mixer.",
                             f"Μετακινήστε το LNB '{block.name}' {front_end_hint} με Alt+Left "
-                            "ή αφαιρέστε τον πλεονάζοντα Μείκτη πριν από αυτό.",
+                            "ή αφαιρέστε τον πλεονάζοντα Μίκτη πριν από αυτό.",
                         ),
                     )
                 )
@@ -1960,11 +1960,11 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     DiagnosticIssue(
                         code="IF_AMP_BEFORE_MIXER",
                         severity=Severity.WARNING,
-                        title=L("IF Amplifier Before Mixer", "Ενισχυτής IF Πριν από Μείκτη"),
+                        title=L("IF Amplifier Before Mixer", "Ενισχυτής IF Πριν από Μίκτη"),
                         message=L(
                             f"IF Amplifier '{block.name}' precedes a frequency Mixer stage. "
                             "IF amplification normally follows downconversion to operate at intermediate frequency.",
-                            f"Ο Ενισχυτής IF '{block.name}' προηγείται σταδίου Μείκτη. "
+                            f"Ο Ενισχυτής IF '{block.name}' προηγείται σταδίου Μίκτη. "
                             "Η ενίσχυση IF ακολουθεί κανονικά τον υποβιβασμό συχνότητας.",
                         ),
                         block_ids=(block.id,),
@@ -1973,7 +1973,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         suggestion=L(
                             f"Move IF Amplifier '{block.name}' downstream after the first Mixer or LNB "
                             "using Alt+Right (Move Right) or by rewiring.",
-                            f"Μετακινήστε τον Ενισχυτή IF '{block.name}' μετά τον πρώτο Μείκτη ή LNB "
+                            f"Μετακινήστε τον Ενισχυτή IF '{block.name}' μετά τον πρώτο Μίκτη ή LNB "
                             "με Alt+Right (Μετακίνηση Δεξιά) ή επανασύνδεση.",
                         ),
                     )
@@ -2162,12 +2162,12 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                     severity=Severity.INFO,
                                     title=L(
                                         "No Pre-Mixer Image-Reject Filter",
-                                        "Χωρίς Φίλτρο Απόρριψης Ειδώλου Πριν τον Μείκτη",
+                                        "Χωρίς Φίλτρο Απόρριψης Ειδώλου Πριν τον Μίκτη",
                                     ),
                                     message=L(
                                         f"Mixer '{block.name}' has no preceding Band-Pass Filter in its input band "
                                         f"to suppress image-band noise at {format_frequency(stage_metric.image_freq_hz)}.",
-                                        f"Ο Μείκτης '{block.name}' δεν έχει προηγούμενο Φίλτρο Ζώνης στην είσοδό του "
+                                        f"Ο Μίκτης '{block.name}' δεν έχει προηγούμενο Φίλτρο Ζώνης στην είσοδό του "
                                         f"για να απορρίψει τον θόρυβο ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}.",
                                     ),
                                     block_ids=(block.id,),
@@ -2206,7 +2206,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                         f"Mixer '{block.name}' image response at "
                                         f"{format_frequency(stage_metric.image_freq_hz)} passes through the "
                                         "preceding Band-Pass Filter(s), causing ~3 dB image-band noise degradation.",
-                                        f"Η απόκριση ειδώλου του Μείκτη '{block.name}' στα "
+                                        f"Η απόκριση ειδώλου του Μίκτη '{block.name}' στα "
                                         f"{format_frequency(stage_metric.image_freq_hz)} διέρχεται από το "
                                         "προηγούμενο Φίλτρο Ζώνης, προκαλώντας ~3 dB υποβάθμιση θορύβου.",
                                     ),
@@ -2314,7 +2314,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         message=L(
                             f"Chain uses {result.mixer_count} mixers. Standard satellite receivers typically "
                             "use Single or Dual Downconversion.",
-                            f"Η αλυσίδα χρησιμοποιεί {result.mixer_count} μείκτες. Οι τυπικοί δορυφορικοί δέκτες "
+                            f"Η αλυσίδα χρησιμοποιεί {result.mixer_count} μίκτες. Οι τυπικοί δορυφορικοί δέκτες "
                             "χρησιμοποιούν Απλό ή Διπλό Υποβιβασμό.",
                         ),
                         blocks_simulation=False,
@@ -2324,7 +2324,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             "downconversion stages; remove extra mixers unless intentionally modeling "
                             "a triple-conversion architecture.",
                             "Οι τυπικοί επίγειοι δορυφορικοί σταθμοί χρησιμοποιούν 1 ή 2 στάδια υποβιβασμού· "
-                            "αφαιρέστε τους επιπλέον μείκτες αν δεν μοντελοποιείτε τριπλή μετατροπή.",
+                            "αφαιρέστε τους επιπλέον μίκτες αν δεν μοντελοποιείτε τριπλή μετατροπή.",
                         ),
                     )
                 )

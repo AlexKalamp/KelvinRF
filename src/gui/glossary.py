@@ -8,7 +8,7 @@ import html
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from src.gui.math_render import latex_img_html, render_latex_png, render_latex_pixmap
 from src.gui.theme import (
@@ -745,13 +745,13 @@ GLOSSARY_EL: dict[str, tuple[str, str, str, str]] = {
     ),
     "stage_type": (
         "Κατηγορία Στοιχείου RF",
-        "Λειτουργικός ρόλος στοιχείου (Κεραία, Diplexer/OMT, LNA, LNB, BPF, Καλώδιο, Μείκτης, Ενισχυτής IF).",
+        "Λειτουργικός ρόλος στοιχείου (Κεραία, Diplexer/OMT, LNA, LNB, BPF, Καλώδιο, Μίκτης, Ενισχυτής IF).",
         "Κατηγορία",
         "",
     ),
     "stage_gain": (
         "Κέρδος Ισχύος Βαθμίδας",
-        "Κέρδος ισχύος της βαθμίδας. Αρνητικές τιμές αντιστοιχούν σε απώλειες εισαγωγής ή απώλεια μετατροπής μείκτη.",
+        "Κέρδος ισχύος της βαθμίδας. Αρνητικές τιμές αντιστοιχούν σε απώλειες εισαγωγής ή απώλεια μετατροπής μίκτη.",
         "Decibels (dB)",
         "",
     ),
@@ -823,7 +823,7 @@ GLOSSARY_EL: dict[str, tuple[str, str, str, str]] = {
     ),
     "freq_out": (
         "Κεντρική Συχνότητα Εξόδου",
-        "Συχνότητα φέροντος ή Ενδιάμεσης Συχνότητας (IF) στην έξοδο της βαθμίδας μετά από Μείκτη ή LNB.",
+        "Συχνότητα φέροντος ή Ενδιάμεσης Συχνότητας (IF) στην έξοδο της βαθμίδας μετά από Μίκτη ή LNB.",
         "Hz / MHz / GHz",
         "",
     ),
@@ -847,7 +847,7 @@ GLOSSARY_EL: dict[str, tuple[str, str, str, str]] = {
     ),
     "rf_freq": (
         "Συχνότητα Φέροντος RF",
-        "Συχνότητα κατερχόμενης ζεύξης (downlink) που παρακολουθείται διαδοχικά σε φίλτρα, μείκτες και LNB.",
+        "Συχνότητα κατερχόμενης ζεύξης (downlink) που παρακολουθείται διαδοχικά σε φίλτρα, μίκτες και LNB.",
         "Hz / MHz / GHz",
         "",
     ),
@@ -912,9 +912,9 @@ GLOSSARY_EL: dict[str, tuple[str, str, str, str]] = {
         "",
     ),
     "sideband": (
-        "Επιλογή Πλευρικής Ζώνης Μείκτη",
+        "Επιλογή Πλευρικής Ζώνης Μίκτη",
         "Επιλέγει μίξη Κάτω Πλευράς (f_LO < f_in), Άνω Πλευράς (f_LO > f_in) ή Αθροίσματος (άνω-μετατροπή).",
-        "Τρόπος λειτουργίας μείκτη",
+        "Τρόπος λειτουργίας μίκτη",
         "",
     ),
     "bpf_fc": (
@@ -925,7 +925,7 @@ GLOSSARY_EL: dict[str, tuple[str, str, str, str]] = {
     ),
     "bpf_rej": (
         "Απόρριψη Συχνότητας Ειδώλου",
-        "Εξασθένηση εκτός ζώνης έναντι ανεπιθύμητου θορύβου στη συχνότητα ειδώλου πριν από Μείκτη ή LNB.",
+        "Εξασθένηση εκτός ζώνης έναντι ανεπιθύμητου θορύβου στη συχνότητα ειδώλου πριν από Μίκτη ή LNB.",
         "Decibels (dB)",
         "",
     ),
@@ -1136,6 +1136,7 @@ def _apply_formula_banner_style(
     latex: str,
     plain_alt: str,
     fontsize: float,
+    max_width: int = 260,
 ) -> None:
     """Apply active-theme styling and rendered LaTeX pixmap to a formula banner QLabel."""
     lbl.setStyleSheet(
@@ -1144,12 +1145,23 @@ def _apply_formula_banner_style(
         f"border-left: 3px solid {COLORS['accent']}; "
         "border-radius: 6px; padding: 6px 8px;"
     )
+    lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
     try:
-        lbl.setPixmap(
-            render_latex_pixmap(
-                latex, fontsize=fontsize, color=COLORS["math_ink"], dpi=192
-            )
+        pm = render_latex_pixmap(
+            latex, fontsize=fontsize, color=COLORS["math_ink"], dpi=192
         )
+        dpr = pm.devicePixelRatio() or 1.0
+        logical_w = pm.width() / dpr
+        if max_width > 0 and logical_w > max_width:
+            pm = pm.scaledToWidth(
+                int(max_width * dpr),
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            pm.setDevicePixelRatio(dpr)
+        logical_h = int(round(pm.height() / (pm.devicePixelRatio() or 1.0)))
+        lbl.setMinimumHeight(logical_h + 14)
+        lbl.setMaximumHeight(logical_h + 16)
+        lbl.setPixmap(pm)
     except (ValueError, RuntimeError):
         lbl.setText(plain_alt or latex)
 
@@ -1159,13 +1171,14 @@ def make_formula_banner(
     *,
     plain_alt: str = "",
     fontsize: float = 10.0,
+    max_width: int = 260,
     parent: Optional[QWidget] = None,
 ) -> QLabel:
     """Create a centered theme-aware formula card displaying a HiDPI rendered LaTeX equation."""
     lbl = QLabel(parent)
     lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    lbl.setProperty("_formula_banner_spec", (latex, plain_alt, fontsize))
-    _apply_formula_banner_style(lbl, latex, plain_alt, fontsize)
+    lbl.setProperty("_formula_banner_spec", (latex, plain_alt, fontsize, max_width))
+    _apply_formula_banner_style(lbl, latex, plain_alt, fontsize, max_width=max_width)
     if plain_alt:
         lbl.setToolTip(plain_alt)
     return lbl
@@ -1182,6 +1195,12 @@ def refresh_glossary_widgets(root: QWidget) -> None:
                 widget.setToolTip(tip)
         if isinstance(widget, QLabel):
             spec = widget.property("_formula_banner_spec")
-            if isinstance(spec, tuple) and len(spec) == 3:
-                latex, plain_alt, fontsize = spec
-                _apply_formula_banner_style(widget, latex, plain_alt, fontsize)
+            if isinstance(spec, tuple):
+                if len(spec) == 4:
+                    latex, plain_alt, fontsize, max_width = spec
+                    _apply_formula_banner_style(
+                        widget, latex, plain_alt, fontsize, max_width=max_width
+                    )
+                elif len(spec) == 3:
+                    latex, plain_alt, fontsize = spec
+                    _apply_formula_banner_style(widget, latex, plain_alt, fontsize)

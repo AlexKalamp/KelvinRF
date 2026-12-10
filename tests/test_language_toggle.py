@@ -134,7 +134,7 @@ class TestLanguageToggleLiveSwitching:
             assert win.is_dirty is False
             en_tip = glossary_tooltip_html("t_sys")
             assert "Units:" in en_tip
-            assert win.bottom_tabs.tabText(0) == "Metrics & KPIs"
+            assert win.bottom_tabs.tabText(0) == "Metrics && KPIs"
 
             # Switch to Greek via Settings -> Language action
             win.act_lang_el.trigger()
@@ -161,7 +161,7 @@ class TestLanguageToggleLiveSwitching:
             assert BLOCK_LABELS[BlockType.RX_ANTENNA] == "Κεραία Λήψης"
 
             # Bottom tabs & panels localized
-            assert win.bottom_tabs.tabText(0) == "Μετρικές & KPIs"
+            assert win.bottom_tabs.tabText(0) == "Μετρικές && KPIs"
             assert win.bottom_tabs.tabText(1).startswith("Διαγνωστικά (")
             assert win.bottom_tabs.tabText(2) == "Διαγράμματα"
             assert win.bottom_tabs.tabText(3) == "Σενάρια Θεωρίας"
@@ -243,7 +243,7 @@ class TestLanguageToggleLiveSwitching:
                 "&Settings",
                 "&Help",
             ]
-            assert win.bottom_tabs.tabText(0) == "Metrics & KPIs"
+            assert win.bottom_tabs.tabText(0) == "Metrics && KPIs"
             assert glossary_tooltip_html("t_sys") == en_tip
             html_en = build_lab_report_html(
                 win.scene.topology, win.last_analysis, win.last_report

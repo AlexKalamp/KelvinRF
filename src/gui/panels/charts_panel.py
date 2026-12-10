@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import copy
 import io
 import math
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Iterator, Optional, Sequence
+import warnings
 
 import matplotlib
 
@@ -16,7 +18,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 import numpy as np
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QLocale, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -54,6 +56,31 @@ def _truncate_label(text: str, max_len: int = 16) -> str:
     if len(text) <= max_len:
         return text
     return text[: max_len - 1] + "…"
+
+
+@contextmanager
+def _quiet_constrained_layout() -> Iterator[None]:
+    """Suppress transient constrained_layout warnings while the canvas is collapsed/hidden."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=".*constrained_layout.*",
+            category=UserWarning,
+        )
+        warnings.filterwarnings(
+            "ignore",
+            message=".*gridspecs with layoutgrids.*",
+            category=UserWarning,
+        )
+        yield
+
+
+class _QuietFigureCanvas(FigureCanvasQTAgg):
+    """FigureCanvasQTAgg that suppresses collapsed-axes constrained_layout warnings."""
+
+    def draw(self) -> None:
+        with _quiet_constrained_layout():
+            super().draw()
 
 
 class ChartsPanel(QWidget):
@@ -99,6 +126,7 @@ class ChartsPanel(QWidget):
             L("Hypothetical LNA NF:", "Υποθετικό NF LNA:"), "stage_nf"
         )
         self.hyp_lna_nf_spin = QDoubleSpinBox()
+        self.hyp_lna_nf_spin.setLocale(QLocale.c())
         self.hyp_lna_nf_spin.setRange(0.0, 20.0)
         self.hyp_lna_nf_spin.setDecimals(2)
         self.hyp_lna_nf_spin.setSingleStep(0.1)
@@ -128,7 +156,10 @@ class ChartsPanel(QWidget):
             facecolor=COLORS["bg_canvas"],
             layout="constrained",
         )
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        layout_engine = self.figure.get_layout_engine()
+        if layout_engine is not None:
+            layout_engine.set(w_pad=0.05, h_pad=0.05)
+        self.canvas = _QuietFigureCanvas(self.figure)
         self.canvas.setMinimumSize(320, 180)
         root.addWidget(self.canvas, 1)
 
@@ -291,12 +322,16 @@ class ChartsPanel(QWidget):
         ax.grid(True, linestyle="--", linewidth=0.6, color=COLORS["border"], alpha=0.65)
         ax.set_axisbelow(True)
 
-    def _style_legend(self, ax, loc: str = "best") -> None:
-        leg = ax.legend(loc=loc, fontsize=8.0, frameon=True)
+    def _style_legend(self, ax, loc: str = "best", **kwargs) -> None:
+        leg = ax.legend(loc=loc, fontsize=8.0, frameon=True, **kwargs)
         leg.get_frame().set_facecolor(COLORS["bg_card"])
         leg.get_frame().set_edgecolor(COLORS["border_strong"])
         for txt in leg.get_texts():
             txt.set_color(COLORS["text_primary"])
+
+    def _draw_idle_quietly(self) -> None:
+        with _quiet_constrained_layout():
+            self.canvas.draw_idle()
 
     def _draw_centered_message(self, message: str, ax=None) -> None:
         """Render a clean placeholder message inside an empty figure or subplot."""
@@ -327,7 +362,7 @@ class ChartsPanel(QWidget):
                     "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης — επιλύστε τα σφάλματα στα Διαγνωστικά.",
                 )
             )
-            self.canvas.draw_idle()
+            self._draw_idle_quietly()
             return
 
         view_idx = self.chart_combo.currentIndex()
@@ -346,7 +381,7 @@ class ChartsPanel(QWidget):
         else:
             self._plot_frequency_plan(self._topology, self._analysis)
 
-        self.canvas.draw_idle()
+        self._draw_idle_quietly()
 
     # ------------------------------------------------------------------
     # View 0: Noise Contribution & T_sys Cascade
@@ -478,6 +513,12 @@ class ChartsPanel(QWidget):
                     fontsize=7.8,
                     color=COLORS["text_primary"],
                 )
+            y_pts = list(snr_vals) + (
+                [analysis.snr_in_db] if math.isfinite(analysis.snr_in_db) else []
+            )
+            y_lo, y_hi = min(y_pts), max(y_pts)
+            span = max(y_hi - y_lo, 1.0)
+            ax1.set_ylim(y_lo - 0.12 * span, y_hi + 0.22 * span)
             ax1.set_xticks(x_idx)
             ax1.set_xticklabels(x_labels, rotation=18, ha="right")
             ax1.set_ylabel("SNR (dB)")
@@ -739,9 +780,7 @@ class ChartsPanel(QWidget):
                     label=f"{cur_word} ({og:.1f} dB, {ot:.1f} K)",
                 )
         ax1.set_xlabel(rf"{stage_tag} {gain_word} $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
-        ax1.set_ylabel(
-            rf"{L('System Noise Temp', 'Θερμ. Θορύβου Συστήματος')} $T_{{\mathrm{{sys}}}}$ (K)"
-        )
+        ax1.set_ylabel(r"$T_{\mathrm{sys}}$ (K)")
         ax1.set_title(rf"$T_{{\mathrm{{sys}}}}$ {L('vs. Gain', 'ως προς Απολαβή')} — {label}")
         self._style_legend(ax1, loc="best")
 
@@ -779,7 +818,7 @@ class ChartsPanel(QWidget):
                     )
             ax2.set_xlabel(rf"{stage_tag} {gain_word} $G_{{\mathrm{{{stage_tag}}}}}$ (dB)")
             ax2.set_ylabel(
-                rf"{L('SNR Improvement', 'Βελτίωση SNR')} $\Delta\mathrm{{SNR}}$ (dB)"
+                rf"{L('SNR Gain', 'Κέρδος SNR')} $\Delta\mathrm{{SNR}}$ (dB)"
             )
             ax2.set_title(
                 L(
@@ -854,7 +893,7 @@ class ChartsPanel(QWidget):
             )
         )
         max_t = max(with_t + without_t + [1.0])
-        ax1.set_ylim(0.0, max_t * 1.24)
+        ax1.set_ylim(0.0, max_t * 1.32)
         for rect in list(b1) + list(b2):
             h = rect.get_height()
             ax1.text(
@@ -866,7 +905,7 @@ class ChartsPanel(QWidget):
                 fontsize=8.0,
                 color=COLORS["text_primary"],
             )
-        self._style_legend(ax1, loc="upper left")
+        self._style_legend(ax1, loc="upper left", ncol=2)
 
         # Right: dB Metrics (NF_comp, SNR_out, G/T) guarding inf values cleanly
         candidates = [
@@ -920,7 +959,7 @@ class ChartsPanel(QWidget):
         y_min = min(with_m + without_m + [0.0])
         y_max = max(with_m + without_m + [1.0])
         span = max(y_max - y_min, 1.0)
-        ax2.set_ylim(y_min - 0.16 * span if y_min < 0.0 else 0.0, y_max + 0.22 * span)
+        ax2.set_ylim(y_min - 0.20 * span if y_min < 0.0 else 0.0, y_max + 0.30 * span)
 
         for rect in list(m1) + list(m2):
             h = rect.get_height()
@@ -936,7 +975,7 @@ class ChartsPanel(QWidget):
                 color=COLORS["text_primary"],
             )
 
-        self._style_legend(ax2, loc="best")
+        self._style_legend(ax2, loc="upper left", ncol=2)
 
     # ------------------------------------------------------------------
     # View 4: Noise vs. Linearity Trade-off (T_sys vs. IIP3 & SFDR)
@@ -1001,14 +1040,18 @@ class ChartsPanel(QWidget):
         ax1.set_title(L("Noise vs. Linearity Trade-off", "Συμβιβασμός Θορύβου vs. Γραμμικότητας"))
 
         ax2.plot(gains, sfdr, color=COLORS["ok"], linewidth=2.2, label=r"$\mathrm{SFDR}$ (dB)")
+        sfdr_min, sfdr_max = min(sfdr), max(sfdr)
+        sfdr_span = max(sfdr_max - sfdr_min, 1.0)
+        ax2.set_ylim(sfdr_min - 0.10 * sfdr_span, sfdr_max + 0.24 * sfdr_span)
         peak_idx = max(range(len(valid_rows)), key=lambda i: sfdr[i])
         ax2.scatter([gains[peak_idx]], [sfdr[peak_idx]], color=COLORS["accent"], s=45, zorder=5)
         ax2.annotate(
             f"{L('Peak', 'Μέγ.')}: {sfdr[peak_idx]:.1f} dB @ {gains[peak_idx]:.0f} dB",
             xy=(gains[peak_idx], sfdr[peak_idx]),
-            xytext=(0, 8),
+            xytext=(0, -16),
             textcoords="offset points",
             ha="center",
+            va="top",
             fontsize=8.0,
             color=COLORS["text_primary"],
         )
@@ -1162,7 +1205,7 @@ class ChartsPanel(QWidget):
         ax.set_ylim(0.0, 1.18)
         ax.set_xlim(left=0.0)
         ax.set_xlabel(L(f"Frequency ({unit_lbl})", f"Συχνότητα ({unit_lbl})"))
-        ax.set_ylabel(L("Normalized Spectral Marker", "Κανονικοποιημένος Φασματικός Δείκτης"))
+        ax.set_ylabel(L("Relative Level", "Σχετικό Επίπεδο"))
         ax.set_yticks([])
         ax.set_title(
             L(
@@ -1170,4 +1213,9 @@ class ChartsPanel(QWidget):
                 "Πλάνο Συχνοτήτων RF / Ειδώλου / LO / IF & Επιλεκτικότητα BPF",
             )
         )
-        self._style_legend(ax, loc="upper right")
+        self._style_legend(
+            ax,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0),
+            borderaxespad=0.0,
+        )

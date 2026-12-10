@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -254,6 +255,8 @@ class PalettePanel(QFrame):
             child = self._presets_layout.takeAt(0)
             w = child.widget()
             if w is not None:
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
 
         grouped: dict[str, list] = {}
@@ -267,7 +270,11 @@ class PalettePanel(QFrame):
 
             for info in items:
                 btn = QPushButton(info.name)
-                btn.setToolTip(info.description)
+                btn.setMinimumWidth(0)
+                btn.setSizePolicy(
+                    QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+                )
+                btn.setToolTip(f"{info.name}\n{info.description}")
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 self._preset_buttons.append(btn)
                 btn.clicked.connect(

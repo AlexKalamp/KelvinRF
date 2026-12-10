@@ -367,7 +367,12 @@ def _build_stages_section(
 
         steps.append(
             DerivationStep(
-                subtitle=L(f"Stage {k}: {block.name} ({role})", f"Βαθμίδα {k}: {block.name} ({role})"),
+                subtitle=L(f"Stage {k}: {block.name}", f"Βαθμίδα {k}: {block.name}")
+                if block.name.strip().lower() == role.strip().lower()
+                else L(
+                    f"Stage {k}: {block.name} ({role})",
+                    f"Βαθμίδα {k}: {block.name} ({role})",
+                ),
                 equations=tuple(eqs),
                 explanation=exp,
             )
@@ -445,7 +450,12 @@ def _build_frequency_section(
 
         steps.append(
             DerivationStep(
-                subtitle=L(f"Stage {k}: {block.name} ({role})", f"Βαθμίδα {k}: {block.name} ({role})"),
+                subtitle=L(f"Stage {k}: {block.name}", f"Βαθμίδα {k}: {block.name}")
+                if block.name.strip().lower() == role.strip().lower()
+                else L(
+                    f"Stage {k}: {block.name} ({role})",
+                    f"Βαθμίδα {k}: {block.name} ({role})",
+                ),
                 equations=tuple(eqs),
                 explanation=exp,
             )

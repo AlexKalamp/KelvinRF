@@ -11,5 +11,5 @@
   <path d="M 10 19 C 16 19, 18 11, 25 14 C 31 16.5, 34 22.5, 41 16 C 45 12, 49 14, 54 13" fill="none" stroke="#38BDF8" stroke-opacity="0.8" stroke-width="2" stroke-linecap="round"/>
   <circle cx="25" cy="14" r="2.2" fill="#F1F5F9"/>
   <circle cx="41" cy="16" r="2.2" fill="#38BDF8"/>
-  <text x="32" y="48" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-weight="700"><tspan font-size="25" fill="#F1F5F9">K</tspan><tspan font-size="18" fill="#38BDF8">RF</tspan></text>
+  <text x="32" y="48" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700"><tspan font-size="25" fill="#F1F5F9">K</tspan><tspan font-size="18" fill="#38BDF8">RF</tspan></text>
 </svg>

@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QPageLayout,
     QPageSize,
     QPdfWriter,
+    QShowEvent,
     QTextDocument,
 )
 from PySide6.QtWidgets import (
@@ -165,7 +166,7 @@ class MainWindow(QMainWindow):
 
         self.preset_combo = QComboBox()
         self.preset_combo.setMinimumWidth(185)
-        self.preset_combo.setMaximumWidth(220)
+        self.preset_combo.setMaximumWidth(235)
         self._rebuild_preset_combo(preserve_current=False)
         tb.addWidget(self.preset_combo)
         tb.setStyleSheet(
@@ -246,9 +247,6 @@ class MainWindow(QMainWindow):
         self.act_zoom_out.setShortcut(QKeySequence.StandardKey.ZoomOut)
         self.act_zoom_in = QAction("Zoom +", self)
         self.act_zoom_in.setShortcut(QKeySequence.StandardKey.ZoomIn)
-        tb.addAction(self.act_fit)
-
-        tb.addSeparator()
 
         self.act_circuit_math = QAction("Math", self)
         self.act_circuit_math.setShortcut(QKeySequence("Ctrl+Shift+M"))
@@ -264,7 +262,10 @@ class MainWindow(QMainWindow):
         self.status_badge = QPushButton("Ready")
         self.status_badge.setCursor(Qt.CursorShape.PointingHandCursor)
         self.status_badge.setToolTip("Click to view Diagnostics and suggested fixes")
-        self.status_badge.setMinimumWidth(165)
+        self.status_badge.setMinimumWidth(0)
+        self.status_badge.setSizePolicy(
+            QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
         tb.addWidget(self.status_badge)
 
     def _build_workspace(self) -> None:
@@ -331,7 +332,7 @@ class MainWindow(QMainWindow):
     def _build_bottom_tabs(self) -> None:
         # Tab 0: Metrics & KPIs
         self.metrics_panel = MetricsPanel(self)
-        self.bottom_tabs.addTab(self.metrics_panel, "Metrics & KPIs")
+        self.bottom_tabs.addTab(self.metrics_panel, "Metrics && KPIs")
 
         # Tab 1: Diagnostics
         self.diagnostics_panel = DiagnosticsPanel(self)
@@ -631,7 +632,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_move_left.setText(L("Move Left", "Μετακίνηση Αριστερά"))
-        self.act_move_left.setIconText(L("← Move", "← Μετακ."))
+        self.act_move_left.setIconText(L("← Left", "← Αριστερά"))
         self.act_move_left.setToolTip(
             L(
                 "Swap selected stage upstream / left in the chain (Alt+Left)",
@@ -639,7 +640,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_move_right.setText(L("Move Right", "Μετακίνηση Δεξιά"))
-        self.act_move_right.setIconText(L("Move →", "Μετακ. →"))
+        self.act_move_right.setIconText(L("Right →", "Δεξιά →"))
         self.act_move_right.setToolTip(
             L(
                 "Swap selected stage downstream / right in the chain (Alt+Right)",
@@ -664,7 +665,7 @@ class MainWindow(QMainWindow):
 
         # View & Tab actions
         self.act_fit.setText(L("Fit View", "Προσαρμογή Προβολής"))
-        self.act_fit.setIconText(L("Fit", "Προσαρμ."))
+        self.act_fit.setIconText(L("Fit", "Προσαρμογή"))
         self.act_fit.setToolTip(
             L("Fit full topology to viewport (Ctrl+0)", "Προσαρμογή ολόκληρης της τοπολογίας στο παράθυρο (Ctrl+0)")
         )
@@ -679,7 +680,7 @@ class MainWindow(QMainWindow):
         self.act_circuit_math.setText(
             L("&Active Circuit Math (LaTeX)...", "&Μαθηματικά Ενεργού Κυκλώματος (LaTeX)...")
         )
-        self.act_circuit_math.setIconText(L("Math", "Μαθημ."))
+        self.act_circuit_math.setIconText(L("Math", "Μαθηματικά"))
         self.act_circuit_math.setToolTip(
             L(
                 "Show step-by-step LaTeX mathematical derivations for the active circuit (Ctrl+Shift+M)",
@@ -731,11 +732,8 @@ class MainWindow(QMainWindow):
         )
 
         # Bottom tabs
-        self.bottom_tabs.setTabText(0, L("Metrics & KPIs", "Μετρικές & KPIs"))
-        diag_lbl = L("Diagnostics", "Διαγνωστικά")
-        if self.last_report is not None:
-            diag_lbl = f"{diag_lbl} ({len(self.last_report.issues)})"
-        self.bottom_tabs.setTabText(1, diag_lbl)
+        self.bottom_tabs.setTabText(0, L("Metrics && KPIs", "Μετρικές && KPIs"))
+        self._update_diagnostics_tab_title(self.last_report)
         self.bottom_tabs.setTabText(2, L("Charts", "Διαγράμματα"))
         self.bottom_tabs.setTabText(3, L("Theory Scenarios", "Σενάρια Θεωρίας"))
 
@@ -1464,7 +1462,7 @@ class MainWindow(QMainWindow):
 
             if chain:
                 last = chain[-1]
-                new_pos = QPointF(last.position[0] + 220.0, last.position[1])
+                new_pos = QPointF(last.position[0] + 260.0, last.position[1])
                 created = self.scene.add_new_block(
                     block_type, new_pos, auto_insert_on_wire=False
                 )
@@ -1559,7 +1557,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.guidance_text_lbl, 1)
 
         self.guidance_prev_btn = QPushButton("◀")
-        self.guidance_prev_btn.setFixedSize(24, 22)
+        self.guidance_prev_btn.setObjectName("compactIconButton")
+        self.guidance_prev_btn.setFixedSize(26, 24)
         self.guidance_prev_btn.setToolTip("Previous diagnostic")
         self.guidance_prev_btn.clicked.connect(lambda: self._step_guidance_issue(-1))
         layout.addWidget(self.guidance_prev_btn)
@@ -1572,25 +1571,29 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.guidance_count_lbl)
 
         self.guidance_next_btn = QPushButton("▶")
-        self.guidance_next_btn.setFixedSize(24, 22)
+        self.guidance_next_btn.setObjectName("compactIconButton")
+        self.guidance_next_btn.setFixedSize(26, 24)
         self.guidance_next_btn.setToolTip("Next diagnostic")
         self.guidance_next_btn.clicked.connect(lambda: self._step_guidance_issue(1))
         layout.addWidget(self.guidance_next_btn)
 
         self.guidance_locate_btn = QPushButton("Locate")
-        self.guidance_locate_btn.setFixedHeight(22)
+        self.guidance_locate_btn.setObjectName("compactButton")
+        self.guidance_locate_btn.setFixedHeight(24)
         self.guidance_locate_btn.setToolTip("Select and focus affected blocks/wires on canvas")
         self.guidance_locate_btn.clicked.connect(self._locate_current_guidance_issue)
         layout.addWidget(self.guidance_locate_btn)
 
         self.guidance_details_btn = QPushButton("Diagnostics")
-        self.guidance_details_btn.setFixedHeight(22)
+        self.guidance_details_btn.setObjectName("compactButton")
+        self.guidance_details_btn.setFixedHeight(24)
         self.guidance_details_btn.setToolTip("Open Diagnostics tab (Ctrl+2)")
         self.guidance_details_btn.clicked.connect(self._open_diagnostics_tab)
         layout.addWidget(self.guidance_details_btn)
 
         self.guidance_dismiss_btn = QPushButton("×")
-        self.guidance_dismiss_btn.setFixedSize(22, 22)
+        self.guidance_dismiss_btn.setObjectName("compactIconButton")
+        self.guidance_dismiss_btn.setFixedSize(26, 24)
         self.guidance_dismiss_btn.setToolTip("Dismiss banner for current issues")
         self.guidance_dismiss_btn.clicked.connect(self._dismiss_guidance_bar)
         layout.addWidget(self.guidance_dismiss_btn)
@@ -1886,11 +1889,27 @@ class MainWindow(QMainWindow):
             fg, bg, bd = COLORS["badge_ok_fg"], COLORS["badge_ok_bg"], COLORS["ok"]
 
         self.status_badge.setText(text)
+        self.status_badge.adjustSize()
         self.status_badge.setStyleSheet(
             f"QPushButton {{ color: {fg}; background-color: {bg}; border: 1px solid {bd}; "
             "border-radius: 12px; padding: 4px 12px; font-size: 11px; font-weight: 600; } "
             f"QPushButton:hover {{ border: 1px solid {fg}; }}"
         )
+
+    def _update_diagnostics_tab_title(
+        self, report: Optional[ValidationReport]
+    ) -> None:
+        base = L("Diagnostics", "Διαγνωστικά")
+        if report is None:
+            self.bottom_tabs.setTabText(1, base)
+        elif not report.issues:
+            self.bottom_tabs.setTabText(1, f"{base} (0)")
+        elif not report.errors and not report.warnings:
+            self.bottom_tabs.setTabText(
+                1, f"{base} ({len(report.issues)} {L('info', 'πληρ.')})"
+            )
+        else:
+            self.bottom_tabs.setTabText(1, f"{base} ({len(report.issues)})")
 
     def _update_bottom_tabs(
         self, report: ValidationReport, analysis: Optional[ChainAnalysisResult]
@@ -1898,4 +1917,10 @@ class MainWindow(QMainWindow):
         self.metrics_panel.update_metrics(analysis)
         self.diagnostics_panel.update_report(report)
         self.charts_panel.update_charts(self.scene.topology, analysis)
-        self.bottom_tabs.setTabText(1, f"{L('Diagnostics', 'Διαγνωστικά')} ({len(report.issues)})")
+        self._update_diagnostics_tab_title(report)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_initial_fit_done", False):
+            self._initial_fit_done = True
+            QTimer.singleShot(0, self.view.fit_to_contents)

@@ -279,8 +279,12 @@ def build_stylesheet(mode: str | None = None) -> str:
     QToolBar {{
         background-color: {c["bg_surface"]};
         border-bottom: 1px solid {c["border"]};
-        spacing: 6px;
-        padding: 6px 10px;
+        spacing: 4px;
+        padding: 5px 8px;
+    }}
+
+    QToolBar QToolButton {{
+        padding: 4px 8px;
     }}
 
     QToolBar::separator {{
@@ -329,11 +333,24 @@ def build_stylesheet(mode: str | None = None) -> str:
         background-color: {c["danger_bg"]};
         border-color: {c["danger_border"]};
         color: {c["danger_fg"]};
+        padding: 4px 8px;
     }}
 
     QPushButton#dangerButton:hover {{
         background-color: {c["danger_hover"]};
         border-color: {c["error"]};
+    }}
+
+    QPushButton#compactIconButton {{
+        padding: 0px;
+        min-width: 24px;
+        min-height: 22px;
+        font-weight: 700;
+    }}
+
+    QPushButton#compactButton {{
+        padding: 3px 7px;
+        font-size: 11.5px;
     }}
 
     QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{

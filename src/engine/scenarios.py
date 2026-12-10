@@ -98,7 +98,7 @@ def build_cascaded_stages_topology(
         stage_block = IFAmplifierBlock(
             id=f"stage_{idx}",
             name=spec.name,
-            position=(80.0 + idx * 220.0, 200.0),
+            position=(80.0 + idx * 260.0, 200.0),
             gain_db=gain_db,
             noise_temp_k=spec.noise_temp_k,
             noise_input_mode=NoiseInputMode.TEMP_K,
@@ -307,7 +307,7 @@ def build_preamp_lossy_line_topology(
     lna = LNABlock(
         id="lna",
         name="Preamplifier (LNA)",
-        position=(300.0 if lna_placement == "before_line" else 520.0, 200.0),
+        position=(340.0 if lna_placement == "before_line" else 600.0, 200.0),
         gain_db=lna_gain_db,
         noise_figure_db=lna_nf_db,
         noise_input_mode=NoiseInputMode.NF_DB,
@@ -315,14 +315,14 @@ def build_preamp_lossy_line_topology(
     line = CableBlock(
         id="line",
         name="Lossy Line",
-        position=(520.0 if lna_placement == "before_line" else 300.0, 200.0),
+        position=(600.0 if lna_placement == "before_line" else 340.0, 200.0),
         loss_db=line_loss_db,
         physical_temp_k=line_phys_temp_k,
     )
     rx = IFAmplifierBlock(
         id="rx",
         name="Amplifier / Rx",
-        position=(520.0 if lna_placement == "none" else 740.0, 200.0),
+        position=(600.0 if lna_placement == "none" else 860.0, 200.0),
         gain_db=rx_gain_db,
         noise_figure_db=rx_nf_db,
         noise_input_mode=NoiseInputMode.NF_DB,
@@ -503,7 +503,7 @@ def build_lna_sizing_topology(
     topo.add_block(ant)
 
     prev_id = ant.id
-    x_pos = 300.0
+    x_pos = 340.0
     if lna_gain_db is not None:
         lna = LNABlock(
             id="lna",
@@ -516,7 +516,7 @@ def build_lna_sizing_topology(
         topo.add_block(lna)
         topo.connect(prev_id, lna.id, ConnectionKind.SIGNAL)
         prev_id = lna.id
-        x_pos += 220.0
+        x_pos += 260.0
 
     line = CableBlock(
         id="line",
@@ -528,7 +528,7 @@ def build_lna_sizing_topology(
     rx = IFAmplifierBlock(
         id="rx",
         name="Receiver",
-        position=(x_pos + 220.0, 200.0),
+        position=(x_pos + 260.0, 200.0),
         gain_db=rx_gain_db,
         noise_figure_db=rx_nf_db,
         noise_input_mode=NoiseInputMode.NF_DB,

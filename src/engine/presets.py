@@ -62,7 +62,7 @@ def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
 
     x = 80.0
     y = 200.0
-    step = 220.0
+    step = 260.0
     chain: list[ReceiverBlock] = []
 
     ant = RxAntennaBlock(
@@ -154,7 +154,7 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
 
     x = 80.0
     y = 200.0
-    step = 220.0
+    step = 260.0
     chain: list[ReceiverBlock] = []
 
     ant = RxAntennaBlock(
@@ -292,7 +292,7 @@ def _build_textbook_problem_8_1() -> ReceiverTopology:
     lna = LNABlock(
         id="lna",
         name="LNA",
-        position=(300.0, 200.0),
+        position=(340.0, 200.0),
         gain_db=26.0,
         noise_temp_k=5.0,
         noise_input_mode=NoiseInputMode.TEMP_K,
@@ -300,14 +300,14 @@ def _build_textbook_problem_8_1() -> ReceiverTopology:
     cable = CableBlock(
         id="cable",
         name="Transmission Line",
-        position=(520.0, 200.0),
+        position=(600.0, 200.0),
         loss_db=1.0,
         physical_temp_k=cable_phys_temp,
     )
     mix = MixerBlock(
         id="mix1",
         name="Downconverter",
-        position=(740.0, 200.0),
+        position=(860.0, 200.0),
         gain_db=-13.0,
         noise_temp_k=500.0,
         noise_input_mode=NoiseInputMode.TEMP_K,
@@ -316,13 +316,13 @@ def _build_textbook_problem_8_1() -> ReceiverTopology:
     lo = LocalOscillatorBlock(
         id="lo1",
         name="LO (10.6 GHz)",
-        position=(740.0, 360.0),
+        position=(860.0, 360.0),
         lo_freq_hz=10.6e9,
     )
     if_amp = IFAmplifierBlock(
         id="if_amp",
         name="IF Amplifier",
-        position=(960.0, 200.0),
+        position=(1120.0, 200.0),
         gain_db=30.0,
         noise_figure_db=6.5,
         noise_input_mode=NoiseInputMode.NF_DB,
@@ -356,7 +356,7 @@ def _build_slides_75_76(lna_before_cable: bool) -> ReceiverTopology:
     lna = LNABlock(
         id="lna",
         name="LNA",
-        position=(300.0 if lna_before_cable else 520.0, 200.0),
+        position=(340.0 if lna_before_cable else 600.0, 200.0),
         gain_db=20.0,
         noise_temp_k=5.0,
         noise_input_mode=NoiseInputMode.TEMP_K,
@@ -364,14 +364,14 @@ def _build_slides_75_76(lna_before_cable: bool) -> ReceiverTopology:
     cable = CableBlock(
         id="cable",
         name="Feeder (0.5 dB)",
-        position=(520.0 if lna_before_cable else 300.0, 200.0),
+        position=(600.0 if lna_before_cable else 340.0, 200.0),
         loss_db=0.5,
         physical_temp_k=190.0,
     )
     rx = IFAmplifierBlock(
         id="rx",
         name="Receiver",
-        position=(740.0, 200.0),
+        position=(860.0, 200.0),
         gain_db=40.0,
         noise_temp_k=50.0,
         noise_input_mode=NoiseInputMode.TEMP_K,
@@ -445,14 +445,14 @@ def _build_demo_faulty_lna_after_if() -> ReceiverTopology:
     cable = CableBlock(
         id="cable",
         name="Feeder Cable",
-        position=(300.0, 200.0),
+        position=(340.0, 200.0),
         loss_db=2.0,
         physical_temp_k=T0_KELVIN,
     )
     mix = MixerBlock(
         id="mix1",
         name="Downconverter",
-        position=(520.0, 200.0),
+        position=(600.0, 200.0),
         gain_db=-7.0,
         noise_figure_db=7.0,
         sideband=MixerSideband.LOW_SIDE,
@@ -460,20 +460,20 @@ def _build_demo_faulty_lna_after_if() -> ReceiverTopology:
     lo = LocalOscillatorBlock(
         id="lo1",
         name="LO (10.6 GHz)",
-        position=(520.0, 360.0),
+        position=(600.0, 360.0),
         lo_freq_hz=10.6e9,
     )
     if_amp = IFAmplifierBlock(
         id="if_amp",
         name="IF Amplifier",
-        position=(740.0, 200.0),
+        position=(860.0, 200.0),
         gain_db=35.0,
         noise_figure_db=6.0,
     )
     lna = LNABlock(
         id="lna",
         name="Misplaced LNA",
-        position=(960.0, 200.0),
+        position=(1120.0, 200.0),
         gain_db=25.0,
         noise_figure_db=0.8,
         max_input_power_dbm=-40.0,
@@ -496,7 +496,7 @@ def _build_ku_vsat_odu_lnb() -> ReceiverTopology:
     )
     x = 80.0
     y = 200.0
-    step = 220.0
+    step = 260.0
     ant = RxAntennaBlock(
         id="ant",
         name="Rx Antenna",
@@ -572,7 +572,7 @@ def _build_superhet_fig_8_18() -> ReceiverTopology:
     )
     x = 80.0
     y = 200.0
-    step = 220.0
+    step = 260.0
     ant = RxAntennaBlock(
         id="ant",
         name="Rx Antenna",
@@ -666,7 +666,7 @@ def _build_geo_ku_link_margin() -> ReceiverTopology:
     )
     x = 80.0
     y = 200.0
-    step = 220.0
+    step = 260.0
     ant = RxAntennaBlock(
         id="ant",
         name="1.2m Ku-Band Dish",
@@ -929,7 +929,7 @@ _PRESET_TRANSLATIONS_EL: dict[str, tuple[str, str, str]] = {
     "superhet_fig_8_18": (
         "Superhet Σχ. 8.18 (Φίλτρα RF & IF BPF)",
         "Αναφορά Μαθήματος",
-        "Πλήρης υπερετερόδυνη αλυσίδα βιβλίου με OMT, LNA, φίλτρο απόρριψης ειδώλου RF, Μείκτη + LO, φίλτρο IF και Ενισχυτή IF.",
+        "Πλήρης υπερετερόδυνη αλυσίδα βιβλίου με OMT, LNA, φίλτρο απόρριψης ειδώλου RF, Μίκτη + LO, φίλτρο IF και Ενισχυτή IF.",
     ),
     "geo_ku_link_margin": (
         "Γεωσύγχρονη Ζεύξη Ku-Band (Link Margin & Γραμμικότητα)",

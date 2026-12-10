@@ -157,10 +157,10 @@ class MetricsPanel(QWidget):
             L("Gain (dB)", "Απολαβή (dB)"),
             L("Noise Temp (K)", "Θερμ. Θορύβου (K)"),
             L("Noise Fig. (dB)", "Δείκτης Θορύβου (dB)"),
-            L("Prev. Gain (dB)", "Προηγ. Απολαβή (dB)"),
+            L("Upstream Gain (dB)", "Προηγ. Απολαβή (dB)"),
             L("Friis ΔT (K)", "Συμβολή Friis ΔT (K)"),
             L("Noise Share", "Ποσοστό Θορύβου"),
-            L("Cum. Noise (K)", "Αθρ. Θόρυβος (K)"),
+            L("Cum. Tcomp (K)", "Αθρ. Tcomp (K)"),
             L("Cum. NF (dB)", "Αθρ. NF (dB)"),
             L("Signal Out (dBW)", "Έξοδος Σήματος (dBW)"),
             L("Noise Out (dBW)", "Έξοδος Θορύβου (dBW)"),
@@ -275,7 +275,7 @@ class MetricsPanel(QWidget):
             glossary_key="snr",
         )
         self.card_gain = _KpiCard(
-            L("Net Chain Gain (G/L)", "Καθαρή Απολαβή Αλυσίδας (G/L)"),
+            L("Total Chain Gain / Loss", "Συνολική Απολαβή / Απώλεια"),
             COLORS["kpi_blue"],
             accent_key="kpi_blue",
             glossary_key="net_gain",
@@ -498,7 +498,7 @@ class MetricsPanel(QWidget):
             L("Output SNR &amp; Chain ΔSNR", "SNR Εξόδου &amp; ΔSNR Αλυσίδας")
         )
         self.card_gain.set_title(
-            L("Net Chain Gain (G/L)", "Καθαρή Απολαβή Αλυσίδας (G/L)")
+            L("Total Chain Gain / Loss", "Συνολική Απολαβή / Απώλεια")
         )
         self._lna_badge.setText(
             L("WITH LNA vs. WITHOUT LNA IMPACT", "ΕΠΙΔΡΑΣΗ LNA: ΜΕ LNA vs. ΧΩΡΙΣ LNA")

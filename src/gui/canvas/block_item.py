@@ -80,14 +80,30 @@ class PortItem(QGraphicsEllipseItem):
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setZValue(3.0)
 
-        tooltip_map = {
-            PortRole.SIGNAL_IN: "RF/IF Signal Input (drag from/to output port)",
-            PortRole.SIGNAL_OUT: "RF/IF Signal Output (drag to next stage input)",
-            PortRole.LO_IN: "Local Oscillator Input (connect from LO block)",
-            PortRole.LO_OUT: "Local Oscillator Output (drag to Mixer LO port)",
-        }
-        self.setToolTip(tooltip_map[role])
+        self.retranslate_ui()
         self._refresh_style()
+
+    def retranslate_ui(self) -> None:
+        """Update port tooltip for the active language."""
+        tooltip_map = {
+            PortRole.SIGNAL_IN: L(
+                "RF/IF Signal Input (drag from/to output port)",
+                "Είσοδος Σήματος RF/IF (σύρετε από/προς θύρα εξόδου)",
+            ),
+            PortRole.SIGNAL_OUT: L(
+                "RF/IF Signal Output (drag to next stage input)",
+                "Έξοδος Σήματος RF/IF (σύρετε στην είσοδο επόμενης βαθμίδας)",
+            ),
+            PortRole.LO_IN: L(
+                "Local Oscillator Input (connect from LO block)",
+                "Είσοδος Τοπικού Ταλαντωτή (σύνδεση από βαθμίδα LO)",
+            ),
+            PortRole.LO_OUT: L(
+                "Local Oscillator Output (drag to Mixer LO port)",
+                "Έξοδος Τοπικού Ταλαντωτή (σύρετε στη θύρα LO Μίκτη)",
+            ),
+        }
+        self.setToolTip(tooltip_map[self.role])
 
     @property
     def connection_kind(self) -> ConnectionKind:
@@ -273,6 +289,8 @@ class BlockGraphicsItem(QGraphicsObject):
 
     def retranslate_ui(self) -> None:
         """Refresh tooltips, parameter summaries, and footer strings for active language."""
+        for port in self.ports.values():
+            port.retranslate_ui()
         self.refresh_from_model()
 
     def _update_tooltip(self) -> None:
@@ -297,7 +315,7 @@ class BlockGraphicsItem(QGraphicsObject):
             return f"fc: {format_frequency(b.center_freq_hz)} · BW: {format_frequency(b.bandwidth_hz)}"
         if isinstance(b, DiplexerOMTBlock):
             if b.polarization_mismatch_deg > 0.0:
-                return f"IL: {b.loss_db:g} dB · Δτ: {b.polarization_mismatch_deg:g}°"
+                return f"IL: {b.loss_db:g} dB · ψp: {b.polarization_mismatch_deg:g}°"
             return f"IL: {b.loss_db:g} dB · {b.physical_temp_k:g} K"
         if isinstance(b, CableBlock):
             return f"{L('Loss:', 'Απώλειες:')} {b.loss_db:g} dB · {b.physical_temp_k:g} K"

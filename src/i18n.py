@@ -26,7 +26,7 @@ _BLOCK_LABEL_TRANSLATIONS: dict[str, tuple[str, str]] = {
     "lnb": ("LNB", "LNB"),
     "bandpass_filter": ("Band-Pass Filter", "Φίλτρο Ζώνης (BPF)"),
     "cable": ("Cable / Lossy Line", "Καλώδιο / Γραμμή Μετάδοσης"),
-    "mixer": ("Mixer", "Μείκτης (Mixer)"),
+    "mixer": ("Mixer", "Μίκτης (Mixer)"),
     "local_oscillator": ("Local Oscillator", "Τοπικός Ταλαντωτής (LO)"),
     "if_amplifier": ("IF Amplifier", "Ενισχυτής IF"),
 }
@@ -106,7 +106,7 @@ def translate_architecture(arch: str, lang: str | None = None) -> str:
         return direct
     m_mix = _MULTI_MIXERS_RE.match(arch)
     if m_mix:
-        return f"Πολυβάθμιος Υποβιβασμός ({m_mix.group(1)} μείκτες)"
+        return f"Πολυβάθμιος Υποβιβασμός ({m_mix.group(1)} μίκτες)"
     m_stg = _MULTI_STAGES_RE.match(arch)
     if m_stg:
         return f"Πολυβάθμιος Υποβιβασμός ({m_stg.group(1)} βαθμίδες)"

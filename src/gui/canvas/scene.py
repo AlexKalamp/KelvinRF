@@ -776,7 +776,7 @@ class ReceiverCanvasScene(QGraphicsScene):
             item = self.block_items.get(blk.id)
             if item is None:
                 continue
-            x = 80.0 + i * 230.0
+            x = 80.0 + i * 260.0
             y = 200.0
             item.set_pos_silently(QPointF(x, y))
             placed_ids.add(blk.id)
@@ -794,7 +794,7 @@ class ReceiverCanvasScene(QGraphicsScene):
         for blk_id, item in self.block_items.items():
             if blk_id in placed_ids:
                 continue
-            item.set_pos_silently(QPointF(80.0 + unplaced_idx * 230.0, 500.0))
+            item.set_pos_silently(QPointF(80.0 + unplaced_idx * 260.0, 500.0))
             unplaced_idx += 1
 
         for wire in self.wire_items.values():

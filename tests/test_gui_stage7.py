@@ -405,7 +405,7 @@ class TestEducationalUIAndPackaging:
             for i in range(formula_dlg.tabs.count())
             if isinstance(formula_dlg.tabs.widget(i), QTextBrowser)
         )
-        for token in ("290", "Friis", "G/T", "G_LNA"):
+        for token in ("290", "Friis", "G/T", "GLNA"):
             assert token in combined_text
         formula_dlg.close()
 
