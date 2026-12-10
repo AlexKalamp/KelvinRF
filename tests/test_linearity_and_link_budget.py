@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import contextlib
 import csv
-import io
 import json
 import math
 from pathlib import Path
-import sys
 import tomllib
 
 from PySide6.QtWidgets import QApplication
@@ -330,7 +327,7 @@ class TestGuiIntegrationV110:
 
 
 class TestAcademicAndPackagingArtifacts:
-    def test_pyproject_citation_docs_screenshots_and_notebooks(self) -> None:
+    def test_pyproject_citation_docs_and_screenshots(self) -> None:
         pyproject_data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         assert pyproject_data["project"]["name"] == "kelvinrf"
         assert pyproject_data["project"]["version"] == APP_VERSION
@@ -347,22 +344,3 @@ class TestAcademicAndPackagingArtifacts:
         lb_shot = ROOT / "docs" / "screenshots" / "link_budget_linearity.png"
         assert lb_shot.is_file()
         assert lb_shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-
-        # Execute every code cell of both verification Jupyter notebooks
-        nb_dir = ROOT / "docs" / "notebooks"
-        nbs = sorted(nb_dir.glob("*.ipynb"))
-        assert len(nbs) == 2
-        for nb_path in nbs:
-            nb = json.loads(nb_path.read_text(encoding="utf-8"))
-            ns: dict[str, object] = {}
-            code_cells = [c for c in nb["cells"] if c.get("cell_type") == "code"]
-            assert len(code_cells) >= 2
-            buf = io.StringIO()
-            old_sys_path = list(sys.path)
-            try:
-                for cell in code_cells:
-                    with contextlib.redirect_stdout(buf):
-                        exec(compile("".join(cell["source"]), str(nb_path), "exec"), ns)
-            finally:
-                sys.path[:] = old_sys_path
-            assert len(buf.getvalue().strip()) > 0

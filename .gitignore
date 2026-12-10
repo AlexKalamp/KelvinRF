@@ -36,6 +36,5 @@ ENV/
 # Local reference documents (large PDFs)
 context/
 
-# Notebooks & release staging
-.ipynb_checkpoints/
+# Release staging
 release/

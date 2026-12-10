@@ -47,10 +47,6 @@ dev = [
   "pyinstaller>=6.3",
   "build>=1.0",
 ]
-notebooks = [
-  "nbformat>=5.9",
-  "ipykernel>=6.25",
-]
 
 [project.urls]
 Homepage = "https://github.com/AlexKalamp/KelvinRF"

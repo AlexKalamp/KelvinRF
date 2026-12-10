@@ -36,7 +36,7 @@ A cross-platform (**macOS**, **Windows**, & **Linux**) desktop RF workbench and 
   - Drag-and-drop block placement, live compatible-port highlighting & non-invasive wiring rejection tips (e.g., explaining internal LNB LO vs. Mixer LO ports), wire error/warning highlighting, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, block duplication (`Ctrl/Cmd+D`), zoom/pan, and auto-layout.
   - Full snapshot **Undo / Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z`) with parameter-edit coalescing and an **unsaved-changes confirmation guard** when closing or switching projects.
 - **Pure-Python Friis, Linearity & Downlink Engine (`src/engine/`):**
-  - Zero-GUI scientific core reusable directly in headless Python scripts, automated test benches, and Jupyter coursework (`docs/notebooks/`).
+  - Zero-GUI scientific core reusable directly in headless Python scripts and automated test benches.
   - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), effective BPF noise bandwidth ($B_{\text{eff}}$), polarization mismatch loss ($L_{\text{pol}}$), **cascaded linearity ($\text{IIP}_3$, $\text{OIP}_3$, $P_{1\mathrm{dB,in}}$, $P_{1\mathrm{dB,out}}$, $\text{MDS}$, $\text{SFDR}$, 1-dB compression margin, limiting nonlinear stage)**, and **downlink link budget ($\text{EIRP}$, $\text{FSPL}$, atmospheric/rain/misc attenuation, $C/N_0$, $E_b/N_0$, $\text{MODCOD}$ margin closure)**—plus live step-by-step LaTeX derivation generation (`build_circuit_derivation`).
   - Automatic With-LNA/LNB vs. Without comparison ($\Delta\text{SNR}$, $\Delta T_{\text{sys}}$, $\Delta\text{NF}$, $\Delta(G/T)$).
   - Analytical benchmarks & validation tables documented in [`docs/verification_benchmarks.md`](docs/verification_benchmarks.md).
@@ -78,8 +78,7 @@ KelvinRF/
 ├── requirements-dev.txt          # Development & PyInstaller build dependencies
 ├── assets/icon.svg               # Application vector icon
 ├── docs/
-│   ├── verification_benchmarks.md # Analytical & Monte Carlo verification tables
-│   ├── notebooks/                # Executed pure-Python verification notebooks
+│   ├── verification_benchmarks.md # Analytical verification benchmark tables
 │   └── screenshots/              # Workbench showcase screenshots
 ├── packaging/
 │   ├── kelvinrf.spec             # PyInstaller spec (macOS .app, Windows .exe, Linux)
