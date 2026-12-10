@@ -72,6 +72,7 @@ class PortItem(QGraphicsEllipseItem):
         self.role = role
         self.parent_block_item = parent_block_item
         self._hovered = False
+        self._drag_highlight: Optional[str] = None
 
         self.setAcceptHoverEvents(True)
         self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
@@ -107,19 +108,39 @@ class PortItem(QGraphicsEllipseItem):
             PortRole.LO_IN,
         }
 
+    def set_drag_highlight(self, mode: Optional[str]) -> None:
+        """Highlight compatible target ports or dim incompatible ports during wire drag."""
+        if self._drag_highlight != mode:
+            self._drag_highlight = mode
+            self._refresh_style()
+
     def _refresh_style(self) -> None:
-        r = self.HOVER_RADIUS if self._hovered else self.DEFAULT_RADIUS
-        self.setRect(-r, -r, 2.0 * r, 2.0 * r)
         fill = QColor(
             COLORS["signal_wire"]
             if self.connection_kind == ConnectionKind.SIGNAL
             else COLORS["lo_wire"]
         )
-        if self._hovered:
-            fill = fill.lighter(125)
-        border = QColor("#FFFFFF" if self._hovered else "#0F172A")
+        if self._drag_highlight == "compatible":
+            r = 9.5
+            fill = fill.lighter(135)
+            border = QColor(COLORS["ok"])
+            border_w = 2.4
+            self.setOpacity(1.0)
+        elif self._drag_highlight == "dim":
+            r = self.DEFAULT_RADIUS
+            border = QColor("#0F172A")
+            border_w = 1.8
+            self.setOpacity(0.35)
+        else:
+            r = self.HOVER_RADIUS if self._hovered else self.DEFAULT_RADIUS
+            if self._hovered:
+                fill = fill.lighter(125)
+            border = QColor("#FFFFFF" if self._hovered else "#0F172A")
+            border_w = 1.8
+            self.setOpacity(1.0)
+        self.setRect(-r, -r, 2.0 * r, 2.0 * r)
         self.setBrush(QBrush(fill))
-        self.setPen(QPen(border, 1.8))
+        self.setPen(QPen(border, border_w))
 
     def hoverEnterEvent(self, event) -> None:  # type: ignore[override]
         self._hovered = True

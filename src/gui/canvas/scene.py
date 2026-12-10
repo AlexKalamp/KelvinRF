@@ -53,6 +53,7 @@ class ReceiverCanvasScene(QGraphicsScene):
     topologyChanged = Signal()
     blockSelected = Signal(object)  # Emits Optional[str]
     blockMoved = Signal(str)
+    wiringRejected = Signal(str, str)  # (title, suggestion)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -309,6 +310,13 @@ class ReceiverCanvasScene(QGraphicsScene):
         self._temp_wire = TempWireItem(source_port.connection_kind)
         self.addItem(self._temp_wire)
         self._temp_wire.update_endpoints(source_port.scenePos(), scene_pos)
+        for block_item in self.block_items.values():
+            for port in block_item.ports.values():
+                if port is source_port:
+                    continue
+                port.set_drag_highlight(
+                    "compatible" if source_port.can_connect_to(port) else "dim"
+                )
 
     def update_wire_drag(self, scene_pos: QPointF) -> None:
         """Update the preview endpoint of an active wire drag."""
@@ -327,9 +335,15 @@ class ReceiverCanvasScene(QGraphicsScene):
             return None
 
         target_port = self._find_compatible_port_near(source_port, scene_pos, radius=16.0)
-        self.cancel_wire_drag()
         if target_port is not None:
+            self.cancel_wire_drag()
             return self.connect_ports(source_port, target_port)
+
+        nearby_port = self._find_any_port_near(source_port, scene_pos, radius=18.0)
+        self.cancel_wire_drag()
+        if nearby_port is not None and not source_port.can_connect_to(nearby_port):
+            title, suggestion = self._explain_incompatible_ports(source_port, nearby_port)
+            self.wiringRejected.emit(title, suggestion)
         return None
 
     def cancel_wire_drag(self) -> None:
@@ -338,6 +352,9 @@ class ReceiverCanvasScene(QGraphicsScene):
             self.removeItem(self._temp_wire)
         self._temp_wire = None
         self._drag_source_port = None
+        for block_item in self.block_items.values():
+            for port in block_item.ports.values():
+                port.set_drag_highlight(None)
 
     def _find_compatible_port_near(
         self, source_port: PortItem, scene_pos: QPointF, radius: float = 16.0
@@ -354,6 +371,68 @@ class ReceiverCanvasScene(QGraphicsScene):
                     best_dist = dist
                     best_port = port
         return best_port
+
+    def _find_any_port_near(
+        self, source_port: PortItem, scene_pos: QPointF, radius: float = 18.0
+    ) -> Optional[PortItem]:
+        best_port: Optional[PortItem] = None
+        best_dist = radius
+        for block_item in self.block_items.values():
+            for port in block_item.ports.values():
+                if port is source_port:
+                    continue
+                p_pos = port.scenePos()
+                dist = math.hypot(p_pos.x() - scene_pos.x(), p_pos.y() - scene_pos.y())
+                if dist <= best_dist:
+                    best_dist = dist
+                    best_port = port
+        return best_port
+
+    @staticmethod
+    def _explain_incompatible_ports(
+        port_a: PortItem, port_b: PortItem
+    ) -> tuple[str, str]:
+        blk_a = port_a.parent_block_item.block
+        blk_b = port_b.parent_block_item.block
+        if blk_a is blk_b:
+            return (
+                "Cannot connect a block to itself",
+                f"Drag the wire from '{blk_a.name}' to a compatible port on another block.",
+            )
+        if (isinstance(blk_a, LocalOscillatorBlock) and isinstance(blk_b, LNBBlock)) or (
+            isinstance(blk_b, LocalOscillatorBlock) and isinstance(blk_a, LNBBlock)
+        ):
+            lnb = blk_b if isinstance(blk_b, LNBBlock) else blk_a
+            return (
+                "LNB uses an internal Local Oscillator",
+                f"'{lnb.name}' has an integrated LO (adjust it in the Inspector). "
+                "External Local Oscillators only connect to a Mixer's bottom LO port.",
+            )
+        if port_a.connection_kind != port_b.connection_kind:
+            return (
+                "Cannot connect LO port to RF/IF Signal port",
+                "Connect a Local Oscillator's top pink port strictly to a Mixer's bottom LO port, "
+                "and wire RF/IF stages left-to-right via blue Signal ports.",
+            )
+        if port_a.is_output and port_b.is_output:
+            if port_a.connection_kind == ConnectionKind.LO:
+                return (
+                    "Cannot connect two LO output ports",
+                    "Drag from a Local Oscillator's top LO output to a Mixer's bottom LO input.",
+                )
+            return (
+                "Cannot connect two Signal Output ports",
+                f"Connect '{blk_a.name}' Signal Out (right port) to a stage's Signal In (left port).",
+            )
+        if port_a.connection_kind == ConnectionKind.LO:
+            return (
+                "Cannot connect two LO input ports",
+                "Drag from a Local Oscillator's top LO output to a Mixer's bottom LO input.",
+            )
+        return (
+            "Cannot connect two Signal Input ports",
+            "Drag from an upstream stage's right Signal Out port to the next stage's left Signal In port.",
+        )
 
     def delete_block(self, block_id: str) -> None:
         """Remove a block and all incident wires safely."""
@@ -704,6 +783,42 @@ class ReceiverCanvasScene(QGraphicsScene):
         for view in self.views():
             view.centerOn(item)
 
+    def focus_issue(
+        self, block_ids: tuple[str, ...], connection_ids: tuple[str, ...] = ()
+    ) -> None:
+        """Select all affected blocks and wires for an issue and center views on them."""
+        target_items = []
+        valid_block_ids: list[str] = []
+        for bid in block_ids:
+            item = self.block_items.get(bid)
+            if item is not None:
+                target_items.append(item)
+                valid_block_ids.append(bid)
+        for cid in connection_ids:
+            wire = self.wire_items.get(cid)
+            if wire is not None:
+                target_items.append(wire)
+
+        if not target_items:
+            return
+
+        union_rect = target_items[0].sceneBoundingRect()
+        for it in target_items[1:]:
+            union_rect = union_rect.united(it.sceneBoundingRect())
+
+        prev_rebuilding = self._is_rebuilding
+        self._is_rebuilding = True
+        try:
+            self.clearSelection()
+            for it in target_items:
+                it.setSelected(True)
+        finally:
+            self._is_rebuilding = prev_rebuilding
+
+        self.blockSelected.emit(valid_block_ids[0] if valid_block_ids else None)
+        for view in self.views():
+            view.centerOn(union_rect.center())
+
     def refresh_visuals(
         self,
         analysis: Optional[ChainAnalysisResult],
@@ -716,19 +831,33 @@ class ReceiverCanvasScene(QGraphicsScene):
             for st in analysis.stages:
                 stage_by_id[st.block_id] = st
 
-        # Aggregate validation issues per block (keeping highest severity)
+        # Aggregate validation issues per block and per wire (keeping highest severity)
         sev_rank = {Severity.INFO: 1, Severity.WARNING: 2, Severity.ERROR: 3}
         diag_sev: dict[str, Severity] = {}
         diag_msgs: dict[str, list[str]] = {}
+        wire_sev: dict[str, Severity] = {}
+        wire_msgs: dict[str, list[str]] = {}
         if report is not None:
             for issue in report.issues:
+                parts = [f"[{issue.severity.value.upper()}] {issue.title}"]
+                if issue.location:
+                    parts.append(f"Location: {issue.location}")
+                parts.append(issue.message)
+                if issue.suggestion:
+                    parts.append(f"Suggested fix: {issue.suggestion}")
+                tip = "\n".join(parts)
+
                 for bid in issue.block_ids:
                     cur = diag_sev.get(bid)
                     if cur is None or sev_rank[issue.severity] > sev_rank[cur]:
                         diag_sev[bid] = issue.severity
-                    diag_msgs.setdefault(bid, []).append(
-                        f"[{issue.severity.value.upper()}] {issue.title}: {issue.message}"
-                    )
+                    diag_msgs.setdefault(bid, []).append(tip)
+
+                for cid in issue.connection_ids:
+                    cur_w = wire_sev.get(cid)
+                    if cur_w is None or sev_rank[issue.severity] > sev_rank[cur_w]:
+                        wire_sev[cid] = issue.severity
+                    wire_msgs.setdefault(cid, []).append(tip)
 
         for bid, item in self.block_items.items():
             item.refresh_from_model()
@@ -760,11 +889,18 @@ class ReceiverCanvasScene(QGraphicsScene):
             else:
                 item.set_diagnostic_status(None, "")
 
-        # Update wire midpoint frequency pills
+        # Update wire midpoint frequency pills & diagnostic highlights
         for conn in self.topology.connections:
             wire = self.wire_items.get(conn.id)
             if wire is None:
                 continue
+            if conn.id in wire_sev:
+                wire.set_diagnostic_status(
+                    wire_sev[conn.id], "\n\n".join(wire_msgs[conn.id])
+                )
+            else:
+                wire.set_diagnostic_status(None, "")
+
             if conn.kind == ConnectionKind.SIGNAL:
                 src_stage = stage_by_id.get(conn.source_id)
                 if src_stage is not None:

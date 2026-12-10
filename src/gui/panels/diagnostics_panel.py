@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -36,6 +37,7 @@ class DiagnosticsPanel(QWidget):
     """Displays sorted topology & parameter diagnostics with canvas navigation."""
 
     issueClicked = Signal(str)
+    issueLocateRequested = Signal(object)  # Emits DiagnosticIssue
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -184,6 +186,11 @@ class DiagnosticsPanel(QWidget):
             self._cards_layout.insertWidget(idx, card)
             self.issue_cards.append(card)
 
+    def _emit_locate(self, issue: DiagnosticIssue) -> None:
+        self.issueLocateRequested.emit(issue)
+        if issue.block_ids:
+            self.issueClicked.emit(issue.block_ids[0])
+
     def _create_issue_card(self, issue: DiagnosticIssue) -> QFrame:
         sev_label, sev_color, sev_bg = _SEVERITY_META.get(
             issue.severity, ("INFO", COLORS["info"], "#102233")
@@ -236,25 +243,66 @@ class DiagnosticsPanel(QWidget):
 
         layout.addLayout(head_row)
 
+        if issue.location:
+            loc_lbl = QLabel(f"Location: {issue.location}")
+            loc_lbl.setWordWrap(True)
+            loc_lbl.setObjectName("monoTelemetry")
+            loc_lbl.setStyleSheet(
+                f"font-size: 11px; color: {COLORS['text_secondary']};"
+            )
+            layout.addWidget(loc_lbl)
+
         msg_lbl = QLabel(issue.message)
         msg_lbl.setWordWrap(True)
         msg_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         msg_lbl.setStyleSheet(f"font-size: 12px; color: {COLORS['text_primary']};")
         layout.addWidget(msg_lbl)
 
-        if issue.block_ids:
+        if issue.suggestion:
+            sugg_box = QFrame()
+            sugg_box.setStyleSheet(
+                f"QFrame {{ background-color: rgba(14, 165, 233, 22); "
+                f"border: 1px solid rgba(56, 189, 248, 65); "
+                f"border-left: 3px solid {COLORS['accent']}; "
+                f"border-radius: 5px; }}"
+            )
+            sugg_layout = QVBoxLayout(sugg_box)
+            sugg_layout.setContentsMargins(9, 6, 9, 6)
+            sugg_lbl = QLabel(
+                f"<span style='color:{COLORS['accent']}; font-weight:700;'>Suggested fix:</span> "
+                f"{html.escape(issue.suggestion)}"
+            )
+            sugg_lbl.setTextFormat(Qt.TextFormat.RichText)
+            sugg_lbl.setWordWrap(True)
+            sugg_lbl.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            sugg_lbl.setStyleSheet(
+                f"background: transparent; border: none; font-size: 11.5px; "
+                f"color: {COLORS['text_primary']};"
+            )
+            sugg_layout.addWidget(sugg_lbl)
+            layout.addWidget(sugg_box)
+
+        if issue.block_ids or issue.connection_ids:
             foot_row = QHBoxLayout()
             foot_row.setSpacing(8)
-            affected_lbl = QLabel(f"Affected block(s): {', '.join(issue.block_ids)}")
-            affected_lbl.setObjectName("monoTelemetry")
-            affected_lbl.setStyleSheet(f"font-size: 11px; color: {COLORS['text_secondary']};")
-            foot_row.addWidget(affected_lbl)
+            if not issue.location and issue.block_ids:
+                affected_lbl = QLabel(f"Affected block(s): {', '.join(issue.block_ids)}")
+                affected_lbl.setObjectName("monoTelemetry")
+                affected_lbl.setStyleSheet(
+                    f"font-size: 11px; color: {COLORS['text_secondary']};"
+                )
+                foot_row.addWidget(affected_lbl)
             foot_row.addStretch()
 
-            target_id = issue.block_ids[0]
             locate_btn = QPushButton("Locate on Canvas →")
-            locate_btn.setToolTip(f"Select and focus '{target_id}' on the canvas")
-            locate_btn.clicked.connect(lambda _checked=False, bid=target_id: self.issueClicked.emit(bid))
+            locate_btn.setToolTip(
+                "Select and focus all affected blocks and wires on the canvas"
+            )
+            locate_btn.clicked.connect(
+                lambda _checked=False, iss=issue: self._emit_locate(iss)
+            )
             foot_row.addWidget(locate_btn)
             layout.addLayout(foot_row)
 

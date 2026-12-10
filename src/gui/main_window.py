@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import html
 from pathlib import Path
 from typing import Iterator, Optional
 
-from PySide6.QtCore import QMarginsF, QPointF, Qt
+from PySide6.QtCore import QMarginsF, QPointF, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPushButton,
     QSizePolicy,
     QSplitter,
     QStatusBar,
@@ -50,7 +52,12 @@ from src.engine.report import (
     export_lab_report_html as write_lab_report_html,
 )
 from src.engine.serialization import export_analysis_csv, load_topology_json, save_topology_json
-from src.engine.validator import ValidationReport, validate_topology
+from src.engine.validator import (
+    DiagnosticIssue,
+    Severity,
+    ValidationReport,
+    validate_topology,
+)
 from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
 from src.gui.dialogs import AboutDialog, FormulaReferenceDialog
@@ -84,6 +91,17 @@ class MainWindow(QMainWindow):
         self._history_batch_depth = 0
         self._history_batch_label = "Edit"
         self.confirm_unsaved_changes = True
+
+        self._guidance_issues: list[DiagnosticIssue] = []
+        self._guidance_index: int = 0
+        self._dismissed_issue_sig: Optional[
+            tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]
+        ] = None
+        self._wiring_tip: Optional[tuple[str, str]] = None
+        self._wiring_tip_timer = QTimer(self)
+        self._wiring_tip_timer.setSingleShot(True)
+        self._wiring_tip_timer.setInterval(7000)
+        self._wiring_tip_timer.timeout.connect(self._clear_wiring_tip)
 
         self.scene = ReceiverCanvasScene(self)
         self.view = ReceiverCanvasView(self.scene, self)
@@ -222,8 +240,9 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
 
-        self.status_badge = QLabel("Ready")
-        self.status_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_badge = QPushButton("Ready")
+        self.status_badge.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.status_badge.setToolTip("Click to view Diagnostics and suggested fixes")
         self.status_badge.setMinimumWidth(165)
         tb.addWidget(self.status_badge)
 
@@ -257,6 +276,8 @@ class MainWindow(QMainWindow):
         hint_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
         hint_layout.addWidget(hint_lbl)
         center_layout.addWidget(hint_bar)
+        self.guidance_bar = self._build_guidance_bar()
+        center_layout.addWidget(self.guidance_bar)
         center_layout.addWidget(self.view, stretch=1)
 
         # Right parameter inspector panel
@@ -465,12 +486,14 @@ class MainWindow(QMainWindow):
         self.scene.topologyChanged.connect(self._on_scene_topology_changed)
         self.scene.blockSelected.connect(self._on_block_selected)
         self.scene.blockMoved.connect(self._on_scene_block_moved)
+        self.scene.wiringRejected.connect(self._on_wiring_rejected)
 
+        self.status_badge.clicked.connect(self._on_status_badge_clicked)
         self.inspector_panel.blockModified.connect(self._on_inspector_block_modified)
         self.inspector_panel.reorderRequested.connect(self.scene.reorder_block)
         self.inspector_panel.deleteRequested.connect(self.scene.delete_block)
         self.metrics_panel.stageRowClicked.connect(self._focus_canvas_block)
-        self.diagnostics_panel.issueClicked.connect(self._focus_canvas_block)
+        self.diagnostics_panel.issueLocateRequested.connect(self._focus_canvas_issue)
         self.charts_panel.exportPngRequested.connect(self.export_chart_png_dialog)
         self.scenarios_panel.loadTopologyRequested.connect(self.load_custom_topology)
 
@@ -983,6 +1006,7 @@ class MainWindow(QMainWindow):
         self._sync_inspector_selection()
 
     def _on_scene_topology_changed(self) -> None:
+        self._clear_wiring_tip_state()
         self._recompute_and_refresh(rebind_inspector=True)
         if not self._restoring_history and self._history_batch_depth == 0:
             if self._history.record(
@@ -1011,6 +1035,206 @@ class MainWindow(QMainWindow):
 
     def _focus_canvas_block(self, block_id: str) -> None:
         self.scene.focus_block(block_id)
+
+    def _focus_canvas_issue(self, issue: DiagnosticIssue) -> None:
+        self.scene.focus_issue(issue.block_ids, issue.connection_ids)
+
+    def _build_guidance_bar(self) -> QFrame:
+        bar = QFrame()
+        bar.setVisible(False)
+        bar.setObjectName("canvasGuidanceBar")
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(12, 6, 10, 6)
+        layout.setSpacing(8)
+
+        self.guidance_sev_lbl = QLabel("ERROR")
+        self.guidance_sev_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.guidance_sev_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.guidance_text_lbl = QLabel("")
+        self.guidance_text_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.guidance_text_lbl.setWordWrap(True)
+        self.guidance_text_lbl.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.guidance_text_lbl.setStyleSheet(
+            f"background: transparent; border: none; font-size: 11.5px; color: {COLORS['text_primary']};"
+        )
+        layout.addWidget(self.guidance_text_lbl, 1)
+
+        self.guidance_prev_btn = QPushButton("◀")
+        self.guidance_prev_btn.setFixedSize(24, 22)
+        self.guidance_prev_btn.setToolTip("Previous diagnostic")
+        self.guidance_prev_btn.clicked.connect(lambda: self._step_guidance_issue(-1))
+        layout.addWidget(self.guidance_prev_btn)
+
+        self.guidance_count_lbl = QLabel("1/1")
+        self.guidance_count_lbl.setObjectName("monoTelemetry")
+        self.guidance_count_lbl.setStyleSheet(
+            f"background: transparent; border: none; font-size: 11px; color: {COLORS['text_secondary']};"
+        )
+        layout.addWidget(self.guidance_count_lbl)
+
+        self.guidance_next_btn = QPushButton("▶")
+        self.guidance_next_btn.setFixedSize(24, 22)
+        self.guidance_next_btn.setToolTip("Next diagnostic")
+        self.guidance_next_btn.clicked.connect(lambda: self._step_guidance_issue(1))
+        layout.addWidget(self.guidance_next_btn)
+
+        self.guidance_locate_btn = QPushButton("Locate")
+        self.guidance_locate_btn.setFixedHeight(22)
+        self.guidance_locate_btn.setToolTip("Select and focus affected blocks/wires on canvas")
+        self.guidance_locate_btn.clicked.connect(self._locate_current_guidance_issue)
+        layout.addWidget(self.guidance_locate_btn)
+
+        self.guidance_details_btn = QPushButton("Diagnostics")
+        self.guidance_details_btn.setFixedHeight(22)
+        self.guidance_details_btn.setToolTip("Open Diagnostics tab (Ctrl+2)")
+        self.guidance_details_btn.clicked.connect(self._open_diagnostics_tab)
+        layout.addWidget(self.guidance_details_btn)
+
+        self.guidance_dismiss_btn = QPushButton("×")
+        self.guidance_dismiss_btn.setFixedSize(22, 22)
+        self.guidance_dismiss_btn.setToolTip("Dismiss banner for current issues")
+        self.guidance_dismiss_btn.clicked.connect(self._dismiss_guidance_bar)
+        layout.addWidget(self.guidance_dismiss_btn)
+
+        return bar
+
+    @staticmethod
+    def _issue_signature(
+        issues: list[DiagnosticIssue],
+    ) -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
+        return tuple((i.code, i.block_ids, i.connection_ids) for i in issues)
+
+    def _clear_wiring_tip_state(self) -> None:
+        self._wiring_tip_timer.stop()
+        self._wiring_tip = None
+
+    def _clear_wiring_tip(self) -> None:
+        self._wiring_tip = None
+        self._refresh_guidance_bar()
+
+    def _on_wiring_rejected(self, title: str, suggestion: str) -> None:
+        self._wiring_tip = (title, suggestion)
+        self._wiring_tip_timer.start()
+        self.statusBar().showMessage(f"{title}: {suggestion}", 5000)
+        self._refresh_guidance_bar()
+
+    def _step_guidance_issue(self, delta: int) -> None:
+        if not self._guidance_issues:
+            return
+        self._guidance_index = (self._guidance_index + delta) % len(self._guidance_issues)
+        self._refresh_guidance_bar()
+
+    def _locate_current_guidance_issue(self) -> None:
+        if not self._guidance_issues:
+            return
+        idx = max(0, min(self._guidance_index, len(self._guidance_issues) - 1))
+        self._focus_canvas_issue(self._guidance_issues[idx])
+
+    def _open_diagnostics_tab(self) -> None:
+        self.bottom_tabs.setCurrentIndex(1)
+
+    def _dismiss_guidance_bar(self) -> None:
+        if self._wiring_tip is not None:
+            self._clear_wiring_tip_state()
+        else:
+            self._dismissed_issue_sig = self._issue_signature(self._guidance_issues)
+        self._refresh_guidance_bar()
+
+    def _on_status_badge_clicked(self) -> None:
+        self.bottom_tabs.setCurrentIndex(1)
+        self._dismissed_issue_sig = None
+        self._refresh_guidance_bar()
+        if self._guidance_issues:
+            idx = max(0, min(self._guidance_index, len(self._guidance_issues) - 1))
+            self._focus_canvas_issue(self._guidance_issues[idx])
+
+    def _refresh_guidance_bar(self) -> None:
+        if self._wiring_tip is not None:
+            title, suggestion = self._wiring_tip
+            accent = COLORS["accent"]
+            self.guidance_bar.setStyleSheet(
+                f"QFrame#canvasGuidanceBar {{ background-color: #0D2236; "
+                f"border-bottom: 1px solid {COLORS['border']}; border-left: 4px solid {accent}; }}"
+            )
+            self.guidance_sev_lbl.setText("WIRING TIP")
+            self.guidance_sev_lbl.setStyleSheet(
+                f"background-color: {COLORS['bg_card']}; color: {accent}; "
+                f"border: 1px solid {accent}; border-radius: 4px; "
+                "padding: 2px 7px; font-size: 10px; font-weight: 700;"
+            )
+            self.guidance_text_lbl.setText(
+                f"<b>{html.escape(title)}</b> — {html.escape(suggestion)}"
+            )
+            self.guidance_text_lbl.setToolTip(f"{title}\n{suggestion}")
+            self.guidance_prev_btn.setVisible(False)
+            self.guidance_count_lbl.setVisible(False)
+            self.guidance_next_btn.setVisible(False)
+            self.guidance_locate_btn.setVisible(False)
+            self.guidance_details_btn.setVisible(bool(self._guidance_issues))
+            self.guidance_dismiss_btn.setVisible(True)
+            self.guidance_bar.setVisible(True)
+            return
+
+        if not self._guidance_issues or (
+            self._issue_signature(self._guidance_issues) == self._dismissed_issue_sig
+        ):
+            self.guidance_bar.setVisible(False)
+            return
+
+        idx = max(0, min(self._guidance_index, len(self._guidance_issues) - 1))
+        self._guidance_index = idx
+        issue = self._guidance_issues[idx]
+
+        if issue.severity == Severity.ERROR:
+            sev_txt, sev_color, bg_col = "ERROR", COLORS["error"], "#24131B"
+        else:
+            sev_txt, sev_color, bg_col = "WARNING", COLORS["warning"], "#241D12"
+
+        self.guidance_bar.setStyleSheet(
+            f"QFrame#canvasGuidanceBar {{ background-color: {bg_col}; "
+            f"border-bottom: 1px solid {COLORS['border']}; border-left: 4px solid {sev_color}; }}"
+        )
+        self.guidance_sev_lbl.setText(sev_txt)
+        self.guidance_sev_lbl.setStyleSheet(
+            f"background-color: {COLORS['bg_card']}; color: {sev_color}; "
+            f"border: 1px solid {sev_color}; border-radius: 4px; "
+            "padding: 2px 7px; font-size: 10px; font-weight: 700;"
+        )
+
+        loc_part = (
+            f" <span style='color:{COLORS['text_secondary']};'>({html.escape(issue.location)})</span>"
+            if issue.location
+            else ""
+        )
+        sugg_text = issue.suggestion or issue.message
+        self.guidance_text_lbl.setText(
+            f"<b>{html.escape(issue.title)}</b>{loc_part}<br>"
+            f"<span style='color:{COLORS['text_secondary']};'>"
+            f"<b style='color:{COLORS['accent']};'>Suggested fix:</b> "
+            f"{html.escape(sugg_text)}</span>"
+        )
+        tip_lines = [issue.title]
+        if issue.location:
+            tip_lines.append(f"Location: {issue.location}")
+        tip_lines.append(issue.message)
+        if issue.suggestion:
+            tip_lines.append(f"Suggested fix: {issue.suggestion}")
+        self.guidance_text_lbl.setToolTip("\n".join(tip_lines))
+
+        multi = len(self._guidance_issues) > 1
+        self.guidance_prev_btn.setVisible(multi)
+        self.guidance_count_lbl.setVisible(multi)
+        self.guidance_next_btn.setVisible(multi)
+        if multi:
+            self.guidance_count_lbl.setText(f"{idx + 1}/{len(self._guidance_issues)}")
+
+        self.guidance_locate_btn.setVisible(bool(issue.block_ids or issue.connection_ids))
+        self.guidance_details_btn.setVisible(True)
+        self.guidance_dismiss_btn.setVisible(True)
+        self.guidance_bar.setVisible(True)
 
     def _on_inspector_block_modified(self, block_id: str) -> None:
         self.scene.update_wires_for_block(block_id)
@@ -1105,7 +1329,34 @@ class MainWindow(QMainWindow):
             stage_m = self._find_stage_metrics(self._selected_block_id)
             self.inspector_panel.refresh_context(self.scene.topology, stage_m)
         self._update_bottom_tabs(report, analysis)
+        self._update_guidance_state(report)
         self._update_toolbar_actions()
+
+    def _update_guidance_state(self, report: ValidationReport) -> None:
+        actionable = sorted(
+            [
+                i
+                for i in report.issues
+                if i.severity in (Severity.ERROR, Severity.WARNING)
+            ],
+            key=lambda i: 0 if i.severity == Severity.ERROR else 1,
+        )
+        prev_sig = self._issue_signature(self._guidance_issues)
+        new_sig = self._issue_signature(actionable)
+        self._guidance_issues = actionable
+
+        if new_sig != self._dismissed_issue_sig:
+            self._dismissed_issue_sig = None
+        if new_sig != prev_sig:
+            self._guidance_index = 0
+        elif self._guidance_issues:
+            self._guidance_index = max(
+                0, min(self._guidance_index, len(self._guidance_issues) - 1)
+            )
+        else:
+            self._guidance_index = 0
+
+        self._refresh_guidance_bar()
 
     def _update_status_badge(
         self, report: ValidationReport, analysis: Optional[ChainAnalysisResult]
@@ -1126,8 +1377,9 @@ class MainWindow(QMainWindow):
 
         self.status_badge.setText(text)
         self.status_badge.setStyleSheet(
-            f"color: {fg}; background-color: {bg}; border: 1px solid {bd}; "
-            "border-radius: 12px; padding: 4px 12px; font-size: 11px; font-weight: 600;"
+            f"QPushButton {{ color: {fg}; background-color: {bg}; border: 1px solid {bd}; "
+            "border-radius: 12px; padding: 4px 12px; font-size: 11px; font-weight: 600; } "
+            f"QPushButton:hover {{ border: 1px solid {fg}; }}"
         )
 
     def _update_bottom_tabs(

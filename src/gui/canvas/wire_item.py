@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.engine.models import ConnectionKind
+from src.engine.validator import Severity
 from src.gui.theme import COLORS, get_mono_font_family
 
 if TYPE_CHECKING:
@@ -83,6 +84,8 @@ class WireGraphicsItem(QGraphicsPathItem):
 
         self._label: str = ""
         self._hovered: bool = False
+        self._diag_severity: Optional[Severity] = None
+        self._diag_tooltip: str = ""
         self._arrow_poly = QPolygonF()
         self._label_pos = QPointF()
         self._label_font = QFont(get_mono_font_family(), 8)
@@ -98,6 +101,16 @@ class WireGraphicsItem(QGraphicsPathItem):
         if self._label != text:
             self.prepareGeometryChange()
             self._label = text
+            self.update()
+
+    def set_diagnostic_status(
+        self, severity: Optional[Severity], tooltip: str = ""
+    ) -> None:
+        """Apply or clear diagnostic error/warning highlighting and tooltip."""
+        if self._diag_severity != severity or self._diag_tooltip != tooltip:
+            self._diag_severity = severity
+            self._diag_tooltip = tooltip
+            self.setToolTip(tooltip)
             self.update()
 
     def update_path(self) -> None:
@@ -169,16 +182,35 @@ class WireGraphicsItem(QGraphicsPathItem):
     ) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        base_color = QColor(
-            COLORS["signal_wire"]
-            if self.kind == ConnectionKind.SIGNAL
-            else COLORS["lo_wire"]
-        )
+        if self._diag_severity == Severity.ERROR:
+            base_color = QColor(COLORS["error"])
+        elif self._diag_severity == Severity.WARNING:
+            base_color = QColor(COLORS["warning"])
+        else:
+            base_color = QColor(
+                COLORS["signal_wire"]
+                if self.kind == ConnectionKind.SIGNAL
+                else COLORS["lo_wire"]
+            )
         is_selected = self.isSelected()
         active_color = base_color.lighter(128) if (is_selected or self._hovered) else base_color
 
-        # Selection halo
-        if is_selected:
+        # Diagnostic or selection halo
+        if self._diag_severity == Severity.ERROR:
+            halo_color = QColor(COLORS["error"])
+            halo_color.setAlpha(95)
+            halo_pen = QPen(halo_color, 7.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(halo_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self.path())
+        elif self._diag_severity == Severity.WARNING:
+            halo_color = QColor(COLORS["warning"])
+            halo_color.setAlpha(85)
+            halo_pen = QPen(halo_color, 6.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(halo_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self.path())
+        elif is_selected:
             halo_color = QColor(active_color)
             halo_color.setAlpha(75)
             halo_pen = QPen(halo_color, 7.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
@@ -192,7 +224,11 @@ class WireGraphicsItem(QGraphicsPathItem):
             if self.kind == ConnectionKind.SIGNAL
             else Qt.PenStyle.DashLine
         )
-        width = 3.0 if (is_selected or self._hovered) else (2.4 if self.kind == ConnectionKind.SIGNAL else 2.0)
+        width = (
+            3.2
+            if (is_selected or self._hovered or self._diag_severity == Severity.ERROR)
+            else (2.4 if self.kind == ConnectionKind.SIGNAL else 2.0)
+        )
         pen = QPen(active_color, width, pen_style, Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)

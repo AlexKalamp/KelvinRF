@@ -230,12 +230,24 @@ def _build_diagnostics_html(report: Optional[ValidationReport]) -> str:
     rows: list[str] = []
     for issue in report.issues:
         bg, fg = badge_colors.get(issue.severity, ("#F1F5F9", "#334155"))
+        detail_parts: list[str] = []
+        if issue.location:
+            detail_parts.append(
+                f"<div style='margin-bottom:2px;color:#475569;'>"
+                f"<strong>Location:</strong> {_esc(issue.location)}</div>"
+            )
+        detail_parts.append(f"<div>{_esc(issue.message)}</div>")
+        if issue.suggestion:
+            detail_parts.append(
+                f"<div style='margin-top:3px;color:#0F766E;'>"
+                f"<strong>Suggested fix:</strong> {_esc(issue.suggestion)}</div>"
+            )
         rows.append(
             f"<tr>"
             f"<td><span style='background:{bg};color:{fg};padding:2px 6px;border-radius:4px;font-weight:bold;font-size:10px;'>{_esc(issue.severity.value.upper())}</span></td>"
             f"<td><code>{_esc(issue.code)}</code></td>"
             f"<td><strong>{_esc(issue.title)}</strong></td>"
-            f"<td>{_esc(issue.message)}</td>"
+            f"<td>{''.join(detail_parts)}</td>"
             f"</tr>"
         )
     return f"""
