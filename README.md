@@ -29,17 +29,20 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
 
 - **Interactive Drag-and-Drop Cascode Canvas (`PySide6`):**
   - Snap-to-grid schematic editor supporting `Rx Antenna`, `Diplexer / OMT`, `LNA`, `LNB`, `Band-Pass Filter`, `Cable / Lossy Line`, `Mixer`, `Local Oscillator (LO)`, and `IF Amplifier`.
-  - Drag-and-drop block placement, wire drawing between Signal and LO ports, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, block duplication (`Ctrl/Cmd+D`), zoom/pan, and auto-layout.
+  - Drag-and-drop block placement, live compatible-port highlighting & non-invasive wiring rejection tips (e.g., explaining internal LNB LO vs. Mixer LO ports), wire error/warning highlighting, automatic inline wire splitting when dropping blocks onto wires, auto-LO connection, stage reordering, per-block bypass toggling, block duplication (`Ctrl/Cmd+D`), zoom/pan, and auto-layout.
   - Full snapshot **Undo / Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z`) with parameter-edit coalescing and an **unsaved-changes confirmation guard** when closing or switching projects.
 - **Pure-Python Friis & Link Noise Engine (`src/engine/`):**
   - Zero-GUI scientific core reusable directly in headless Python scripts and future laboratory coursework.
-  - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), effective BPF noise bandwidth ($B_{\text{eff}}$), polarization mismatch loss ($L_{\text{pol}}$), and stage-by-stage metrics including frequency tracking & image frequency.
+  - Real-time calculation of $\text{NF} \leftrightarrow T_e$, Composite Noise Temperature ($T_{\text{comp}}$), Composite Noise Factor ($F_{\text{comp}}$ / $\text{NF}_{\text{comp}}$), System Noise Temperature ($T_{\text{sys}}$), Figure of Merit ($G/T$), Noise Spectral Density ($N_0$), Total Noise Power ($N$), $\text{SNR}_{\text{in}}$ / $\text{SNR}_{\text{out}}$, Chain $\Delta\text{SNR}$, Net Chain Gain ($G/L$), effective BPF noise bandwidth ($B_{\text{eff}}$), polarization mismatch loss ($L_{\text{pol}}$), and stage-by-stage metrics including frequency tracking & image frequency—plus live step-by-step LaTeX derivation generation (`build_circuit_derivation`).
   - Automatic With-LNA/LNB vs. Without comparison ($\Delta\text{SNR}$, $\Delta T_{\text{sys}}$, $\Delta\text{NF}$, $\Delta(G/T)$).
-- **Topology & Sanity Diagnostics:**
-  - Real-time detection of misplaced LNAs/LNBs (after an IF Amplifier, Mixer, or lossy feed line), LNA/LNB input saturation/overdrive risk (`Pin,max`), IF amplifiers placed before Mixers/LNBs, BPF passband mismatches, pre-Mixer image-frequency pass-through, narrow fractional RF bandwidths ($B/f_c < 1\%$), Diplexer/OMT high insertion loss / polarization mismatch / low isolation, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters—with **Locate on Canvas** navigation.
-- **Parameter Inspector, Formula Tooltips & Live KPI Dashboard:**
+- **Topology & Sanity Diagnostics with Pinpoint Guidance:**
+  - Real-time detection of bypassed Rx Antennas (`ANTENNA_BYPASSED`), broken/split signal chains (`SPLIT_SIGNAL_CHAIN`), misplaced LNAs/LNBs (after an IF Amplifier, Mixer, or lossy feed line), LNA/LNB input saturation/overdrive risk (`Pin,max`), IF amplifiers placed before Mixers/LNBs, BPF passband mismatches, pre-Mixer image-frequency pass-through, narrow fractional RF bandwidths ($B/f_c < 1\%$), IF aliasing/foldover risk ($0 < f_{\text{IF}} < B_{\text{eff}}/2$), multiple active LNAs, Diplexer/OMT high insertion loss / polarization mismatch / low isolation, missing/multiple LOs, disconnected paths, branching/cycles, and non-physical parameters.
+  - Pinpoints exact **Location**, explains why and gives a concrete **Suggested Fix** (with computed RF values, letting students apply corrections themselves), highlights faulty blocks and wires on the canvas with multi-item **Locate on Canvas**, and provides a clickable toolbar status badge plus a slim, dismissible non-invasive **Canvas Guidance Bar**.
+- **Live LaTeX Circuit Math, Formula Reference & Educational Glossary:**
+  - Top-level **`Math`** menu and 1-click toolbar **`Math`** button open **`Active Circuit Math (LaTeX)` (`Ctrl/Cmd+Shift+M`)**, displaying every step-by-step calculation, numerical substitution, result, and explanation for the active circuit, with a **`Copy LaTeX`** button for Overleaf and lab write-ups.
+  - Offline HiDPI STIX LaTeX equation rendering across `Active Circuit Math`, the 3-tab **`Formula Reference` (`F2`, under `Math`)**, `Theory Scenarios` step derivations, exported lab reports, and 45+ educational **hover glossary tooltips** across Inspector inputs, KPI cards, stage-table headers, and Scenario controls (plus `Settings → About KelvinRF` for creator, lab, license, and runtime details).
+- **Parameter Inspector & Live KPI Dashboard:**
   - Bidirectional $\text{NF (dB)} \leftrightarrow T_e\text{ (K)}$ editing, multi-unit support (`dBW`/`dBm`/`W` and `GHz`/`MHz`/`kHz`/`Hz`), Sky/Ground/Rain $T_A$ calculator, BPF passband & $B_{\text{eff}}$ controls, Diplexer/OMT polarization mismatch & AR $\to$ XPD helper, integrated LNB quick LO presets (`9.75`/`10.6`/`5.15 GHz`), 4×2 KPI cards, LNA/LNB comparison card, and 15-column interactive stage breakdown table.
-  - Hover tooltips on every KPI card and stage-table header displaying exact RF equations and units, paired with a built-in **RF Formula Reference (`F2`)** dialog.
 - **Embedded Matplotlib Analytics (`Charts` tab):**
   - Per-stage Friis noise contribution & cumulative $T_{\text{comp}}/T_{\text{sys}}$ cascade.
   - SNR & Signal/Noise power progression.
@@ -51,7 +54,7 @@ A cross-platform (**macOS** & **Windows**) desktop RF workbench and reusable pur
   3. $\text{SNR}_{\text{out}}$ & Inverse LNA Gain Sizing (with physical feasibility ceiling check) and one-click canvas loading.
 - **13 Built-in Presets & Publication-Grade Exports:**
   - Single & Dual Downconversion presets (with/without LNA), Ku-Band VSAT/DTH (OMT + LNB + IFL), Textbook Problem 8.1, Textbook Fig. 8.18 Superhet (RF & IF BPFs), Lecture Slides 75–76, Worked Problems 1–3, and the Faulty LNA Diagnostics Demo.
-  - Schema-versioned **JSON** project Save/Open, structured **CSV** breakdown export, **high-DPI PNG** chart export, **PNG & Vector SVG** schematic export, and self-contained **HTML / multi-page A4 PDF Lab Report** export (embedding schematic, KPIs, stage table, diagnostics, charts, and equations).
+  - Schema-versioned **JSON** project Save/Open, structured **CSV** breakdown export, **high-DPI PNG** chart export, **PNG & Vector SVG** schematic export, and self-contained **HTML / multi-page A4 PDF Lab Report** export (embedding schematic, KPIs, stage table, diagnostics with `Location` & `Suggested fix`, charts, and offline-rendered LaTeX appendix equations).
 
 ---
 
@@ -77,7 +80,8 @@ KelvinRF/
 │   │   ├── constants.py          # Physical constants, dB/power/NF/Te/rain conversions
 │   │   ├── models.py             # Receiver block dataclasses & cascode topology graph
 │   │   ├── calculator.py         # Friis cascade, SNR, G/T, LNA comparison, freq tracking
-│   │   ├── validator.py          # Structural, parametric, RF placement & overdrive checks
+│   │   ├── derivations.py        # Pure-Python step-by-step LaTeX circuit derivation builder
+│   │   ├── validator.py          # Structural, parametric, RF placement, location & fix tips
 │   │   ├── scenarios.py          # Course theory & inverse-problem solvers
 │   │   ├── presets.py            # 13 built-in receiver architectures & textbook examples
 │   │   ├── serialization.py      # Schema-versioned JSON project I/O & CSV export
@@ -85,7 +89,9 @@ KelvinRF/
 │   └── gui/                      # PySide6 + Matplotlib desktop interface
 │       ├── theme.py              # Dark workbench theme, Qt stylesheet & OS fonts
 │       ├── history.py            # Snapshot Undo/Redo stack & clean-state tracking
-│       ├── dialogs.py            # Formula Reference (3-tab) & About dialogs
+│       ├── math_render.py        # Offline Matplotlib STIX LaTeX-to-HiDPI-PNG renderer
+│       ├── glossary.py           # Educational RF glossary & LaTeX hover tooltip cards
+│       ├── dialogs.py            # Active Circuit Math, Formula Reference & About dialogs
 │       ├── canvas/               # QGraphicsScene/View schematic editor, PNG/SVG export
 │       ├── panels/               # Palette, Inspector, Metrics, Diagnostics, Charts, Scenarios
 │       └── main_window.py        # Main workbench, menus, toolbar, shortcuts & exports
@@ -217,14 +223,16 @@ export_lab_report_html(Path("lab_report.html"), topo, result, report)
 | Export Active Chart (`PNG`) | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | Export Schematic (`PNG` / `SVG`) | `Cmd+Shift+I` | `Ctrl+Shift+I` |
 | Export Lab Report (`HTML` / `PDF`) | `Cmd+Shift+R` | `Ctrl+Shift+R` |
+| Active Circuit Math (LaTeX) | `Cmd+Shift+M` | `Ctrl+Shift+M` |
 | Auto-Layout Chain | `Cmd+L` | `Ctrl+L` |
 | Move Selected Stage Earlier / Later | `Option+Left` / `Option+Right` | `Alt+Left` / `Alt+Right` |
 | Bypass / Enable Selected Block | `Cmd+B` | `Ctrl+B` |
 | Delete Selected Block or Wire (on canvas) | `Del` / `Backspace` | `Del` / `Backspace` |
 | Fit View / Zoom In / Zoom Out | `Cmd+0` / `Cmd++` / `Cmd+-` | `Ctrl+0` / `Ctrl++` / `Ctrl+-` |
 | Switch Bottom Tabs (`1`–`4`) | `Cmd+1`..`Cmd+4` | `Ctrl+1`..`Ctrl+4` |
-| Shortcuts Guide / RF Formula Reference | `F1` / `F2` | `F1` / `F2` |
-| Pan / Zoom Canvas | `Space + Drag` / Mouse Wheel | `Space + Drag` / Mouse Wheel |
+| Shortcuts Guide / RF Formula Reference (`Math` menu) | `F1` / `F2` | `F1` / `F2` |
+| Pan / Zoom Canvas | `Space + Drag` / `Middle-Click + Drag` / Mouse Wheel | `Space + Drag` / `Middle-Click + Drag` / Mouse Wheel |
+| Quit Application | `Cmd+Q` | `Ctrl+Q` |
 
 ---
 
