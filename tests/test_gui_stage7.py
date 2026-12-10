@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 from PySide6.QtCore import QPointF
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTextBrowser
 import pytest
 
@@ -295,10 +297,16 @@ class TestSchematicAndLabReportExports:
 
         svg_out = win.export_schematic(tmp_path / "schematic.svg")
         assert svg_out.is_file()
+        assert svg_out.stat().st_size > 5_000
         svg_text = svg_out.read_text(encoding="utf-8")
-        assert "<svg" in svg_text
-        assert "Rx Antenna" in svg_text
-        assert "LNA" in svg_text
+        root = ET.fromstring(svg_text)
+        assert root.tag.endswith("svg")
+        assert root.attrib.get("viewBox")
+        assert "Single Downconversion (Ku-Band, With LNA)" in svg_text
+        assert "KelvinRF" in svg_text
+        assert "<path" in svg_text
+        assert "<circle" in svg_text
+        assert QSvgRenderer(str(svg_out)).isValid()
         win.close()
 
     def test_pure_engine_html_report_escaping_and_variants(self) -> None:
