@@ -438,6 +438,40 @@ def build_dark_stylesheet() -> str:
         font-family: "{mono_font}";
         font-size: 11px;
     }}
+
+    QMenuBar {{
+        background-color: {c["bg_surface"]};
+        color: {c["text_primary"]};
+        border-bottom: 1px solid {c["border"]};
+        padding: 2px 6px;
+        spacing: 4px;
+    }}
+
+    QMenuBar::item {{
+        background-color: transparent;
+        padding: 5px 10px;
+        border-radius: 5px;
+    }}
+
+    QMenuBar::item:selected {{
+        background-color: {c["bg_hover"]};
+        color: {c["text_primary"]};
+    }}
+
+    QMenuBar::item:pressed {{
+        background-color: #0284C7;
+        color: #FFFFFF;
+    }}
+
+    QMessageBox {{
+        background-color: {c["bg_surface"]};
+        color: {c["text_primary"]};
+    }}
+
+    QMessageBox QLabel {{
+        color: {c["text_primary"]};
+        font-size: 12px;
+    }}
     """
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+from pathlib import Path
 from typing import Optional
 
 import matplotlib
@@ -13,12 +14,14 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 import numpy as np
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -43,6 +46,8 @@ def _truncate_label(text: str, max_len: int = 16) -> str:
 
 class ChartsPanel(QWidget):
     """Interactive Matplotlib visualization suite synced with live canvas edits."""
+
+    exportPngRequested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -98,6 +103,10 @@ class ChartsPanel(QWidget):
         bar_layout.addWidget(self.hyp_lna_nf_label)
         bar_layout.addWidget(self.hyp_lna_nf_spin)
         bar_layout.addStretch(1)
+
+        self.export_png_btn = QPushButton("Export PNG...")
+        self.export_png_btn.setToolTip("Save the active chart view as a high-DPI PNG image")
+        bar_layout.addWidget(self.export_png_btn)
         root.addWidget(bar)
 
         # Matplotlib OO FigureCanvas
@@ -108,6 +117,19 @@ class ChartsPanel(QWidget):
 
         self.chart_combo.currentIndexChanged.connect(self._on_controls_changed)
         self.hyp_lna_nf_spin.valueChanged.connect(self._on_controls_changed)
+        self.export_png_btn.clicked.connect(self.exportPngRequested.emit)
+
+    def save_figure_png(self, path: str | Path, dpi: int = 180) -> None:
+        """Render the current chart figure to a PNG image file."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not self.figure.axes:
+            self.redraw()
+        self.figure.savefig(
+            str(target),
+            dpi=dpi,
+            facecolor=self.figure.get_facecolor(),
+        )
 
     def _has_active_lna(self) -> bool:
         if self._topology is None:

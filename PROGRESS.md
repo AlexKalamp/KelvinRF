@@ -7,7 +7,7 @@
 - [x] **Stage 3:** Cross-platform PySide6 GUI shell, modern RF theme, block palette, and interactive drag-and-drop cascode canvas
 - [x] **Stage 4:** Parameter inspector, live KPI dashboard, stage-by-stage breakdown table, LNA comparison card, and diagnostics panel
 - [x] **Stage 5:** Embedded Matplotlib charts and interactive theory/inverse-problem solver workspace
-- [ ] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
+- [x] **Stage 6:** Project export (JSON/CSV), keyboard shortcuts, Windows/macOS cross-platform verification, and final documentation
 
 ## Stage 1 Deliverables
 
@@ -49,6 +49,13 @@
 - `src/gui/panels/scenarios_panel.py` — 3-tab interactive solver for Cascaded Stages ($T_{\text{comp}}$ & $G_1$ sizing), Preamp vs. Lossy Line 3-way comparison (Worked Problem 2 & Slides 75–76), and $\text{SNR}_{\text{out}}$ / Inverse LNA Gain Sizing (with physical feasibility ceiling & one-click canvas loading)
 - `src/gui/main_window.py` & `src/gui/theme.py` — Integrated `Charts` and `Theory Scenarios` tabs into the live recalculation & canvas loading pipeline, plus dark monospace `QPlainTextEdit` styling
 - `tests/test_gui_stage5.py` — Offscreen PySide6 GUI tests covering all chart views, edge cases, and interactive theory scenarios
+
+## Stage 6 Deliverables
+
+- `src/engine/models.py`, `src/engine/validator.py`, `src/engine/serialization.py` & `src/engine/__init__.py` — Optional LNA saturation limit (`max_input_power_dbm: Optional[float]`) safety & JSON preservation, plus pure-Python structured `export_analysis_csv` (System Summary, optional LNA Impact Comparison, and 19-column Stage-by-Stage Breakdown)
+- `src/gui/panels/charts_panel.py` — `Export PNG...` action and high-DPI `save_figure_png` helper
+- `src/gui/main_window.py` & `src/gui/theme.py` — Full native menu bar (`File`, `Edit`, `View`, grouped `Presets`, `Help`), JSON Open/Save/Save As, CSV/PNG export workflows, cross-platform `QKeySequence` shortcuts, dynamic window titles, and dark `QMenuBar`/`QMessageBox` styling
+- `tests/test_gui_stage6.py` & `README.md` — Stage 6 unit/GUI verification tests and cross-platform macOS/Windows documentation
 
 ## Running Tests
 

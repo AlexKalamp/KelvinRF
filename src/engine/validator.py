@@ -600,7 +600,11 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                 prev_metric = result.stages[k - 1]
                 block = active_chain[k]
 
-                if isinstance(block, LNABlock) and math.isfinite(block.max_input_power_dbm):
+                if (
+                    isinstance(block, LNABlock)
+                    and block.max_input_power_dbm is not None
+                    and math.isfinite(block.max_input_power_dbm)
+                ):
                     in_dbm = prev_metric.signal_power_dbm
                     if in_dbm > block.max_input_power_dbm:
                         issues.append(

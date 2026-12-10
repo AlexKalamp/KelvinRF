@@ -65,6 +65,7 @@ from .scenarios import (
 )
 from .serialization import (
     SCHEMA_VERSION,
+    export_analysis_csv,
     load_topology_json,
     save_topology_json,
     topology_from_dict,
@@ -123,6 +124,7 @@ __all__ = [
     "dbm_to_watts",
     "dbw_to_dbm",
     "dbw_to_watts",
+    "export_analysis_csv",
     "factor_to_nf_db",
     "factor_to_temp",
     "format_frequency",

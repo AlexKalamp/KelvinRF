@@ -267,7 +267,7 @@ class LNABlock(ActiveStageBlock):
 
     gain_db: float = 25.0
     noise_figure_db: Optional[float] = 0.8
-    max_input_power_dbm: float = -20.0  # Compression / overdrive threshold
+    max_input_power_dbm: Optional[float] = -20.0  # Compression / overdrive threshold
 
     @property
     def block_type(self) -> BlockType:

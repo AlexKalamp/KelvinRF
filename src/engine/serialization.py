@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import csv
 import json
+import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
+
+from .calculator import ChainAnalysisResult
 
 from .models import (
     BlockType,
@@ -59,7 +63,11 @@ def _block_to_dict(block: ReceiverBlock) -> dict[str, Any]:
                 "noise_figure_db": block.noise_figure_db,
                 "noise_temp_k": block.noise_temp_k,
                 "noise_input_mode": block.noise_input_mode.value,
-                "max_input_power_dbm": float(block.max_input_power_dbm),
+                "max_input_power_dbm": (
+                    float(block.max_input_power_dbm)
+                    if block.max_input_power_dbm is not None
+                    else None
+                ),
             }
         )
     elif isinstance(block, MixerBlock):
@@ -165,6 +173,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
     te_val = float(raw["noise_temp_k"]) if raw.get("noise_temp_k") is not None else None
 
     if block_type == BlockType.LNA:
+        raw_max_pin = raw.get("max_input_power_dbm", -20.0)
+        max_pin = None if ("max_input_power_dbm" in raw and raw_max_pin is None) else float(raw_max_pin)
         return LNABlock(
             id=block_id,
             name=name,
@@ -174,7 +184,7 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
-            max_input_power_dbm=float(raw.get("max_input_power_dbm", -20.0)),
+            max_input_power_dbm=max_pin,
         )
 
     if block_type == BlockType.MIXER:
@@ -288,3 +298,151 @@ def load_topology_json(path: str | Path) -> ReceiverTopology:
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON in topology file '{source}': {exc}") from exc
     return topology_from_dict(data)
+
+
+def _fmt_csv_float(val: Optional[float]) -> str:
+    """Format an optional floating-point metric for clean CSV output."""
+    if val is None:
+        return ""
+    if math.isnan(val):
+        return "NaN"
+    if math.isinf(val):
+        return "-inf" if val < 0.0 else "inf"
+    if val == 0.0:
+        return "0"
+    if 1.0e-4 <= abs(val) < 1.0e9:
+        return f"{val:.4f}"
+    return f"{val:.6e}"
+
+
+def export_analysis_csv(analysis: ChainAnalysisResult, path: str | Path) -> None:
+    """Export system KPIs, LNA impact, and stage-by-stage breakdown to UTF-8 CSV."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    with target.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+
+        # Section 1: System Summary
+        writer.writerow(["[System Summary]"])
+        writer.writerow(["Metric", "Value", "Unit"])
+        summary_rows = [
+            ("Topology Name", analysis.topology_name, ""),
+            ("Architecture", analysis.architecture_type, ""),
+            ("Mixer Count", str(analysis.mixer_count), "count"),
+            ("RF Frequency", _fmt_csv_float(analysis.rf_freq_hz), "Hz"),
+            ("Final Frequency", _fmt_csv_float(analysis.final_freq_hz), "Hz"),
+            ("Bandwidth", _fmt_csv_float(analysis.bandwidth_hz), "Hz"),
+            ("Antenna Temp TA", _fmt_csv_float(analysis.antenna_temp_k), "K"),
+            ("Antenna Gain", _fmt_csv_float(analysis.antenna_gain_dbi), "dBi"),
+            ("Composite Noise Temp T_comp", _fmt_csv_float(analysis.t_comp_k), "K"),
+            ("Composite Noise Factor F_comp", _fmt_csv_float(analysis.f_comp_linear), "linear"),
+            ("Composite Noise Figure NF_comp", _fmt_csv_float(analysis.nf_comp_db), "dB"),
+            ("System Noise Temp T_sys", _fmt_csv_float(analysis.t_sys_k), "K"),
+            ("Figure of Merit G/T", _fmt_csv_float(analysis.g_over_t_db_k), "dB/K"),
+            ("Total Chain Gain G/L", _fmt_csv_float(analysis.total_gain_db), "dB"),
+            ("Output Noise Spectral Density N0", _fmt_csv_float(analysis.n0_output_dbw_per_hz), "dBW/Hz"),
+            ("Output Noise Power N", _fmt_csv_float(analysis.noise_out_dbw), "dBW"),
+            ("SNR_in", _fmt_csv_float(analysis.snr_in_db), "dB"),
+            ("SNR_out", _fmt_csv_float(analysis.snr_out_db), "dB"),
+            ("Delta SNR Chain", _fmt_csv_float(analysis.delta_snr_chain_db), "dB"),
+            ("Output C/N0", _fmt_csv_float(analysis.c_n0_out_db_hz), "dB-Hz"),
+        ]
+        writer.writerows(summary_rows)
+        writer.writerow([])
+
+        # Section 2: Optional LNA Impact Comparison
+        if analysis.lna_comparison is not None:
+            c = analysis.lna_comparison
+            writer.writerow(["[LNA Impact Comparison]"])
+            writer.writerow(["Metric", "With LNA", "Without LNA", "Delta", "Unit"])
+            writer.writerows(
+                [
+                    (
+                        "T_comp",
+                        _fmt_csv_float(c.with_lna_t_comp_k),
+                        _fmt_csv_float(c.without_lna_t_comp_k),
+                        _fmt_csv_float(c.with_lna_t_comp_k - c.without_lna_t_comp_k),
+                        "K",
+                    ),
+                    (
+                        "T_sys",
+                        _fmt_csv_float(c.with_lna_t_sys_k),
+                        _fmt_csv_float(c.without_lna_t_sys_k),
+                        _fmt_csv_float(c.delta_tsys_k),
+                        "K",
+                    ),
+                    (
+                        "NF_comp",
+                        _fmt_csv_float(c.with_lna_nf_comp_db),
+                        _fmt_csv_float(c.without_lna_nf_comp_db),
+                        _fmt_csv_float(c.delta_nf_db),
+                        "dB",
+                    ),
+                    (
+                        "SNR_out",
+                        _fmt_csv_float(c.with_lna_snr_out_db),
+                        _fmt_csv_float(c.without_lna_snr_out_db),
+                        _fmt_csv_float(c.delta_snr_lna_db),
+                        "dB",
+                    ),
+                    (
+                        "G/T",
+                        _fmt_csv_float(c.with_lna_g_over_t_db_k),
+                        _fmt_csv_float(c.without_lna_g_over_t_db_k),
+                        _fmt_csv_float(c.delta_g_over_t_db),
+                        "dB/K",
+                    ),
+                ]
+            )
+            writer.writerow([])
+
+        # Section 3: Stage-by-Stage Breakdown (19 columns)
+        writer.writerow(["[Stage-by-Stage Breakdown]"])
+        writer.writerow(
+            [
+                "Stage #",
+                "Block ID",
+                "Stage Name",
+                "Block Type",
+                "Gain (dB)",
+                "Te (K)",
+                "NF (dB)",
+                "Cum. Gain Before (dB)",
+                "Delta T_in (K)",
+                "Noise Share (%)",
+                "Cum. T_comp (K)",
+                "Cum. NF_comp (dB)",
+                "Signal Power (dBW)",
+                "Noise Power (dBW)",
+                "SNR (dB)",
+                "Input Freq (Hz)",
+                "Output Freq (Hz)",
+                "LO Freq (Hz)",
+                "Image Freq (Hz)",
+            ]
+        )
+        for st in analysis.stages:
+            writer.writerow(
+                [
+                    str(st.stage_index),
+                    st.block_id,
+                    st.block_name,
+                    st.block_type.value,
+                    _fmt_csv_float(st.stage_gain_db),
+                    _fmt_csv_float(st.stage_noise_temp_k),
+                    _fmt_csv_float(st.stage_noise_figure_db),
+                    _fmt_csv_float(st.cumulative_gain_before_db),
+                    _fmt_csv_float(st.input_referred_temp_contribution_k),
+                    _fmt_csv_float(st.noise_contribution_pct),
+                    _fmt_csv_float(st.cumulative_t_comp_k),
+                    _fmt_csv_float(st.cumulative_nf_comp_db),
+                    _fmt_csv_float(st.signal_power_dbw),
+                    _fmt_csv_float(st.noise_power_dbw),
+                    _fmt_csv_float(st.snr_db),
+                    _fmt_csv_float(st.input_freq_hz),
+                    _fmt_csv_float(st.output_freq_hz),
+                    _fmt_csv_float(st.lo_freq_hz),
+                    _fmt_csv_float(st.image_freq_hz),
+                ]
+            )
