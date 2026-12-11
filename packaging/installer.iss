@@ -1,7 +1,7 @@
 ; Inno Setup 6 script for KelvinRF Windows Installer
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.1.1"
 #endif
 
 #ifndef MyOutputBaseFilename
@@ -13,7 +13,7 @@ AppId={{8E9E4C5C-4D6A-4F92-8F0B-9A7F2C3D1E54}
 AppName=KelvinRF
 AppVersion={#MyAppVersion}
 AppVerName=KelvinRF {#MyAppVersion}
-AppPublisher=KelvinRF — HMU Satellite Communications Lab
+AppPublisher=KelvinRF - HMU Satellite Communications Lab
 AppPublisherURL=https://github.com/AlexKalamp/KelvinRF
 AppSupportURL=https://github.com/AlexKalamp/KelvinRF/issues
 AppUpdatesURL=https://github.com/AlexKalamp/KelvinRF/releases

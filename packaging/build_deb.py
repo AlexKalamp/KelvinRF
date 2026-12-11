@@ -17,7 +17,7 @@ SVG_ICON = ROOT / "src" / "assets" / "icon.svg"
 def _read_app_version() -> str:
     text = INIT_FILE.read_text(encoding="utf-8")
     match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
-    return match.group(1) if match else "1.1.0"
+    return match.group(1) if match else "1.1.1"
 
 
 def _dir_size_kib(path: Path) -> int:
@@ -57,7 +57,7 @@ def build_deb_package(
         d.mkdir(parents=True, exist_ok=True)
 
     launcher = bin_dir / "kelvinrf"
-    launcher.write_text("#!/bin/sh\nexec /opt/kelvinrf/KelvinRF \"$@\"\n", encoding="utf-8")
+    launcher.write_text("#!/bin/sh\nexec /opt/kelvinrf/KelvinRF \"$@\"\n", encoding="utf-8", newline="\n")
     launcher.chmod(0o755)
 
     desktop_entry = (
@@ -71,7 +71,7 @@ def build_deb_package(
         "Terminal=false\n"
         "Categories=Science;Education;Engineering;\n"
     )
-    (apps_dir / "kelvinrf.desktop").write_text(desktop_entry, encoding="utf-8")
+    (apps_dir / "kelvinrf.desktop").write_text(desktop_entry, encoding="utf-8", newline="\n")
 
     png_src = icons_dir / "kelvinrf-256.png"
     if png_src.is_file():
@@ -96,7 +96,7 @@ def build_deb_package(
         " Interactive Friis noise cascade, IIP3/P1dB/SFDR linearity,\n"
         " downlink link budget, and educational receiver chain simulator.\n"
     )
-    (debian_dir / "control").write_text(control_text, encoding="utf-8")
+    (debian_dir / "control").write_text(control_text, encoding="utf-8", newline="\n")
 
     if stage_only:
         return stage_dir

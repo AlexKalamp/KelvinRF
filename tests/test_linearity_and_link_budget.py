@@ -6,6 +6,7 @@ import csv
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 import tomllib
 
@@ -335,7 +336,7 @@ class TestAcademicAndPackagingArtifacts:
         assert pyproject_data["project"]["scripts"]["kelvinrf"] == "src.app:main"
 
         cff_text = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        assert 'version: "1.1.0"' in cff_text
+        assert f'version: "{APP_VERSION}"' in cff_text
         assert "Kalampoukas" in cff_text
 
         bench_path = ROOT / "docs" / "verification_benchmarks.md"
@@ -379,15 +380,17 @@ class TestAcademicAndPackagingArtifacts:
             icons_dir=tmp_path / "icons",
             stage_dir=tmp_path / "deb_stage",
             output_dir=tmp_path / "out",
-            deb_version="1.1.0~git1234567",
+            deb_version="1.1.1~git1234567",
             filename_tag="latest",
             stage_only=True,
         )
         control_text = (stage_dir / "DEBIAN" / "control").read_text(encoding="utf-8")
         assert "Package: kelvinrf" in control_text
-        assert "Version: 1.1.0~git1234567" in control_text
+        assert "Version: 1.1.1~git1234567" in control_text
         launcher = stage_dir / "usr" / "bin" / "kelvinrf"
-        assert launcher.is_file() and (launcher.stat().st_mode & 0o111) != 0
+        assert launcher.is_file()
+        if os.name != "nt":
+            assert (launcher.stat().st_mode & 0o111) != 0
         desktop = (stage_dir / "usr" / "share" / "applications" / "kelvinrf.desktop").read_text(encoding="utf-8")
         assert "Exec=/usr/bin/kelvinrf" in desktop
         assert (stage_dir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "kelvinrf.png").is_file()
