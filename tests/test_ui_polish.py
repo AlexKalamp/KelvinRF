@@ -6,7 +6,7 @@ import pathlib
 import re
 import warnings
 
-from PySide6.QtWidgets import QApplication, QGroupBox
+from PySide6.QtWidgets import QApplication, QGroupBox, QScrollArea, QWidget
 import pytest
 
 from src.engine.models import BlockType
@@ -35,10 +35,24 @@ def _assert_no_unescaped_ampersands(titles: list[str], context: str) -> None:
     assert not bad, f"Unescaped '&' mnemonic(s) found in {context}: {bad}"
 
 
+def _assert_children_fit_width(widget: QWidget, context: str) -> None:
+    for child in widget.findChildren(QWidget):
+        if not child.isVisible():
+            continue
+        parent = child.parentWidget()
+        assert parent is not None
+        assert child.geometry().left() >= 0 and child.geometry().right() < parent.width(), (
+            f"{type(child).__name__} overflows horizontally in {context}"
+        )
+
+
 class TestUiPolish:
     def test_inspector_pages_fit_panel_width_in_en_and_el(self, qapp: QApplication) -> None:
         win = MainWindow()
         try:
+            win.resize(1440, 900)
+            win.show()
+            win.inspector_panel.setFixedWidth(320)
             for preset_id in ("superhet_fig_8_18", "ku_vsat_odu_lnb"):
                 win.load_preset(preset_id)
                 qapp.processEvents()
@@ -48,18 +62,27 @@ class TestUiPolish:
                     # Check empty page first
                     win.inspector_panel.set_block(None)
                     qapp.processEvents()
-                    assert win.inspector_panel._main_stack.currentWidget().minimumSizeHint().width() <= 320
+                    empty_page = win.inspector_panel._main_stack.currentWidget()
+                    _assert_children_fit_width(empty_page, f"empty inspector page ({lang})")
                     # Check each block type page
                     for b in win.scene.topology.blocks.values():
                         win.inspector_panel.set_block(b, win.scene.topology)
                         qapp.processEvents()
-                        page_w = win.inspector_panel._type_stack.currentWidget().minimumSizeHint().width()
-                        assert page_w <= 320, (
-                            f"Inspector page for {b.block_type.value} ({lang}) too wide: {page_w}px"
+                        editor_scroll = win.inspector_panel._main_stack.currentWidget()
+                        assert isinstance(editor_scroll, QScrollArea)
+                        assert editor_scroll.widget().width() <= editor_scroll.viewport().width(), (
+                            f"Inspector content is wider than its viewport for {b.block_type.value} ({lang})"
                         )
+                        page = win.inspector_panel._type_stack.currentWidget()
+                        assert page.width() <= win.inspector_panel._type_stack.width(), (
+                            f"Inspector page for {b.block_type.value} ({lang}) exceeds the 320px panel"
+                        )
+                        _assert_children_fit_width(page, f"{b.block_type.value} ({lang})")
         finally:
+            win.inspector_panel.setMaximumWidth(460)
             win.set_language_mode("en", persist=False)
             set_language("en")
+            win.close()
 
     def test_no_unescaped_qt_mnemonics_en_and_el(self, qapp: QApplication) -> None:
         win = MainWindow()

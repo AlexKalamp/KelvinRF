@@ -146,6 +146,7 @@ class InspectorPanel(QFrame):
             if glossary_key
             else QLabel(L(en, el))
         )
+        lbl.setWordWrap(True)
         self._tr_entries.append((lbl, "setText", en, el))
         form.addRow(lbl, field)
 
@@ -342,6 +343,7 @@ class InspectorPanel(QFrame):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         container = QWidget()
+        container.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout = QVBoxLayout(container)
         layout.setContentsMargins(2, 2, 6, 8)
         layout.setSpacing(10)
@@ -427,6 +429,7 @@ class InspectorPanel(QFrame):
 
         # Type-specific editor sub-stack
         self._type_stack = QStackedWidget()
+        self._type_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._type_stack.addWidget(self._build_antenna_editor())
         self._type_stack.addWidget(self._build_cable_editor())
         self._type_stack.addWidget(self._build_active_stage_editor())
