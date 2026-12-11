@@ -2,7 +2,7 @@
 
 # KelvinRF — RF Receiver Noise & Link Margin Workbench
 
-[![Version](https://img.shields.io/badge/version-v1.1.1-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.2-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-10B981)](https://github.com/AlexKalamp/KelvinRF/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-A78BFA)](LICENSE)
@@ -89,7 +89,7 @@ KelvinRF/
 ├── .github/workflows/
 │   └── ci-release.yml            # Multi-OS pytest CI, wheels & GitHub Releases
 ├── src/
-│   ├── __init__.py               # App metadata (v1.1.1) & wheel/frozen asset resolver
+│   ├── __init__.py               # App metadata (v1.1.2) & wheel/frozen asset resolver
 │   ├── app.py                    # Cross-platform HiDPI PySide6 entry point (`kelvinrf`)
 │   ├── assets/icon.svg           # Application vector icon
 │   ├── i18n.py                   # Pure-Python EN/EL bilingual localization & block/arch helpers
@@ -282,7 +282,7 @@ If you use **KelvinRF** in university coursework, laboratory assignments, or pub
 @software{kalampoukas2026kelvinrf,
   author  = {Kalampoukas, Alex and Nikolaou, Ioannis Arsenios},
   title   = {KelvinRF: RF Receiver Noise, Linearity \& Satellite Link Margin Workbench},
-  version = {1.1.1},
+  version = {1.1.2},
   year    = {2026},
   url     = {https://github.com/AlexKalamp/KelvinRF}
 }

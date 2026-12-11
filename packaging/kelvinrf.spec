@@ -14,7 +14,7 @@ ICON_ICNS = ICONS_DIR / "icon.icns"
 
 _init_txt = (ROOT / "src" / "__init__.py").read_text(encoding="utf-8")
 _ver_match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', _init_txt, re.MULTILINE)
-APP_VERSION = _ver_match.group(1) if _ver_match else "1.1.1"
+APP_VERSION = _ver_match.group(1) if _ver_match else "1.1.2"
 
 block_cipher = None
 

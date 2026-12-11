@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 APP_NAME = "KelvinRF"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 APP_CREATORS: tuple[str, ...] = (
     "Alex Kalampoukas",
     "Ioannis Arsenios Nikolaou",

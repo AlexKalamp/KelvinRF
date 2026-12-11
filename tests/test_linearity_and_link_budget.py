@@ -398,13 +398,13 @@ class TestAcademicAndPackagingArtifacts:
             icons_dir=tmp_path / "icons",
             stage_dir=tmp_path / "deb_stage",
             output_dir=tmp_path / "out",
-            deb_version="1.1.1~git1234567",
+            deb_version="1.1.2~git1234567",
             filename_tag="latest",
             stage_only=True,
         )
         control_text = (stage_dir / "DEBIAN" / "control").read_text(encoding="utf-8")
         assert "Package: kelvinrf" in control_text
-        assert "Version: 1.1.1~git1234567" in control_text
+        assert "Version: 1.1.2~git1234567" in control_text
         launcher = stage_dir / "usr" / "bin" / "kelvinrf"
         assert launcher.is_file()
         if os.name != "nt":

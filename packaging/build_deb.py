@@ -17,7 +17,7 @@ SVG_ICON = ROOT / "src" / "assets" / "icon.svg"
 def _read_app_version() -> str:
     text = INIT_FILE.read_text(encoding="utf-8")
     match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
-    return match.group(1) if match else "1.1.1"
+    return match.group(1) if match else "1.1.2"
 
 
 def _dir_size_kib(path: Path) -> int:
