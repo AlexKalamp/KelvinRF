@@ -2,11 +2,19 @@
 """PyInstaller build specification for KelvinRF (macOS .app & Windows .exe)."""
 
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(SPECPATH).resolve().parent
 ENTRY_SCRIPT = ROOT / "main.py"
 ASSETS_DIR = ROOT / "src" / "assets"
+ICONS_DIR = ROOT / "build" / "icons"
+ICON_ICO = ICONS_DIR / "icon.ico"
+ICON_ICNS = ICONS_DIR / "icon.icns"
+
+_init_txt = (ROOT / "src" / "__init__.py").read_text(encoding="utf-8")
+_ver_match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', _init_txt, re.MULTILINE)
+APP_VERSION = _ver_match.group(1) if _ver_match else "1.1.0"
 
 block_cipher = None
 
@@ -59,6 +67,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=str(ICON_ICO) if (sys.platform == "win32" and ICON_ICO.is_file()) else None,
 )
 
 coll = COLLECT(
@@ -75,13 +84,13 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="KelvinRF.app",
-        icon=None,
+        icon=str(ICON_ICNS) if ICON_ICNS.is_file() else None,
         bundle_identifier="com.kelvinrf.workbench",
         info_plist={
             "CFBundleName": "KelvinRF",
             "CFBundleDisplayName": "KelvinRF",
-            "CFBundleShortVersionString": "1.1.0",
-            "CFBundleVersion": "1.1.0",
+            "CFBundleShortVersionString": APP_VERSION,
+            "CFBundleVersion": APP_VERSION,
             "NSHighResolutionCapable": True,
         },
     )

@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
 jobs:
   test:
     name: Test (${{ matrix.os }})
@@ -53,7 +57,7 @@ jobs:
   build-release:
     name: Package (${{ matrix.os }})
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -81,6 +85,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            dpkg \
             libgl1 libegl1 libxkbcommon0 libdbus-1-3 \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 \
             libxcb-shape0 libxcb-xinerama0 libfontconfig1
@@ -91,30 +96,76 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Build application bundle
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python packaging/build.py
 
-      - name: Package macOS archive
+      - name: Package macOS installer (.dmg) and portable archive (.zip)
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME:-dev}"
-          mkdir -p release
+          set -euo pipefail
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF:-}" == "refs/heads/main" ]]; then
+            TAG="latest"
+          else
+            TAG="dev"
+          fi
+          mkdir -p release build/dmg_stage
+          cp -R dist/KelvinRF.app build/dmg_stage/KelvinRF.app
+          ln -sfn /Applications build/dmg_stage/Applications
+          hdiutil create -volname "KelvinRF" -srcfolder build/dmg_stage -ov -format UDZO "release/KelvinRF-${TAG}-macOS.dmg"
           ditto -c -k --sequesterRsrc --keepParent dist/KelvinRF.app "release/KelvinRF-${TAG}-macOS.zip"
 
-      - name: Package Windows archive
+      - name: Package Windows installer (Setup.exe) and portable archive (.zip)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
+          $ErrorActionPreference = "Stop"
+          $appVer = (python -c "from src import APP_VERSION; print(APP_VERSION)").Trim()
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF_NAME
+          } elseif ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF -eq "refs/heads/main") {
+            $tag = "latest"
+          } else {
+            $tag = "dev"
+          }
           New-Item -ItemType Directory -Force -Path release | Out-Null
+
+          $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+          if ($isccCmd) {
+            $iscc = $isccCmd.Source
+          } elseif (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          } else {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DMyAppVersion=$appVer" "/DMyOutputBaseFilename=KelvinRF-$tag-Windows-Setup" "packaging/installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           Compress-Archive -Path dist/KelvinRF/* -DestinationPath "release/KelvinRF-${tag}-Windows.zip" -Force
 
-      - name: Package Linux archive
+      - name: Package Linux installer (.deb) and portable archive (.tar.gz)
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME:-dev}"
+          set -euo pipefail
+          APP_VER="$(python -c "from src import APP_VERSION; print(APP_VERSION)")"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            DEB_VER="${APP_VER}"
+          elif [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF:-}" == "refs/heads/main" ]]; then
+            TAG="latest"
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            DEB_VER="${APP_VER}~git${SHORT_SHA}"
+          else
+            TAG="dev"
+            DEB_VER="${APP_VER}~dev"
+          fi
           mkdir -p release
+          python packaging/build_deb.py --deb-version "${DEB_VER}" --filename-tag "${TAG}"
           tar -C dist -czf "release/KelvinRF-${TAG}-Linux.tar.gz" KelvinRF
 
       - name: Upload build artifact
@@ -126,7 +177,7 @@ jobs:
   build-python-pkg:
     name: Build Python Wheel & sdist
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -153,10 +204,15 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-release, build-python-pkg]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -170,8 +226,39 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Publish GitHub Release
+      - name: Publish versioned release (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+
+      - name: Update rolling latest tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "${GITHUB_SHA}"
+          git push -f origin latest
+
+      - name: Publish rolling pre-release (latest from main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APP_VER="$(python -c "from src import APP_VERSION; print(APP_VERSION)")"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          echo "RELEASE_BODY=Automated pre-release build from \`main\` (\`${SHORT_SHA}\`, app version \`v${APP_VER}\`). Stable numbered releases are tagged separately as \`v*\`." >> "${GITHUB_ENV}"
+
+      - name: Upload rolling pre-release assets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "KelvinRF Latest Pre-release (main)"
+          body: ${{ env.RELEASE_BODY }}
+          prerelease: true
+          make_latest: false
+          files: artifacts/*

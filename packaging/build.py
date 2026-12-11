@@ -76,6 +76,12 @@ def run_build() -> int:
         "--noconfirm",
         str(SPEC_PATH),
     ]
+    icons_script = ROOT / "packaging" / "generate_icons.py"
+    spec = importlib.util.spec_from_file_location("kelvinrf_generate_icons", icons_script)
+    assert spec is not None and spec.loader is not None
+    icons_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(icons_mod)
+    icons_mod.generate_icons(ROOT / "build" / "icons")
     print(f"Running: {' '.join(cmd)}")
     proc = subprocess.run(cmd, cwd=str(ROOT))
     if proc.returncode != 0:

@@ -82,6 +82,9 @@ KelvinRF/
 ├── packaging/
 │   ├── kelvinrf.spec             # PyInstaller spec (macOS .app, Windows .exe, Linux)
 │   ├── build.py                  # Cross-platform preflight & bundler CLI
+│   ├── generate_icons.py         # Native .ico / .icns / .png generator from SVG
+│   ├── installer.iss             # Windows Inno Setup 6 installer script
+│   ├── build_deb.py              # Debian / Ubuntu .deb package builder
 │   └── generate_screenshots.py   # Offscreen screenshot generator
 ├── .github/workflows/
 │   └── ci-release.yml            # Multi-OS pytest CI, wheels & GitHub Releases
@@ -116,12 +119,14 @@ KelvinRF/
 
 ## Installation, Releases & Packaging
 
-### Option A — Prebuilt Desktop Releases (macOS, Windows & Linux)
+### Option A — Prebuilt Desktop Installers & Portable Releases (macOS, Windows & Linux)
 
-Download the latest packaged release (and `SHA256SUMS.txt` checksums) from the [GitHub Releases](https://github.com/AlexKalamp/KelvinRF/releases) page (built automatically via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) for `v*` tags):
-- **macOS:** Extract `KelvinRF-<version>-macOS.zip` and launch `KelvinRF.app`.
-- **Windows:** Extract `KelvinRF-<version>-Windows.zip` and run `KelvinRF.exe`.
-- **Linux:** Extract `KelvinRF-<version>-Linux.tar.gz` and run `./KelvinRF/KelvinRF`.
+Download ready-to-run installers or portable archives (plus `SHA256SUMS.txt` checksums) from the [GitHub Releases](https://github.com/AlexKalamp/KelvinRF/releases) page — built automatically via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) for both **versioned releases (`v*`)** and the rolling **`latest` pre-release** (updated on every `main` push):
+- **Windows:** Run `KelvinRF-<version>-Windows-Setup.exe` (wizard installer with Start Menu / optional Desktop shortcut) or extract portable `KelvinRF-<version>-Windows.zip`.
+- **macOS:** Open `KelvinRF-<version>-macOS.dmg` and drag `KelvinRF.app` into `Applications` (or extract `KelvinRF-<version>-macOS.zip`).
+- **Linux (Debian / Ubuntu):** Install with `sudo apt install ./kelvinrf_<version>_amd64.deb` (creates launcher icon & `kelvinrf` command) or extract portable `KelvinRF-<version>-Linux.tar.gz` and run `./KelvinRF/KelvinRF`.
+
+*(Unsigned open-source binaries may show an OS SmartScreen/Gatekeeper prompt on first launch.)*
 
 ### Option B — Install as a Python Package or Run from Source
 

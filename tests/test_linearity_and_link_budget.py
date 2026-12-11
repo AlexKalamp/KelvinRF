@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -344,3 +345,59 @@ class TestAcademicAndPackagingArtifacts:
         lb_shot = ROOT / "docs" / "screenshots" / "link_budget_linearity.png"
         assert lb_shot.is_file()
         assert lb_shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    def test_native_installers_icons_and_release_workflow(self, tmp_path: Path) -> None:
+        def _load_script(script_name: str):
+            script_path = ROOT / "packaging" / script_name
+            spec = importlib.util.spec_from_file_location(script_path.stem, script_path)
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+
+        build_deb = _load_script("build_deb.py")
+        gen_icons = _load_script("generate_icons.py")
+
+        icons = gen_icons.generate_icons(tmp_path / "icons")
+        ico_bytes = icons["ico"].read_bytes()
+        assert ico_bytes[:4] == b"\x00\x00\x01\x00"
+        assert len(ico_bytes) > 1000
+
+        icns_bytes = icons["icns"].read_bytes()
+        assert icns_bytes[:4] == b"icns"
+        assert len(icns_bytes) > 1000
+
+        png_bytes = icons["png_256"].read_bytes()
+        assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
+
+        dummy_dist = tmp_path / "dist_kelvinrf"
+        dummy_dist.mkdir()
+        (dummy_dist / "KelvinRF").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+
+        stage_dir = build_deb.build_deb_package(
+            dist_dir=dummy_dist,
+            icons_dir=tmp_path / "icons",
+            stage_dir=tmp_path / "deb_stage",
+            output_dir=tmp_path / "out",
+            deb_version="1.1.0~git1234567",
+            filename_tag="latest",
+            stage_only=True,
+        )
+        control_text = (stage_dir / "DEBIAN" / "control").read_text(encoding="utf-8")
+        assert "Package: kelvinrf" in control_text
+        assert "Version: 1.1.0~git1234567" in control_text
+        launcher = stage_dir / "usr" / "bin" / "kelvinrf"
+        assert launcher.is_file() and (launcher.stat().st_mode & 0o111) != 0
+        desktop = (stage_dir / "usr" / "share" / "applications" / "kelvinrf.desktop").read_text(encoding="utf-8")
+        assert "Exec=/usr/bin/kelvinrf" in desktop
+        assert (stage_dir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "kelvinrf.png").is_file()
+        assert (stage_dir / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "kelvinrf.svg").is_file()
+
+        iss_text = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
+        assert "AppName=KelvinRF" in iss_text
+        assert "PrivilegesRequired=lowest" in iss_text
+        assert "SetupIconFile" in iss_text
+
+        wf_text = (ROOT / ".github" / "workflows" / "ci-release.yml").read_text(encoding="utf-8")
+        for expected in ("Windows-Setup", ".dmg", "build_deb.py", "tag_name: latest", "prerelease: true"):
+            assert expected in wf_text
