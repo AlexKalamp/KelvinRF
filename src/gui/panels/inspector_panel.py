@@ -193,7 +193,9 @@ class InspectorPanel(QFrame):
                 combo.setMinimumWidth(85)
                 combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         for line_edit in self.findChildren(QLineEdit):
-            line_edit.setMinimumWidth(85)
+            line_edit.setMinimumWidth(
+                0 if isinstance(line_edit.parentWidget(), QDoubleSpinBox) else 85
+            )
             line_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         for form in self.findChildren(QFormLayout):
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
