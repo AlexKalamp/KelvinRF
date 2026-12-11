@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from src import APP_LAB, APP_NAME, APP_VERSION, get_asset_path
-from src.gui import configure_qt_plugins
+from src import APP_LAB, APP_NAME, APP_VERSION
+from src.gui import configure_qt_plugins, load_app_icon
 from src.gui.main_window import MainWindow
 from src.gui.theme import (
     apply_language,
@@ -20,8 +20,14 @@ from src.gui.theme import (
 
 
 def main() -> int:
-    """Launch the KelvinRF interactive PySide6 workbench."""
     configure_qt_plugins()
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "com.kelvinrf.workbench"
+            )
+        except Exception:
+            pass
     # Ensure consistent crisp HiDPI scaling across Windows, Linux, and macOS displays
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -34,11 +40,13 @@ def main() -> int:
     apply_theme(app, load_saved_theme_mode())
     apply_language(load_saved_language())
 
-    icon_path = get_asset_path("icon.svg")
-    if icon_path.exists():
-        app.setWindowIcon(QIcon(str(icon_path)))
+    app_icon = load_app_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
 
     window = MainWindow()
+    if not app_icon.isNull():
+        window.setWindowIcon(app_icon)
     screen = app.primaryScreen()
     if screen is not None:
         avail = screen.availableGeometry()

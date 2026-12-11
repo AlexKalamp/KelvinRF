@@ -11,7 +11,6 @@ import matplotlib
 import numpy as np
 import PySide6
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -38,6 +37,7 @@ from src.engine.calculator import ChainAnalysisResult
 from src.engine.derivations import CircuitDerivation, build_circuit_derivation
 from src.engine.models import ReceiverTopology
 from src.engine.validator import ValidationReport
+from src.gui import load_app_icon, render_svg_pixmap
 from src.gui.math_render import latex_img_html
 from src.gui.theme import COLORS, get_mono_font_family
 from src.i18n import L, translate_architecture
@@ -370,8 +370,11 @@ class AboutDialog(QDialog):
         icon_lbl = QLabel()
         icon_lbl.setFixedSize(64, 64)
         icon_path = get_asset_path("icon.svg")
-        if icon_path.exists():
-            icon_lbl.setPixmap(QIcon(str(icon_path)).pixmap(64, 64))
+        pm = render_svg_pixmap(icon_path, 64) if icon_path.exists() else None
+        if pm is None or pm.isNull():
+            pm = load_app_icon().pixmap(64, 64)
+        if not pm.isNull():
+            icon_lbl.setPixmap(pm)
         top_row.addWidget(icon_lbl)
 
         title_col = QVBoxLayout()

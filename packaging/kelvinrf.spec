@@ -18,13 +18,17 @@ APP_VERSION = _ver_match.group(1) if _ver_match else "1.1.1"
 
 block_cipher = None
 
+_datas = [
+    (str(ASSETS_DIR / "icon.svg"), "assets"),
+]
+if ICON_ICO.is_file():
+    _datas.append((str(ICON_ICO), "assets"))
+
 a = Analysis(
     [str(ENTRY_SCRIPT)],
     pathex=[str(ROOT)],
     binaries=[],
-    datas=[
-        (str(ASSETS_DIR / "icon.svg"), "assets"),
-    ],
+    datas=_datas,
     hiddenimports=[
         "PySide6.QtSvg",
         "PySide6.QtPrintSupport",

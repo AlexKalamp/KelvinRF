@@ -360,9 +360,27 @@ class TestAcademicAndPackagingArtifacts:
         gen_icons = _load_script("generate_icons.py")
 
         icons = gen_icons.generate_icons(tmp_path / "icons")
+        svg_text = (ROOT / "src" / "assets" / "icon.svg").read_text(encoding="utf-8")
+        assert "<text" not in svg_text
+
         ico_bytes = icons["ico"].read_bytes()
         assert ico_bytes[:4] == b"\x00\x00\x01\x00"
         assert len(ico_bytes) > 1000
+        # Verify 48x48 DIB entry (index 3) encodes real 1-bit transparency AND mask
+        import struct
+
+        w, _, _, _, _, _, _, off = struct.unpack_from("<BBBBHHII", ico_bytes, 6 + 3 * 16)
+        size = w or 256
+        stride = ((size + 31) // 32) * 4
+        mask = ico_bytes[off + 40 + size * size * 4 : off + 40 + size * size * 4 + stride * size]
+        assert ((mask[0] >> 7) & 1) == 1  # transparent corner
+        assert ((mask[(size // 2) * stride + (size // 2) // 8] >> (7 - ((size // 2) % 8))) & 1) == 0
+
+        from src.gui import load_app_icon
+
+        app_icon = load_app_icon()
+        assert not app_icon.isNull()
+        assert not app_icon.pixmap(64, 64).isNull()
 
         icns_bytes = icons["icns"].read_bytes()
         assert icns_bytes[:4] == b"icns"

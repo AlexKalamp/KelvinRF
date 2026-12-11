@@ -11,5 +11,7 @@
   <path d="M 10 19 C 16 19, 18 11, 25 14 C 31 16.5, 34 22.5, 41 16 C 45 12, 49 14, 54 13" fill="none" stroke="#38BDF8" stroke-opacity="0.8" stroke-width="2" stroke-linecap="round"/>
   <circle cx="25" cy="14" r="2.2" fill="#F1F5F9"/>
   <circle cx="41" cy="16" r="2.2" fill="#38BDF8"/>
-  <text x="32" y="48" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700"><tspan font-size="25" fill="#F1F5F9">K</tspan><tspan font-size="18" fill="#38BDF8">RF</tspan></text>
+  <path fill="#F1F5F9" d="M 13.85,29.8 L 17.15,29.8 L 17.15,37.8 L 22.75,29.8 L 26.55,29.8 L 20.25,38.4 L 26.85,48.0 L 22.75,48.0 L 18.15,40.6 L 17.15,41.8 L 17.15,48.0 L 13.85,48.0 Z"/>
+  <path fill="#38BDF8" fill-rule="evenodd" d="M 28.15,34.6 L 33.55,34.6 C 37.05,34.6 38.75,36.2 38.75,38.7 C 38.75,40.6 37.65,42.0 35.65,42.5 L 39.15,48.0 L 35.95,48.0 L 32.85,42.8 L 30.95,42.8 L 30.95,48.0 L 28.15,48.0 Z M 30.95,36.8 L 30.95,40.7 L 33.45,40.7 C 35.25,40.7 35.95,40.0 35.95,38.8 C 35.95,37.6 35.25,36.8 33.45,36.8 Z"/>
+  <path fill="#38BDF8" d="M 40.95,34.6 L 50.15,34.6 L 50.15,37.0 L 43.75,37.0 L 43.75,40.2 L 49.25,40.2 L 49.25,42.5 L 43.75,42.5 L 43.75,48.0 L 40.95,48.0 Z"/>
 </svg>

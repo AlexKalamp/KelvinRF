@@ -30,3 +30,42 @@ def configure_qt_plugins() -> None:
     ).resolve()
     if configured_path != pyside_plugins.resolve():
         os.environ["QT_PLUGIN_PATH"] = str(pyside_plugins)
+
+
+def render_svg_pixmap(svg_path: Path, size: int):
+    """Rasterize an SVG directly via QtSvg without relying on imageformat plugins."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+
+    renderer = QSvgRenderer(str(svg_path))
+    if not renderer.isValid():
+        return QPixmap()
+    img = QImage(size, size, QImage.Format.Format_ARGB32)
+    img.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(img)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    renderer.render(painter, QRectF(0.0, 0.0, float(size), float(size)))
+    painter.end()
+    return QPixmap.fromImage(img)
+
+
+def load_app_icon():
+    """Build a multi-resolution QIcon for KelvinRF without depending on external SVG plugins."""
+    from PySide6.QtGui import QIcon
+
+    from src import get_asset_path
+
+    icon = QIcon()
+    svg_path = get_asset_path("icon.svg")
+    if svg_path.is_file():
+        for sz in (16, 24, 32, 48, 64, 128, 256):
+            pm = render_svg_pixmap(svg_path, sz)
+            if not pm.isNull():
+                icon.addPixmap(pm)
+    if icon.isNull():
+        ico_path = get_asset_path("icon.ico")
+        if ico_path.is_file():
+            return QIcon(str(ico_path))
+    return icon

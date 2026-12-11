@@ -18,8 +18,8 @@ if str(ROOT) not in sys.path:
 SVG_PATH = ROOT / "src" / "assets" / "icon.svg"
 
 
-def _render_svg_pngs(svg_path: Path, sizes: tuple[int, ...]) -> dict[int, tuple[bytes, bytes]]:
-    """Render SVG into PNG bytes and raw ARGB32 bottom-up BGRA bytes per pixel size."""
+def _render_svg_pngs(svg_path: Path, sizes: tuple[int, ...]) -> dict[int, tuple[bytes, bytes, bytes]]:
+    """Render SVG into (png_bytes, bottom_up_bgra, bottom_up_and_mask) per pixel size."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
     from PySide6.QtGui import QGuiApplication, QImage, QPainter
@@ -36,7 +36,7 @@ def _render_svg_pngs(svg_path: Path, sizes: tuple[int, ...]) -> dict[int, tuple[
     if not renderer.isValid():
         raise RuntimeError(f"Invalid SVG icon source: {svg_path}")
 
-    rendered: dict[int, tuple[bytes, bytes]] = {}
+    rendered: dict[int, tuple[bytes, bytes, bytes]] = {}
     for size in sizes:
         img = QImage(size, size, QImage.Format.Format_ARGB32)
         img.fill(Qt.GlobalColor.transparent)
@@ -55,30 +55,42 @@ def _render_svg_pngs(svg_path: Path, sizes: tuple[int, ...]) -> dict[int, tuple[
         buf.close()
         png_bytes = bytes(ba.data())
 
-        # Windows DIB expects bottom-up BGRA scanlines (Format_ARGB32 on little-endian is BGRA in memory)
+        # Windows DIB expects bottom-up BGRA scanlines + 1-bit bottom-up AND mask (32-bit DWORD aligned)
         bpl = img.bytesPerLine()
         raw_mem = bytes(img.constBits())
         row_bytes = size * 4
+        and_stride = ((size + 31) // 32) * 4
         bottom_up = bytearray()
+        and_mask = bytearray()
         for y in range(size - 1, -1, -1):
             start = y * bpl
-            bottom_up.extend(raw_mem[start : start + row_bytes])
+            row = bytearray(raw_mem[start : start + row_bytes])
+            mask_row = bytearray(and_stride)
+            for x in range(size):
+                idx = x * 4
+                alpha = row[idx + 3]
+                if alpha == 0:
+                    row[idx] = 0
+                    row[idx + 1] = 0
+                    row[idx + 2] = 0
+                if alpha < 128:
+                    mask_row[x // 8] |= 1 << (7 - (x % 8))
+            bottom_up.extend(row)
+            and_mask.extend(mask_row)
 
-        rendered[size] = (png_bytes, bytes(bottom_up))
+        rendered[size] = (png_bytes, bytes(bottom_up), bytes(and_mask))
     return rendered
 
 
-def _write_ico(ico_path: Path, rendered: dict[int, tuple[bytes, bytes]]) -> None:
-    """Write a multi-resolution Windows .ico file (DIB for <=128px, PNG for 256px)."""
+def _write_ico(ico_path: Path, rendered: dict[int, tuple[bytes, bytes, bytes]]) -> None:
+    """Write a multi-resolution Windows .ico file (DIB + AND mask for <=128px, PNG for 256px)."""
     ico_sizes = (16, 24, 32, 48, 64, 128, 256)
     payloads: list[tuple[int, bytes]] = []
     for size in ico_sizes:
-        png_bytes, bgra_bottom_up = rendered[size]
+        png_bytes, bgra_bottom_up, and_mask = rendered[size]
         if size >= 256:
             payloads.append((size, png_bytes))
         else:
-            and_row_stride = ((size + 31) // 32) * 4
-            and_mask = b"\x00" * (and_row_stride * size)
             header = struct.pack(
                 "<IiiHHIIiiII",
                 40,
@@ -110,7 +122,7 @@ def _write_ico(ico_path: Path, rendered: dict[int, tuple[bytes, bytes]]) -> None
     ico_path.write_bytes(dir_header + bytes(entries) + bytes(blobs))
 
 
-def _write_icns(icns_path: Path, rendered: dict[int, tuple[bytes, bytes]]) -> None:
+def _write_icns(icns_path: Path, rendered: dict[int, tuple[bytes, bytes, bytes]]) -> None:
     """Write a macOS .icns bundle via iconutil on macOS or pure-Python fallback elsewhere."""
     if sys.platform == "darwin" and shutil.which("iconutil"):
         with tempfile.TemporaryDirectory() as tmp:
