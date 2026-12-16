@@ -193,6 +193,16 @@ class TestPresetsAndSerialization:
         assert loaded_res.g_over_t_db_k == pytest.approx(orig_res.g_over_t_db_k, rel=1e-12)
         assert loaded_res.final_freq_hz == pytest.approx(orig_res.final_freq_hz, rel=1e-12)
 
+    @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
+    def test_reject_non_finite_json_numbers(self, tmp_path: Path, token: str) -> None:
+        payload = topology_to_dict(get_preset("single_conv_with_lna"))
+        payload["blocks"][0]["noise_temp_k"] = "REPLACE_NUMBER"
+        path = tmp_path / "nonfinite.json"
+        path.write_text(json.dumps(payload).replace('"REPLACE_NUMBER"', token), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="Non-finite number"):
+            load_topology_json(path)
+
     def test_serialization_validation_errors(self, tmp_path: Path) -> None:
         valid_dict = topology_to_dict(get_preset("single_conv_with_lna"))
         assert valid_dict["schema_version"] == SCHEMA_VERSION
