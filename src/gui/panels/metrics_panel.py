@@ -583,7 +583,7 @@ class MetricsPanel(QWidget):
         in_lbl = L("In:", "Είσ.:")
         self.card_n0.set_values(
             f"{_fmt(result.n0_output_dbw_per_hz)} dBW/Hz",
-            f"{in_lbl} {_fmt(result.n0_input_dbw_per_hz)} dBW/Hz ({result.n0_output_w_per_hz:.2e} W/Hz)",
+            f"{in_lbl} {_fmt(result.n0_input_dbw_per_hz)} dBW/Hz ({result.n0_input_w_per_hz:.2e} W/Hz)",
             value_color_key="warning",
         )
         self.card_noise_pwr.set_values(

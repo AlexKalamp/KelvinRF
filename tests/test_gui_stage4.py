@@ -217,6 +217,31 @@ class TestMetricsAndDiagnosticsPanels:
         assert mp.lna_comparison_card.isHidden()
         win.close()
 
+    def test_n0_card_subtext_matches_input_w_per_hz(self, qapp: QApplication) -> None:
+        win = MainWindow()
+        win.load_preset("single_conv_with_lna")
+        qapp.processEvents()
+
+        mp = win.metrics_panel
+        res = win.last_analysis
+        assert res is not None
+        assert f"{res.n0_output_dbw_per_hz:.2f} dBW/Hz" in mp.card_n0.value_lbl.text()
+        assert f"({res.n0_input_w_per_hz:.2e} W/Hz)" in mp.card_n0.sub_lbl.text()
+        assert f"({res.n0_output_w_per_hz:.2e} W/Hz)" not in mp.card_n0.sub_lbl.text()
+
+        # At TA = 0 K, input N0 must read -∞ dBW/Hz (0.00e+00 W/Hz), not the output W/Hz
+        win.scene.focus_block("ant")
+        qapp.processEvents()
+        win.inspector_panel.ant_temp_spin.setValue(0.0)
+        qapp.processEvents()
+
+        res_zero = win.last_analysis
+        assert res_zero is not None
+        assert res_zero.n0_output_w_per_hz > 0.0
+        assert "-∞ dBW/Hz (0.00e+00 W/Hz)" in mp.card_n0.sub_lbl.text()
+        assert f"({res_zero.n0_output_w_per_hz:.2e} W/Hz)" not in mp.card_n0.sub_lbl.text()
+        win.close()
+
     def test_infinite_gt_renders_gracefully(self, qapp: QApplication) -> None:
         win = MainWindow()
         win.load_preset("single_conv_with_lna")
