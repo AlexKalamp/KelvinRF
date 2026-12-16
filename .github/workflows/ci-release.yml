@@ -243,14 +243,39 @@ jobs:
           git tag -f latest "${GITHUB_SHA}"
           git push -f origin latest
 
-      - name: Publish rolling pre-release (latest from main)
+      - name: Generate rolling pre-release notes (latest from main)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          APP_VER="$(python -c "from src import APP_VERSION; print(APP_VERSION)")"
+          set -euo pipefail
+          APP_VER="$(python3 -c "from src import APP_VERSION; print(APP_VERSION)")"
           SHORT_SHA="${GITHUB_SHA:0:7}"
-          echo "RELEASE_BODY=Automated pre-release build from \`main\` (\`${SHORT_SHA}\`, app version \`v${APP_VER}\`). Stable numbered releases are tagged separately as \`v*\`." >> "${GITHUB_ENV}"
+          LAST_TAG="$(git describe --tags --abbrev=0 --match "v*" "${GITHUB_SHA}" 2>/dev/null || true)"
+          NOTES_FILE="/tmp/latest-release-notes.md"
+
+          {
+            echo "Automated pre-release build from \`main\` (\`${SHORT_SHA}\`, app version \`v${APP_VER}\`). Stable numbered releases are tagged separately as \`v*\`."
+            echo ""
+            if [[ -n "${LAST_TAG}" ]]; then
+              CHANGES="$(git log --no-merges --pretty=format:'- %s (`%h`)' "${LAST_TAG}..${GITHUB_SHA}")"
+              if [[ -n "${CHANGES}" ]]; then
+                echo "### Changes since ${LAST_TAG}"
+                echo "${CHANGES}"
+                echo ""
+                echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${LAST_TAG}...${SHORT_SHA}"
+              else
+                echo "No unreleased changes since \`${LAST_TAG}\`."
+              fi
+            else
+              CHANGES="$(git log --no-merges -n 20 --pretty=format:'- %s (`%h`)' "${GITHUB_SHA}")"
+              if [[ -n "${CHANGES}" ]]; then
+                echo "### Recent changes"
+                echo "${CHANGES}"
+              fi
+            fi
+          } > "${NOTES_FILE}"
+
+          cat "${NOTES_FILE}"
 
       - name: Upload rolling pre-release assets
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -258,7 +283,7 @@ jobs:
         with:
           tag_name: latest
           name: "KelvinRF Latest Pre-release (main)"
-          body: ${{ env.RELEASE_BODY }}
+          body_path: /tmp/latest-release-notes.md
           prerelease: true
           make_latest: false
           files: artifacts/*
