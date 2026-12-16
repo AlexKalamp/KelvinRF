@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 import pytest
 
@@ -73,6 +76,78 @@ class TestInspectorPanel:
         assert ant.noise_temp_k == pytest.approx(expected_ta, abs=0.05)
         assert win.last_analysis is not None
         assert win.last_analysis.antenna_temp_k == pytest.approx(expected_ta, abs=0.05)
+        win.close()
+
+    def test_antenna_power_watts_scientific_and_reject_zero(self, qapp: QApplication) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        win.load_preset("single_conv_with_lna")
+        win.show()
+        win.scene.focus_block("ant")
+        qapp.processEvents()
+
+        insp = win.inspector_panel
+        ant = win.scene.topology.get_block("ant")
+        assert ant is not None
+
+        # Sub-150 dBW must render in scientific notation (not 0) and step by +/- 1 dB
+        insp.ant_power_unit.setCurrentText("dBW")
+        insp.ant_power_spin.setValue(-160.0)
+        insp.ant_power_unit.setCurrentText("W")
+        qapp.processEvents()
+
+        assert insp.ant_power_spin.value() == pytest.approx(1e-16, rel=1e-6)
+        assert insp.ant_power_spin.text() == "1.000e-16"
+
+        insp.ant_power_spin.stepBy(1)
+        qapp.processEvents()
+        assert ant.signal_power_dbw == pytest.approx(-159.0, abs=0.05)
+
+        insp.ant_power_spin.stepBy(-1)
+        qapp.processEvents()
+        assert ant.signal_power_dbw == pytest.approx(-160.0, abs=0.05)
+
+        # Typing 0.0 + Return in W mode visibly rejects and restores previous valid power
+        insp.ant_power_unit.setCurrentText("dBW")
+        insp.ant_power_spin.setValue(-120.0)
+        insp.ant_power_unit.setCurrentText("W")
+        qapp.processEvents()
+
+        insp.ant_power_spin.lineEdit().selectAll()
+        QTest.keyClicks(insp.ant_power_spin.lineEdit(), "0.0")
+        QTest.keyClick(insp.ant_power_spin.lineEdit(), Qt.Key.Key_Return)
+        qapp.processEvents()
+
+        assert ant.signal_power_dbw == pytest.approx(-120.0, abs=1e-6)
+        assert insp.ant_power_spin.text() == "1.000e-12"
+        assert insp.ant_power_warn_lbl.isVisible()
+        assert "> 0 W" in insp.ant_power_warn_lbl.text()
+
+        # Programmatic setValue(0.0) also visibly rejects without losing valid state
+        insp.ant_power_spin.setValue(1e-14)
+        qapp.processEvents()
+        assert not insp.ant_power_warn_lbl.isVisible()
+        assert ant.signal_power_dbw == pytest.approx(-140.0, abs=1e-3)
+
+        insp.ant_power_spin.setValue(0.0)
+        qapp.processEvents()
+        assert insp.ant_power_warn_lbl.isVisible()
+        assert ant.signal_power_dbw == pytest.approx(-140.0, abs=1e-3)
+
+        # Both decimal and scientific notation inputs work in W mode
+        insp.ant_power_spin.lineEdit().selectAll()
+        QTest.keyClicks(insp.ant_power_spin.lineEdit(), "0.001")
+        QTest.keyClick(insp.ant_power_spin.lineEdit(), Qt.Key.Key_Return)
+        qapp.processEvents()
+        assert ant.signal_power_dbw == pytest.approx(-30.0, abs=1e-3)
+        assert not insp.ant_power_warn_lbl.isVisible()
+
+        insp.ant_power_spin.lineEdit().selectAll()
+        QTest.keyClicks(insp.ant_power_spin.lineEdit(), "2.5e-18")
+        QTest.keyClick(insp.ant_power_spin.lineEdit(), Qt.Key.Key_Return)
+        qapp.processEvents()
+        assert insp.ant_power_spin.value() == pytest.approx(2.5e-18, rel=1e-6)
+        assert ant.signal_power_dbw == pytest.approx(10.0 * math.log10(2.5e-18), abs=1e-3)
         win.close()
 
     def test_active_stage_nf_te_bidirectional_and_lna_gain(self, qapp: QApplication) -> None:

@@ -6,6 +6,7 @@ import math
 from typing import Optional
 
 from PySide6.QtCore import QLocale, Qt, Signal
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -100,6 +101,110 @@ def _populate_freq_combo(combo: QComboBox) -> None:
         combo.addItem(label, scale)
 
 
+class _ScientificPowerSpinBox(QDoubleSpinBox):
+    """Double spin box supporting scientific notation and ±1 dB stepping in Watts."""
+
+    MIN_WATTS: float = 1e-30
+    MAX_WATTS: float = 1e10
+
+    non_positive_rejected = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._scientific: bool = False
+
+    def set_scientific_mode(self, enabled: bool) -> None:
+        """Toggle between standard fixed-point (dBW/dBm) and scientific notation (W)."""
+        self._scientific = bool(enabled)
+        self.updateGeometry()
+
+    def textFromValue(self, val: float) -> str:
+        if not self._scientific:
+            return super().textFromValue(val)
+        return f"{val:.3e}"
+
+    def valueFromText(self, text: str) -> float:
+        if not self._scientific:
+            return super().valueFromText(text)
+        try:
+            val = float(text.strip())
+        except ValueError:
+            return self.value()
+        if math.isfinite(val) and val > 0.0:
+            return val
+        return self.value()
+
+    def validate(self, text: str, pos: int) -> tuple[QValidator.State, str, int]:
+        if not self._scientific:
+            return super().validate(text, pos)
+        s = text.strip()
+        if s in ("", "+", ".", "+."):
+            return (QValidator.State.Intermediate, text, pos)
+        if s.startswith("-") or "_" in s:
+            return (QValidator.State.Invalid, text, pos)
+        lower = s.lower()
+        if "e" in lower:
+            mantissa, exponent = lower.split("e", 1)
+            if mantissa in ("", "+", ".", "+."):
+                return (QValidator.State.Invalid, text, pos)
+            try:
+                m_val = float(mantissa)
+            except ValueError:
+                return (QValidator.State.Invalid, text, pos)
+            if not math.isfinite(m_val) or m_val < 0.0:
+                return (QValidator.State.Invalid, text, pos)
+            if exponent in ("", "+", "-"):
+                return (QValidator.State.Intermediate, text, pos)
+            exp_digits = exponent[1:] if exponent[:1] in ("+", "-") else exponent
+            if not exp_digits.isdigit():
+                return (QValidator.State.Invalid, text, pos)
+        try:
+            val = float(s)
+        except ValueError:
+            return (QValidator.State.Invalid, text, pos)
+        if not math.isfinite(val) or val < 0.0:
+            return (QValidator.State.Invalid, text, pos)
+        if val == 0.0:
+            return (QValidator.State.Intermediate, text, pos)
+        if val < self.minimum() or val > self.maximum():
+            return (QValidator.State.Intermediate, text, pos)
+        return (QValidator.State.Acceptable, text, pos)
+
+    def fixup(self, text: str) -> str:
+        if not self._scientific:
+            return super().fixup(text)
+        s = text.strip()
+        if "_" in s:
+            return self.textFromValue(self.value())
+        try:
+            val = float(s)
+        except ValueError:
+            return self.textFromValue(self.value())
+        if math.isfinite(val) and val <= 0.0:
+            self.non_positive_rejected.emit()
+            return self.textFromValue(self.value())
+        if math.isfinite(val) and val > 0.0:
+            clamped = min(max(val, self.minimum()), self.maximum())
+            return self.textFromValue(clamped)
+        return self.textFromValue(self.value())
+
+    def setValue(self, val: float) -> None:
+        if self._scientific and (not math.isfinite(val) or val <= 0.0):
+            self.non_positive_rejected.emit()
+            return
+        super().setValue(val)
+
+    def stepBy(self, steps: int) -> None:
+        if not self._scientific:
+            super().stepBy(steps)
+            return
+        if steps == 0:
+            return
+        next_val = self.value() * (10.0 ** (steps * 0.1))
+        next_val = min(max(next_val, self.minimum()), self.maximum())
+        self.setValue(next_val)
+
+
 class InspectorPanel(QFrame):
     """Context-sensitive inspector for editing the currently selected RF block."""
 
@@ -117,6 +222,7 @@ class InspectorPanel(QFrame):
         self._topology: Optional[ReceiverTopology] = None
         self._stage_metrics: Optional[StageMetrics] = None
         self._syncing: bool = False
+        self._ignore_post_fixup_power_change: bool = False
         self._current_power_unit: str = "dBW"
         self._current_rf_scale: float = 1e9
         self._current_bw_scale: float = 1e6
@@ -454,6 +560,7 @@ class InspectorPanel(QFrame):
         self._reg_tr(rf_group, "setTitle", "Antenna && Input Signal", "Κεραία && Σήμα Εισόδου")
         form = QFormLayout(rf_group)
         form.setSpacing(8)
+        self._ant_form = form
 
         self.ant_temp_spin = QDoubleSpinBox()
         self.ant_temp_spin.setRange(-1_000.0, 100_000.0)
@@ -472,7 +579,7 @@ class InspectorPanel(QFrame):
         # Signal power with unit selector
         power_row = QHBoxLayout()
         power_row.setSpacing(6)
-        self.ant_power_spin = QDoubleSpinBox()
+        self.ant_power_spin = _ScientificPowerSpinBox()
         self.ant_power_spin.setRange(-300.0, 130.0)
         self.ant_power_spin.setDecimals(2)
         self.ant_power_spin.setSingleStep(1.0)
@@ -482,6 +589,12 @@ class InspectorPanel(QFrame):
         self.ant_power_unit.setFixedWidth(74)
         power_row.addWidget(self.ant_power_spin, 1)
         power_row.addWidget(self.ant_power_unit)
+
+        self.ant_power_warn_lbl = QLabel("")
+        self.ant_power_warn_lbl.setWordWrap(True)
+        self.ant_power_warn_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.ant_power_warn_lbl.setStyleSheet(f"color: {COLORS['error']}; font-size: 11px;")
+        self.ant_power_warn_lbl.setVisible(False)
 
         # RF center frequency with unit selector
         rf_row = QHBoxLayout()
@@ -539,6 +652,8 @@ class InspectorPanel(QFrame):
         self._add_tr_row(form, "Antenna Temp (T<sub>A</sub>):", "Θερμ. Κεραίας (T<sub>A</sub>):", self.ant_temp_spin, "t_ant")
         self._add_tr_row(form, "Antenna Gain (G<sub>rx</sub>):", "Απολαβή Κεραίας (G<sub>rx</sub>):", self.ant_gain_spin, "ant_gain")
         self._add_tr_row(form, "Input Signal Power (S<sub>i</sub>):", "Ισχύς Σήματος Εισόδου (S<sub>i</sub>):", power_row, "signal_power")
+        form.addRow(self.ant_power_warn_lbl)
+        form.setRowVisible(self.ant_power_warn_lbl, False)
         self._add_tr_row(form, "RF Carrier Frequency:", "Συχνότητα Φέροντος RF:", rf_row, "rf_freq")
         self._add_tr_row(form, "Noise Bandwidth (B):", "Εύρος Ζώνης Θορύβου (B):", bw_row, "bandwidth")
         self._add_tr_row(form, "Feed / Internal Loss (L<sub>A</sub>):", "Απώλειες Τροφοδότη (L<sub>A</sub>):", self.ant_loss_spin, "ant_loss")
@@ -1285,6 +1400,8 @@ class InspectorPanel(QFrame):
         self.ant_temp_spin.valueChanged.connect(self._on_ant_temp_changed)
         self.ant_gain_spin.valueChanged.connect(self._on_ant_gain_changed)
         self.ant_power_spin.valueChanged.connect(self._on_ant_power_changed)
+        self.ant_power_spin.non_positive_rejected.connect(self._on_ant_power_rejected)
+        self.ant_power_spin.lineEdit().textEdited.connect(self._reset_post_fixup_power_flag)
         self.ant_power_unit.currentIndexChanged.connect(self._on_ant_power_unit_changed)
         self.ant_rf_spin.valueChanged.connect(self._on_ant_rf_changed)
         self.ant_rf_unit.currentIndexChanged.connect(self._on_ant_rf_unit_changed)
@@ -1384,11 +1501,13 @@ class InspectorPanel(QFrame):
         self._stage_metrics = stage_metrics
 
         if block is None:
+            self._clear_ant_power_warning()
             self._main_stack.setCurrentIndex(0)
             return
 
         self._main_stack.setCurrentIndex(1)
         self._syncing = True
+        self._clear_ant_power_warning()
         try:
             accent = BLOCK_COLORS.get(block.block_type, COLORS["accent"])
             type_label = BLOCK_LABELS.get(block.block_type, block.block_type.value)
@@ -1648,20 +1767,56 @@ class InspectorPanel(QFrame):
         self._current_power_unit = unit
         si_dbw = block.effective_signal_power_dbw
         if unit == "dBW":
+            self.ant_power_spin.set_scientific_mode(False)
             self.ant_power_spin.setDecimals(2)
             self.ant_power_spin.setRange(-300.0, 100.0)
             self.ant_power_spin.setSingleStep(1.0)
             self.ant_power_spin.setValue(si_dbw)
         elif unit == "dBm":
+            self.ant_power_spin.set_scientific_mode(False)
             self.ant_power_spin.setDecimals(2)
             self.ant_power_spin.setRange(-270.0, 130.0)
             self.ant_power_spin.setSingleStep(1.0)
             self.ant_power_spin.setValue(dbw_to_dbm(si_dbw))
         else:  # W
-            self.ant_power_spin.setDecimals(15)
-            self.ant_power_spin.setRange(0.0, 1e6)
-            self.ant_power_spin.setSingleStep(1e-12)
-            self.ant_power_spin.setValue(dbw_to_watts(si_dbw))
+            self.ant_power_spin.set_scientific_mode(True)
+            self.ant_power_spin.setDecimals(323)
+            self.ant_power_spin.setRange(
+                _ScientificPowerSpinBox.MIN_WATTS,
+                _ScientificPowerSpinBox.MAX_WATTS,
+            )
+            watts = min(
+                max(dbw_to_watts(si_dbw), _ScientificPowerSpinBox.MIN_WATTS),
+                _ScientificPowerSpinBox.MAX_WATTS,
+            )
+            self.ant_power_spin.setValue(watts)
+
+    def _reset_post_fixup_power_flag(self) -> None:
+        self._ignore_post_fixup_power_change = False
+
+    def _clear_ant_power_warning(self) -> None:
+        self._ignore_post_fixup_power_change = False
+        self.ant_power_warn_lbl.setVisible(False)
+        self._ant_form.setRowVisible(self.ant_power_warn_lbl, False)
+        self.ant_power_warn_lbl.setText("")
+        self.ant_power_spin.setStyleSheet("")
+
+    def _on_ant_power_rejected(self) -> None:
+        if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        si_dbw = self._block.effective_signal_power_dbw
+        watts = dbw_to_watts(si_dbw)
+        self._ignore_post_fixup_power_change = True
+        self.ant_power_warn_lbl.setStyleSheet(f"color: {COLORS['error']}; font-size: 11px;")
+        self.ant_power_warn_lbl.setText(
+            L(
+                f"Signal power must be > 0 W (kept {watts:.3e} W / {si_dbw:.2f} dBW).",
+                f"Η ισχύς σήματος πρέπει να είναι > 0 W (διατηρήθηκε {watts:.3e} W / {si_dbw:.2f} dBW).",
+            )
+        )
+        self.ant_power_warn_lbl.setVisible(True)
+        self._ant_form.setRowVisible(self.ant_power_warn_lbl, True)
+        self.ant_power_spin.setStyleSheet(f"QDoubleSpinBox {{ border-color: {COLORS['error']}; }}")
 
     def _refresh_antenna_readout(self) -> None:
         if not isinstance(self._block, RxAntennaBlock):
@@ -1702,20 +1857,27 @@ class InspectorPanel(QFrame):
             return
         unit = self.ant_power_unit.currentText()
         if unit == "dBW":
-            self._block.signal_power_dbw = value
+            new_dbw = value
         elif unit == "dBm":
-            self._block.signal_power_dbw = dbm_to_dbw(value)
+            new_dbw = dbm_to_dbw(value)
         else:
             if value <= 0.0:
-                self._refresh_antenna_readout()
+                self._on_ant_power_rejected()
                 return
-            self._block.signal_power_dbw = watts_to_dbw(value)
+            new_dbw = watts_to_dbw(value)
+        if self._ignore_post_fixup_power_change:
+            self._ignore_post_fixup_power_change = False
+            if abs(new_dbw - self._block.signal_power_dbw) < 1e-9:
+                return
+        self._clear_ant_power_warning()
+        self._block.signal_power_dbw = new_dbw
         self._refresh_antenna_readout()
         self._emit_modified()
 
     def _on_ant_power_unit_changed(self) -> None:
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
+        self._clear_ant_power_warning()
         self._syncing = True
         try:
             self._sync_ant_power_display(self._block)
@@ -1818,6 +1980,7 @@ class InspectorPanel(QFrame):
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         self._block.link_budget_enabled = checked
+        self._clear_ant_power_warning()
         self._syncing = True
         try:
             self.ant_temp_spin.setEnabled(not checked)
