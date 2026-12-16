@@ -418,12 +418,22 @@ def save_topology_json(topology: ReceiverTopology, path: str | Path) -> None:
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _parse_finite_float(token: str) -> float:
+    """Reject both non-standard JSON constants and overflowing exponents."""
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite number in topology: {token}")
+    return value
+
+
 def load_topology_json(path: str | Path) -> ReceiverTopology:
     """Load and deserialize a ReceiverTopology from a UTF-8 JSON file."""
     source = Path(path)
     raw_text = source.read_text(encoding="utf-8")
     try:
-        data = json.loads(raw_text)
+        data = json.loads(
+            raw_text, parse_float=_parse_finite_float, parse_constant=_parse_finite_float
+        )
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON in topology file '{source}': {exc}") from exc
     return topology_from_dict(data)
