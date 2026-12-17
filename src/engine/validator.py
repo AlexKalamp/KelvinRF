@@ -2141,7 +2141,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                 ),
                             )
                         )
-                    bpfs_in_current_band.append(block)
+                    if block.image_rejection_db > 0.0:
+                        bpfs_in_current_band.append(block)
 
                 elif isinstance(block, LNBBlock):
                     _append_frequency_conversion_issues(
@@ -2165,7 +2166,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                         "Χωρίς Φίλτρο Απόρριψης Ειδώλου Πριν τον Μίκτη",
                                     ),
                                     message=L(
-                                        f"Mixer '{block.name}' has no preceding Band-Pass Filter in its input band "
+                                        f"Mixer '{block.name}' has no preceding Band-Pass Filter configured with image rejection "
                                         f"to suppress image-band noise at {format_frequency(stage_metric.image_freq_hz)}.",
                                         f"Ο Μίκτης '{block.name}' δεν έχει προηγούμενο Φίλτρο Ζώνης στην είσοδό του "
                                         f"για να απορρίψει τον θόρυβο ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}.",
@@ -2176,7 +2177,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                     suggestion=L(
                                         f"To reject image noise at {format_frequency(stage_metric.image_freq_hz)}, "
                                         f"drop a Band-Pass Filter onto the wire ahead of '{block.name}' "
-                                        f"tuned to {format_frequency(stage_metric.input_freq_hz)}.",
+                                        f"tuned to {format_frequency(stage_metric.input_freq_hz)}, or set positive image rejection on an existing filter.",
                                         f"Για απόρριψη του ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}, "
                                         f"εισάγετε Φίλτρο Ζώνης πριν τον '{block.name}' συντονισμένο στα "
                                         f"{format_frequency(stage_metric.input_freq_hz)}.",
