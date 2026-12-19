@@ -148,6 +148,38 @@ class TestStructuralAndConnectivityChecks:
         assert len(disc_issues) == 2
         assert rep_d.can_simulate
 
+    def test_bypassing_mixer_does_not_raise_disconnected_lo(self) -> None:
+        topo = get_preset("single_conv_with_lna")
+        mix = topo.get_block("mix1")
+        assert mix is not None
+        mix.enabled = False
+        rep = validate_topology(topo)
+        assert rep.can_simulate
+        assert rep.is_valid
+        assert rep.errors == []
+        assert not any(i.code == "DISCONNECTED_BLOCK" for i in rep.errors)
+
+        # Truly unconnected LO still triggers DISCONNECTED_BLOCK
+        orphan_lo = LocalOscillatorBlock(id="lo_orphan", name="Unused LO")
+        topo.add_block(orphan_lo)
+        rep_orphan = validate_topology(topo)
+        assert any(
+            i.code == "DISCONNECTED_BLOCK" and "lo_orphan" in i.block_ids
+            for i in rep_orphan.errors
+        )
+
+        # LO wired only to an orphan mixer outside the signal path still triggers DISCONNECTED_BLOCK
+        topo_om = ReceiverTopology()
+        _wire(topo_om, [RxAntennaBlock(id="ant", name="Ant"), LNABlock(id="lna", name="LNA")])
+        topo_om.add_block(MixerBlock(id="mix_orphan", name="Orphan Mixer"))
+        topo_om.add_block(LocalOscillatorBlock(id="lo_om", name="Orphan Mixer LO"))
+        topo_om.connect("lo_om", "mix_orphan", ConnectionKind.LO)
+        rep_om = validate_topology(topo_om)
+        assert any(
+            i.code == "DISCONNECTED_BLOCK" and "lo_om" in i.block_ids
+            for i in rep_om.errors
+        )
+
     def test_empty_signal_path_warning(self) -> None:
         topo = ReceiverTopology()
         topo.add_block(RxAntennaBlock(id="ant", name="Ant"))

@@ -791,14 +791,14 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
 
         for block in topology.blocks.values():
             if block.enabled and isinstance(block, LocalOscillatorBlock):
-                feeds_active_mixer = any(
+                feeds_chain_mixer = any(
                     conn.kind == ConnectionKind.LO
                     and conn.source_id == block.id
-                    and conn.target_id in active_chain_ids
+                    and conn.target_id in reachable_signal_ids
                     and isinstance(topology.blocks.get(conn.target_id), MixerBlock)
                     for conn in topology.connections
                 )
-                if not feeds_active_mixer:
+                if not feeds_chain_mixer:
                     if missing_lo_mixers:
                         lo_sugg = L(
                             f"Drag an LO wire from '{block.name}' (top port) to Mixer "
