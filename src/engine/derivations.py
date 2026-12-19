@@ -695,20 +695,19 @@ def _build_system_and_snr_sections(
     # Total Gain, Output Power, SNR & C/N0
     n = len(stage_blocks)
     if n > 0:
-        if n <= 4:
+        if total_pol_db > 0.0:
+            ohmic_db = analysis.total_ohmic_gain_db
+            gain_eq = (
+                rf"G_{{\mathrm{{tot}}}} = G_{{\mathrm{{ohmic}}}} - L_{{\mathrm{{pol}}}} = "
+                rf"{_lnum(ohmic_db, signed=True)} - {_lnum(total_pol_db)} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
+                f"G_tot = {_lnum(ohmic_db, signed=True)} - {_lnum(total_pol_db)} = {_lnum(analysis.total_gain_db, signed=True)} dB",
+            )
+        elif n <= 4:
             g_terms = " + ".join(f"({_lnum(st.stage_gain_db, signed=True)})" for st in analysis.stages[1:])
-            ohmic_db = sum(st.stage_gain_db for st in analysis.stages[1:])
-            if total_pol_db > 0.0:
-                gain_eq = (
-                    rf"G_{{\mathrm{{tot}}}} = \sum_{{k=1}}^{{{n}}} G_{{k,\mathrm{{dB}}}} - L_{{\mathrm{{pol}}}} = "
-                    rf"{_lnum(ohmic_db, signed=True)} - {_lnum(total_pol_db)} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
-                    f"G_tot = {_lnum(analysis.total_gain_db, signed=True)} dB",
-                )
-            else:
-                gain_eq = (
-                    rf"G_{{\mathrm{{tot}}}} = {g_terms} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
-                    f"G_tot = {_lnum(analysis.total_gain_db, signed=True)} dB",
-                )
+            gain_eq = (
+                rf"G_{{\mathrm{{tot}}}} = {g_terms} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",
+                f"G_tot = {_lnum(analysis.total_gain_db, signed=True)} dB",
+            )
         else:
             gain_eq = (
                 rf"G_{{\mathrm{{tot}}}} = {_lnum(analysis.total_gain_db, signed=True)}\ \mathrm{{dB}}\ ({_lnum(analysis.total_gain_linear, 3)}\ \mathrm{{linear}})",

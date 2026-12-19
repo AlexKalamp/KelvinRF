@@ -29,6 +29,7 @@ from src.engine import (
     RxAntennaBlock,
     Severity,
     analyze_topology,
+    build_circuit_derivation,
     build_lab_report_html,
     export_analysis_csv,
     get_preset,
@@ -192,6 +193,34 @@ class TestStage8EnginePhysics:
         assert res_0.snr_out_db - res_30.snr_out_db == pytest.approx(l_pol, abs=1e-6)
         assert res_0.g_over_t_db_k - res_30.g_over_t_db_k == pytest.approx(l_pol, abs=1e-6)
         assert res_0.total_gain_db - res_30.total_gain_db == pytest.approx(l_pol, abs=1e-6)
+        assert res_30.total_ohmic_gain_db == pytest.approx(res_0.total_ohmic_gain_db, abs=1e-9)
+        assert res_30.total_pol_loss_db == pytest.approx(l_pol, abs=1e-6)
+        assert res_30.stages[1].stage_pol_loss_db == pytest.approx(l_pol, abs=1e-6)
+
+        # superhet_fig_8_18 (6 stages) with OMT at 45 deg reconciles ohmic vs net gain everywhere
+        topo_sup = get_preset("superhet_fig_8_18")
+        omt_sup = topo_sup.get_block("omt")
+        assert isinstance(omt_sup, DiplexerOMTBlock)
+        omt_sup.polarization_mismatch_deg = 45.0
+        res_sup = analyze_topology(topo_sup)
+        assert res_sup.total_ohmic_gain_db == pytest.approx(45.20, abs=0.01)
+        assert res_sup.total_pol_loss_db == pytest.approx(3.0103, abs=0.01)
+        assert res_sup.total_gain_db == pytest.approx(
+            res_sup.total_ohmic_gain_db - res_sup.total_pol_loss_db, abs=1e-6
+        )
+        assert res_sup.stages[-1].cumulative_gain_after_db == pytest.approx(
+            res_sup.total_ohmic_gain_db, abs=1e-6
+        )
+        assert res_sup.stages[1].stage_pol_loss_db == pytest.approx(3.0103, abs=0.01)
+
+        deriv = build_circuit_derivation(topo_sup, res_sup)
+        all_eqs = "\n".join(
+            f"{latex}\n{plain}"
+            for sec in deriv.sections
+            for st in sec.steps
+            for latex, plain in st.equations
+        )
+        assert "45.20" in all_eqs and "3.01" in all_eqs and "42.19" in all_eqs
 
     def test_lnb_friis_frequency_conversion_and_comparison(self) -> None:
         # Ku-band low-side: 12.0 GHz - 10.6 GHz = 1.4 GHz, image = 9.2 GHz

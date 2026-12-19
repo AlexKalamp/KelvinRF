@@ -448,3 +448,31 @@ class TestMetricsAndDiagnosticsPanels:
         assert mp.card_tsys.value_lbl.text() == "—"
         assert mp.stage_table.rowCount() == 0
         win.close()
+
+    def test_omt_polarization_loss_reconciled_in_gain_card_and_table(
+        self, qapp: QApplication
+    ) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        win.load_preset("superhet_fig_8_18")
+        win.scene.focus_block("omt")
+        qapp.processEvents()
+
+        mp = win.metrics_panel
+        win.inspector_panel.dip_pol_spin.setValue(45.0)
+        qapp.processEvents()
+
+        assert mp.card_gain.value_lbl.text() == "+42.19 dB"
+        assert "+45.20" in mp.card_gain.sub_lbl.text()
+        assert "3.01" in mp.card_gain.sub_lbl.text()
+
+        omt_gain_item = mp.stage_table.item(1, 3)
+        assert omt_gain_item is not None
+        assert "−3.01 pol" in omt_gain_item.text()
+        assert "L_pol" in omt_gain_item.toolTip()
+
+        win.inspector_panel.dip_pol_spin.setValue(0.0)
+        qapp.processEvents()
+        assert "pol" not in mp.stage_table.item(1, 3).text()
+        assert "Ohmic:" not in mp.card_gain.sub_lbl.text()
+        win.close()

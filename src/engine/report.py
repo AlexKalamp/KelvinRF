@@ -115,7 +115,13 @@ def _build_kpi_rows(analysis: ChainAnalysisResult) -> list[tuple[str, str, str, 
         (
             L("Total Chain Gain / Loss", "Συνολική Απολαβή / Απώλεια"),
             f"{_fmt(analysis.total_gain_db, signed=True)} dB",
-            f"S<sub>out</sub> = {_fmt(analysis.signal_out_dbw)} dBW | C/N<sub>0</sub> = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz",
+            (
+                f"{L('Ohmic:', 'Ωμ.:')} {_fmt(analysis.total_ohmic_gain_db, signed=True)} − "
+                f"L<sub>pol</sub> {_fmt(analysis.total_pol_loss_db)} dB | "
+                f"S<sub>out</sub> = {_fmt(analysis.signal_out_dbw)} dBW"
+                if analysis.total_pol_loss_db > 1e-6
+                else f"S<sub>out</sub> = {_fmt(analysis.signal_out_dbw)} dBW | C/N<sub>0</sub> = {_fmt(analysis.c_n0_out_db_hz)} dB-Hz"
+            ),
             "#2563EB",
         ),
     ]
@@ -184,11 +190,14 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
         is_dom = st.noise_contribution_pct > 50.0
         noise_txt = f"★ {st.noise_contribution_pct:.1f}%" if is_dom else f"{st.noise_contribution_pct:.1f}%"
         freq_txt = format_frequency(st.output_freq_hz)
+        gain_cell = _fmt(st.stage_gain_db, signed=True)
+        if st.stage_pol_loss_db > 1e-6:
+            gain_cell = f"{gain_cell} (−{_fmt(st.stage_pol_loss_db)} pol)"
         vals = [
             str(st.stage_index),
             st.block_name,
             _stage_type_label(st.block_type.value),
-            _fmt(st.stage_gain_db, signed=True),
+            gain_cell,
             _fmt(st.stage_noise_temp_k),
             _fmt(st.stage_noise_figure_db),
             _fmt(st.cumulative_gain_before_db, signed=True),

@@ -685,9 +685,20 @@ class MetricsPanel(QWidget):
             value_color_key=snr_key,
         )
         gain_key = "ok" if result.total_gain_db >= 0.0 else "warning"
+        if result.total_pol_loss_db > 1e-6:
+            gain_sub = (
+                f"{L('Ohmic:', 'Ωμ.:')} {_fmt(result.total_ohmic_gain_db, signed=True)} − "
+                f"L<sub>pol</sub> {_fmt(result.total_pol_loss_db)} dB | "
+                f"S<sub>out</sub> = {_fmt(result.signal_out_dbw)} dBW"
+            )
+        else:
+            gain_sub = (
+                f"S<sub>out</sub> = {_fmt(result.signal_out_dbw)} dBW "
+                f"({_fmt(result.signal_out_dbm)} dBm)"
+            )
         self.card_gain.set_values(
             f"{_fmt(result.total_gain_db, signed=True)} dB",
-            f"S<sub>out</sub> = {_fmt(result.signal_out_dbw)} dBW ({_fmt(result.signal_out_dbm)} dBm)",
+            gain_sub,
             value_color_key=gain_key,
         )
 
@@ -775,11 +786,15 @@ class MetricsPanel(QWidget):
             noise_pct_str = f"★ {st.noise_contribution_pct:.1f}%" if is_dominant else f"{st.noise_contribution_pct:.1f}%"
             type_name = BLOCK_LABELS.get(st.block_type, st.block_type.value)
 
+            gain_txt = _fmt(st.stage_gain_db, signed=True)
+            if st.stage_pol_loss_db > 1e-6:
+                gain_txt = f"{gain_txt} (−{_fmt(st.stage_pol_loss_db)} pol)"
+
             cells = [
                 str(st.stage_index),
                 st.block_name,
                 type_name,
-                _fmt(st.stage_gain_db, signed=True),
+                gain_txt,
                 _fmt(st.stage_noise_temp_k),
                 _fmt(st.stage_noise_figure_db),
                 _fmt(st.cumulative_gain_before_db, signed=True),
@@ -806,6 +821,16 @@ class MetricsPanel(QWidget):
                 else:
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                    )
+
+                if col == 3 and st.stage_pol_loss_db > 1e-6:
+                    item.setToolTip(
+                        L(
+                            f"Ohmic gain: {_fmt(st.stage_gain_db, signed=True)} dB (used in Friis cascade & Upstream Gain). "
+                            f"Polarization mismatch loss L_pol = {_fmt(st.stage_pol_loss_db)} dB attenuates signal & G/T only.",
+                            f"Ωμική απολαβή: {_fmt(st.stage_gain_db, signed=True)} dB (χρησιμοποιείται στη διαδοχή Friis & Προηγ. Απολαβή). "
+                            f"Η απώλεια ασυμφωνίας πόλωσης L_pol = {_fmt(st.stage_pol_loss_db)} dB μειώνει μόνο το σήμα & το G/T.",
+                        )
                     )
 
                 if col == 2:

@@ -129,6 +129,7 @@ class StageMetrics:
     stage_iip3_dbm: Optional[float] = None
     stage_p1db_in_dbm: Optional[float] = None
     iip3_contribution_pct: float = 0.0
+    stage_pol_loss_db: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -240,6 +241,9 @@ class ChainAnalysisResult:
     lna_comparison: Optional[LNAComparisonResult] = None
     linearity: Optional[LinearityResult] = None
     link_budget: Optional[LinkBudgetResult] = None
+    total_ohmic_gain_db: float = 0.0
+    total_ohmic_gain_linear: float = 1.0
+    total_pol_loss_db: float = 0.0
 
 
 def _classify_architecture(mixer_count: int, lnb_count: int = 0) -> str:
@@ -411,6 +415,7 @@ def _analyze_chain(
     total_noise_gain_linear = 1.0
     for g in gains_linear:
         total_noise_gain_linear *= g
+    total_ohmic_gain_db = linear_to_db(total_noise_gain_linear)
     total_signal_gain_linear = total_noise_gain_linear / total_pol_loss_linear
     total_gain_linear = total_signal_gain_linear
     total_gain_db = linear_to_db(total_signal_gain_linear)
@@ -544,8 +549,10 @@ def _analyze_chain(
         cum_gain_after_lin = cum_gain_before_lin * gain_lin
         cum_gain_after_db = linear_to_db(cum_gain_after_lin)
 
+        stage_pol_db = 0.0
         if isinstance(block, DiplexerOMTBlock):
-            cum_pol_loss_lin *= block.get_polarization_loss_linear()
+            stage_pol_db = block.get_polarization_loss_db()
+            cum_pol_loss_lin *= db_to_linear(stage_pol_db)
 
         # Input-referred noise contribution of stage k: Te_k / prod_{i<k} G_i
         delta_t_k = te_k / cum_gain_before_lin
@@ -644,6 +651,7 @@ def _analyze_chain(
                 stage_iip3_dbm=st_iip3_val,
                 stage_p1db_in_dbm=st_p1db_val,
                 iip3_contribution_pct=iip3_pct,
+                stage_pol_loss_db=stage_pol_db,
             )
         )
 
@@ -805,6 +813,9 @@ def _analyze_chain(
         lna_comparison=lna_comparison,
         linearity=linearity_res,
         link_budget=link_budget_res,
+        total_ohmic_gain_db=total_ohmic_gain_db,
+        total_ohmic_gain_linear=total_noise_gain_linear,
+        total_pol_loss_db=total_pol_loss_db,
     )
 
 
