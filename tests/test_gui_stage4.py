@@ -204,14 +204,26 @@ class TestInspectorPanel:
         insp.cable_loss_spin.setValue(2.0)
         assert win.last_report is not None and win.last_report.can_simulate
 
-        # Mixer sideband editing updates final_freq_hz
+        # Mixer sideband editing updates final_freq_hz and flags f_LO side mismatch
         win.scene.focus_block("mix1")
         qapp.processEvents()
+        hs_idx = insp.mixer_sideband_combo.findData(MixerSideband.HIGH_SIDE)
+        insp.mixer_sideband_combo.setCurrentIndex(hs_idx)
+        qapp.processEvents()
+        mixer = win.scene.topology.get_block("mix1")
+        assert mixer.sideband == MixerSideband.HIGH_SIDE
+        assert win.last_report is not None and any(
+            i.code == "MIXER_SIDEBAND_MISMATCH" for i in win.last_report.warnings
+        )
+        assert "Sideband mismatch" in insp.mixer_conv_lbl.text()
+
         sum_idx = insp.mixer_sideband_combo.findData(MixerSideband.SUM)
         insp.mixer_sideband_combo.setCurrentIndex(sum_idx)
         qapp.processEvents()
-        mixer = win.scene.topology.get_block("mix1")
         assert mixer.sideband == MixerSideband.SUM
+        assert not any(
+            i.code == "MIXER_SIDEBAND_MISMATCH" for i in win.last_report.warnings
+        )
         assert win.last_analysis.final_freq_hz > win.last_analysis.rf_freq_hz
 
         # LO unit switching & editing

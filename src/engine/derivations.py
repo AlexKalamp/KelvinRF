@@ -416,16 +416,31 @@ def _build_frequency_section(
                 rf"f_{{\mathrm{{out}},{k}}} = |f_{{\mathrm{{LO}},{k}}} - f_{{\mathrm{{in}},{k}}}| = |{flo_s} - {fin_s}| = {fout_s}",
                 f"f_out,{k} = {fout_s}",
             )
-            sb_desc = L(
-                "High-side difference injection (f_LO > f_in)",
-                "Έγχυση άνω πλευράς (f_LO > f_in)",
-            )
+            if st.lo_freq_hz < st.input_freq_hz:
+                sb_desc = L(
+                    "High-side selection with f_LO < f_in (effective low-side difference)",
+                    "Επιλογή άνω πλευράς με f_LO < f_in (πραγματική διαφορά κάτω πλευράς)",
+                )
+            else:
+                sb_desc = L(
+                    "High-side difference injection (f_LO > f_in, spectral inversion)",
+                    "Έγχυση άνω πλευράς (f_LO > f_in, φασματική αντιστροφή)",
+                )
         else:
             eq_conv = (
                 rf"f_{{\mathrm{{out}},{k}}} = |f_{{\mathrm{{in}},{k}}} - f_{{\mathrm{{LO}},{k}}}| = |{fin_s} - {flo_s}| = {fout_s}",
                 f"f_out,{k} = {fout_s}",
             )
-            sb_desc = L("Low-side difference injection", "Έγχυση κάτω πλευράς")
+            if st.lo_freq_hz > st.input_freq_hz:
+                sb_desc = L(
+                    "Low-side selection with f_LO > f_in (effective high-side difference, spectral inversion)",
+                    "Επιλογή κάτω πλευράς με f_LO > f_in (πραγματική διαφορά άνω πλευράς, φασματική αντιστροφή)",
+                )
+            else:
+                sb_desc = L(
+                    "Low-side difference injection (f_LO < f_in)",
+                    "Έγχυση κάτω πλευράς (f_LO < f_in)",
+                )
 
         eqs = [eq_conv]
         if st.image_freq_hz is not None:

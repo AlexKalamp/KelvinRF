@@ -11,6 +11,7 @@ from src.engine import (
     DiplexerOMTBlock,
     IFAmplifierBlock,
     LNABlock,
+    LNBBlock,
     LocalOscillatorBlock,
     MixerBlock,
     MixerSideband,
@@ -357,3 +358,58 @@ class TestRFPlacementOverdriveAndFrequencyChecks:
             assert rep.is_valid, f"{pid} failed validation: {rep.errors}"
             assert rep.warnings == [], f"{pid} had unexpected warnings: {rep.warnings}"
             assert rep.can_simulate
+
+    def test_mixer_and_lnb_sideband_mismatch_warning(self) -> None:
+        # Mixer HIGH_SIDE with f_LO (10.6 GHz) < f_RF (12.0 GHz) -> warns and suggests 13.4 GHz
+        topo_hs = ReceiverTopology()
+        ant = RxAntennaBlock(id="ant", name="Ant", rf_freq_hz=12.0e9)
+        mix = MixerBlock(id="mix", name="Mix", sideband=MixerSideband.HIGH_SIDE)
+        lo = LocalOscillatorBlock(id="lo", name="LO", lo_freq_hz=10.6e9)
+        _wire(topo_hs, [ant, mix])
+        topo_hs.add_block(lo)
+        topo_hs.connect("lo", "mix", ConnectionKind.LO)
+        rep_hs = validate_topology(topo_hs)
+        assert rep_hs.can_simulate
+        mm_hs = [i for i in rep_hs.warnings if i.code == "MIXER_SIDEBAND_MISMATCH"]
+        assert len(mm_hs) == 1
+        assert "13.4" in mm_hs[0].suggestion
+
+        # Mixer LOW_SIDE with f_LO (13.4 GHz) > f_RF (12.0 GHz) -> warns and suggests 10.6 GHz
+        mix.sideband = MixerSideband.LOW_SIDE
+        lo.lo_freq_hz = 13.4e9
+        rep_ls = validate_topology(topo_hs)
+        assert rep_ls.can_simulate
+        mm_ls = [i for i in rep_ls.warnings if i.code == "MIXER_SIDEBAND_MISMATCH"]
+        assert len(mm_ls) == 1
+        assert "10.6" in mm_ls[0].suggestion
+
+        # LNB LOW_SIDE with f_LO (5.15 GHz) > f_RF (3.95 GHz) -> warns
+        topo_lnb = ReceiverTopology()
+        _wire(
+            topo_lnb,
+            [
+                RxAntennaBlock(id="ant", name="Ant", rf_freq_hz=3.95e9),
+                LNBBlock(id="lnb", name="C LNB", lo_freq_hz=5.15e9, sideband=MixerSideband.LOW_SIDE),
+            ],
+        )
+        rep_lnb = validate_topology(topo_lnb)
+        assert any(i.code == "MIXER_SIDEBAND_MISMATCH" for i in rep_lnb.warnings)
+
+        # Zero-IF (f_LO == f_RF) emits ZERO_IF_OUTPUT, not MIXER_SIDEBAND_MISMATCH
+        mix.sideband = MixerSideband.HIGH_SIDE
+        lo.lo_freq_hz = 12.0e9
+        rep_zif = validate_topology(topo_hs)
+        assert any(i.code == "ZERO_IF_OUTPUT" for i in rep_zif.warnings)
+        assert not any(i.code == "MIXER_SIDEBAND_MISMATCH" for i in rep_zif.warnings)
+
+        # Matching LOW_SIDE, HIGH_SIDE, and SUM emit no mismatch warning
+        for sb, lo_hz in (
+            (MixerSideband.LOW_SIDE, 10.6e9),
+            (MixerSideband.HIGH_SIDE, 13.4e9),
+            (MixerSideband.SUM, 10.6e9),
+            (MixerSideband.SUM, 13.4e9),
+        ):
+            mix.sideband = sb
+            lo.lo_freq_hz = lo_hz
+            rep_ok = validate_topology(topo_hs)
+            assert not any(i.code == "MIXER_SIDEBAND_MISMATCH" for i in rep_ok.warnings)

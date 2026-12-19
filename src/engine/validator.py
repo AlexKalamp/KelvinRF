@@ -436,6 +436,79 @@ def _append_frequency_conversion_issues(
             )
         )
 
+    in_hz = stage_metric.input_freq_hz
+    lo_hz = stage_metric.lo_freq_hz
+    out_hz = stage_metric.output_freq_hz
+    if in_hz > 0.0 and lo_hz != in_hz:
+        if block.sideband == MixerSideband.HIGH_SIDE and lo_hz < in_hz:
+            high_lo = in_hz + out_hz
+            issues.append(
+                DiagnosticIssue(
+                    code="MIXER_SIDEBAND_MISMATCH",
+                    severity=Severity.WARNING,
+                    title=L(
+                        f"{dev_kind} Sideband Mismatch (f_LO < f_in)",
+                        f"Ασυμφωνία Πλευρικής Ζώνης {dev_kind_el} (f_LO < f_in)",
+                    ),
+                    message=L(
+                        f"{dev_kind} '{block.name}' is set to High-Side injection (expects f_LO > f_in), "
+                        f"but f_LO ({format_frequency(lo_hz)}) is below f_in ({format_frequency(in_hz)}). "
+                        "It is effectively operating as Low-Side injection (|f_in − f_LO|).",
+                        f"Ο {dev_kind_el} '{block.name}' είναι ρυθμισμένος σε Άνω Πλευρά (αναμένει f_LO > f_in), "
+                        f"αλλά το f_LO ({format_frequency(lo_hz)}) είναι χαμηλότερο από το f_in ({format_frequency(in_hz)}). "
+                        "Στην πράξη λειτουργεί ως έγχυση Κάτω Πλευράς (|f_in − f_LO|).",
+                    ),
+                    block_ids=(block.id,),
+                    blocks_simulation=False,
+                    location=loc,
+                    suggestion=L(
+                        f"Switch '{block.name}' Sideband to 'Low-Side', or raise {lo_target} above "
+                        f"{format_frequency(in_hz)} (e.g., {format_frequency(high_lo)} for the same IF of "
+                        f"{format_frequency(out_hz)}).",
+                        f"Αλλάξτε την Πλευρική Ζώνη του '{block.name}' σε 'Χαμηλής Πλευράς', ή αυξήστε {lo_target} "
+                        f"πάνω από {format_frequency(in_hz)} (π.χ. {format_frequency(high_lo)} για την ίδια IF = "
+                        f"{format_frequency(out_hz)}).",
+                    ),
+                )
+            )
+        elif block.sideband == MixerSideband.LOW_SIDE and lo_hz > in_hz:
+            low_lo = in_hz - out_hz
+            if low_lo > 0.0:
+                lo_hint = L(
+                    f"lower {lo_target} to {format_frequency(low_lo)} for the same IF of {format_frequency(out_hz)}",
+                    f"μειώστε {lo_target} στα {format_frequency(low_lo)} για την ίδια IF = {format_frequency(out_hz)}",
+                )
+            else:
+                lo_hint = L(
+                    f"lower {lo_target} below {format_frequency(in_hz)} (e.g., {format_frequency(suggested_lo)} for IF ≈ {format_frequency(target_if)})",
+                    f"μειώστε {lo_target} κάτω από {format_frequency(in_hz)} (π.χ. {format_frequency(suggested_lo)} για IF ≈ {format_frequency(target_if)})",
+                )
+            issues.append(
+                DiagnosticIssue(
+                    code="MIXER_SIDEBAND_MISMATCH",
+                    severity=Severity.WARNING,
+                    title=L(
+                        f"{dev_kind} Sideband Mismatch (f_LO > f_in)",
+                        f"Ασυμφωνία Πλευρικής Ζώνης {dev_kind_el} (f_LO > f_in)",
+                    ),
+                    message=L(
+                        f"{dev_kind} '{block.name}' is set to Low-Side injection (expects f_LO < f_in), "
+                        f"but f_LO ({format_frequency(lo_hz)}) is above f_in ({format_frequency(in_hz)}). "
+                        "It is effectively operating as High-Side injection (with spectral inversion).",
+                        f"Ο {dev_kind_el} '{block.name}' είναι ρυθμισμένος σε Κάτω Πλευρά (αναμένει f_LO < f_in), "
+                        f"αλλά το f_LO ({format_frequency(lo_hz)}) είναι υψηλότερο από το f_in ({format_frequency(in_hz)}). "
+                        "Στην πράξη λειτουργεί ως έγχυση Άνω Πλευράς (με φασματική αντιστροφή).",
+                    ),
+                    block_ids=(block.id,),
+                    blocks_simulation=False,
+                    location=loc,
+                    suggestion=L(
+                        f"Switch '{block.name}' Sideband to 'High-Side', or {lo_hint}.",
+                        f"Αλλάξτε την Πλευρική Ζώνη του '{block.name}' σε 'Υψηλής Πλευράς', ή {lo_hint}.",
+                    ),
+                )
+            )
+
 
 def validate_topology(topology: ReceiverTopology) -> ValidationReport:
     """Run structural, parametric, RF placement, overdrive, and frequency checks."""

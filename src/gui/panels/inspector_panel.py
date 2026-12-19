@@ -1038,8 +1038,8 @@ class InspectorPanel(QFrame):
         self._reg_combo_items(
             self.mixer_sideband_combo,
             [
-                ("Low-Side (|f_in - f_LO|)", "Χαμηλής Πλευράς (|f_in - f_LO|)", MixerSideband.LOW_SIDE),
-                ("High-Side (f_LO - f_in)", "Υψηλής Πλευράς (f_LO - f_in)", MixerSideband.HIGH_SIDE),
+                ("Low-Side (f_in − f_LO)", "Χαμηλής Πλευράς (f_in − f_LO)", MixerSideband.LOW_SIDE),
+                ("High-Side (f_LO − f_in)", "Υψηλής Πλευράς (f_LO − f_in)", MixerSideband.HIGH_SIDE),
                 ("Sum (f_in + f_LO)", "Άθροισμα (f_in + f_LO)", MixerSideband.SUM),
             ],
         )
@@ -1119,8 +1119,8 @@ class InspectorPanel(QFrame):
         self._reg_combo_items(
             self.lnb_sideband_combo,
             [
-                ("Low-Side (|f_in - f_LO|)", "Χαμηλής Πλευράς (|f_in - f_LO|)", MixerSideband.LOW_SIDE),
-                ("High-Side (f_LO - f_in)", "Υψηλής Πλευράς (f_LO - f_in)", MixerSideband.HIGH_SIDE),
+                ("Low-Side (f_in − f_LO)", "Χαμηλής Πλευράς (f_in − f_LO)", MixerSideband.LOW_SIDE),
+                ("High-Side (f_LO − f_in)", "Υψηλής Πλευράς (f_LO − f_in)", MixerSideband.HIGH_SIDE),
                 ("Sum (f_in + f_LO)", "Άθροισμα (f_in + f_LO)", MixerSideband.SUM),
             ],
         )
@@ -2193,6 +2193,49 @@ class InspectorPanel(QFrame):
         self._refresh_mixer_readout(self._block)
         self._emit_modified()
 
+    @staticmethod
+    def _format_conversion_readout(
+        block: MixerBlock | LNBBlock,
+        sm: StageMetrics,
+        normal_color: str,
+    ) -> tuple[str, str]:
+        fin = format_frequency(sm.input_freq_hz) if sm.input_freq_hz is not None else "—"
+        fout = format_frequency(sm.output_freq_hz)
+        fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
+        text = (
+            f"{L('In:', 'Είσ.:')} {fin} → {L('Out:', 'Έξ.:')} {fout}<br>"
+            f"{L('Image:', 'Είδωλο:')} {fimg}"
+        )
+        color = normal_color
+        if (
+            sm.lo_freq_hz is not None
+            and sm.input_freq_hz is not None
+            and block.sideband != MixerSideband.SUM
+        ):
+            if block.sideband == MixerSideband.HIGH_SIDE and sm.lo_freq_hz < sm.input_freq_hz:
+                color = COLORS["warning"]
+                text += "<br>" + L(
+                    "⚠ Sideband mismatch: f_LO < f_in (actual: Low-Side)",
+                    "⚠ Ασυμφωνία πλευράς: f_LO < f_in (πραγμ.: Κάτω Πλευράς)",
+                )
+            elif block.sideband == MixerSideband.LOW_SIDE and sm.lo_freq_hz > sm.input_freq_hz:
+                color = COLORS["warning"]
+                text += "<br>" + L(
+                    "⚠ Sideband mismatch: f_LO > f_in (actual: High-Side, inverted)",
+                    "⚠ Ασυμφωνία πλευράς: f_LO > f_in (πραγμ.: Άνω Πλευράς, αντιστροφή)",
+                )
+            elif sm.lo_freq_hz > sm.input_freq_hz:
+                text += "<br>" + L(
+                    "High-side injection (spectral inversion)",
+                    "Έγχυση άνω πλευράς (φασματική αντιστροφή)",
+                )
+            elif sm.lo_freq_hz < sm.input_freq_hz:
+                text += "<br>" + L(
+                    "Low-side injection (non-inverted)",
+                    "Έγχυση κάτω πλευράς (μη ανεστραμμένο φάσμα)",
+                )
+        return text, color
+
     def _refresh_mixer_readout(self, block: MixerBlock) -> None:
         lo = (
             self._topology.get_connected_lo(block.id, include_disabled=True)
@@ -2214,15 +2257,13 @@ class InspectorPanel(QFrame):
             self.mixer_lo_lbl.setText(f"{lo.name} ({format_frequency(lo.lo_freq_hz)})")
 
         if self._stage_metrics is not None and self._stage_metrics.output_freq_hz is not None:
-            sm = self._stage_metrics
-            fin = format_frequency(sm.input_freq_hz) if sm.input_freq_hz is not None else "—"
-            fout = format_frequency(sm.output_freq_hz)
-            fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
-            self.mixer_conv_lbl.setText(
-                f"{L('In:', 'Είσ.:')} {fin} → {L('Out:', 'Έξ.:')} {fout}<br>"
-                f"{L('Image:', 'Είδωλο:')} {fimg}"
+            text, color = self._format_conversion_readout(
+                block, self._stage_metrics, COLORS["text_secondary"]
             )
+            self.mixer_conv_lbl.setStyleSheet(f"color: {color};")
+            self.mixer_conv_lbl.setText(text)
         else:
+            self.mixer_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
             self.mixer_conv_lbl.setText(
                 L(
                     "Connect in chain & run analysis to see IF/Image",
@@ -2276,15 +2317,11 @@ class InspectorPanel(QFrame):
 
     def _refresh_lnb_readout(self, block: LNBBlock) -> None:
         if self._stage_metrics is not None and self._stage_metrics.output_freq_hz is not None:
-            sm = self._stage_metrics
-            fin = format_frequency(sm.input_freq_hz)
-            fout = format_frequency(sm.output_freq_hz)
-            fimg = format_frequency(sm.image_freq_hz) if sm.image_freq_hz is not None else "—"
-            self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['ok']};")
-            self.lnb_conv_lbl.setText(
-                f"{L('In:', 'Είσ.:')} {fin} → {L('Out:', 'Έξ.:')} {fout}<br>"
-                f"{L('Image:', 'Είδωλο:')} {fimg}"
+            text, color = self._format_conversion_readout(
+                block, self._stage_metrics, COLORS["ok"]
             )
+            self.lnb_conv_lbl.setStyleSheet(f"color: {color};")
+            self.lnb_conv_lbl.setText(text)
         else:
             self.lnb_conv_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
             self.lnb_conv_lbl.setText(
