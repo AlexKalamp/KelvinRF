@@ -181,6 +181,52 @@ def _walk_reachable_signal(
     return visited, cycle_edges
 
 
+def _find_all_signal_cycles(
+    topology: ReceiverTopology, start_id: str | None = None
+) -> list[tuple[str, str, str]]:
+    """Detect directed SIGNAL cycles across the full topology graph via 3-color DFS."""
+    outgoing: dict[str, list[tuple[str, str]]] = {}
+    for conn in topology.connections:
+        if conn.kind == ConnectionKind.SIGNAL and (
+            conn.source_id in topology.blocks and conn.target_id in topology.blocks
+        ):
+            outgoing.setdefault(conn.source_id, []).append((conn.id, conn.target_id))
+
+    color: dict[str, int] = {}
+    cycle_edges: list[tuple[str, str, str]] = []
+    seen_conns: set[str] = set()
+
+    roots: list[str] = []
+    if start_id is not None and start_id in topology.blocks:
+        roots.append(start_id)
+    roots.extend(bid for bid in topology.blocks if bid != start_id)
+
+    for root in roots:
+        if color.get(root, 0) != 0:
+            continue
+        color[root] = 1
+        stack: list[tuple[str, int]] = [(root, 0)]
+        while stack:
+            node, edge_idx = stack[-1]
+            edges = outgoing.get(node, ())
+            if edge_idx < len(edges):
+                stack[-1] = (node, edge_idx + 1)
+                conn_id, tgt = edges[edge_idx]
+                tgt_color = color.get(tgt, 0)
+                if tgt_color == 1:
+                    if conn_id not in seen_conns:
+                        seen_conns.add(conn_id)
+                        cycle_edges.append((conn_id, node, tgt))
+                elif tgt_color == 0:
+                    color[tgt] = 1
+                    stack.append((tgt, 0))
+            else:
+                color[node] = 2
+                stack.pop()
+
+    return cycle_edges
+
+
 def _collect_disconnected_subchains(
     topology: ReceiverTopology,
     reachable_signal_ids: set[str],
@@ -627,37 +673,40 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
     active_chain = topology.ordered_signal_chain(include_disabled=False)
     active_chain_ids = {b.id for b in active_chain}
 
+    primary_start = enabled_antennas[0].id if enabled_antennas else None
+    cycle_edges = _find_all_signal_cycles(topology, primary_start)
+    if cycle_edges:
+        involved = tuple(sorted({bid for _, s, d in cycle_edges for bid in (s, d)}))
+        cycle_conn_ids = tuple(cid for cid, _, _ in cycle_edges)
+        edge_desc = ", ".join(
+            f"'{topology.blocks[s].name}' → '{topology.blocks[d].name}'"
+            for _, s, d in cycle_edges
+        )
+        issues.append(
+            DiagnosticIssue(
+                code="SIGNAL_CYCLE",
+                severity=Severity.ERROR,
+                title=L("Cycle in Signal Path", "Βρόχος (Κύκλος) στη Διαδρομή Σήματος"),
+                message=L(
+                    "The RF/IF signal path contains a feedback loop. Remove the cycle to form a serial cascode chain.",
+                    "Η διαδρομή RF/IF περιέχει βρόχο ανάδρασης. Αφαιρέστε τον κύκλο για να σχηματιστεί σειριακή αλυσίδα.",
+                ),
+                block_ids=involved,
+                blocks_simulation=True,
+                connection_ids=cycle_conn_ids,
+                location=L(f"Feedback wire: {edge_desc}", f"Γραμμή ανάδρασης: {edge_desc}"),
+                suggestion=L(
+                    "Select the highlighted backward wire and press Del/Backspace to break the "
+                    "loop so signals flow strictly left-to-right.",
+                    "Επιλέξτε τη φωτισμένη ανάστροφη γραμμή και πατήστε Del/Backspace για να σπάσετε "
+                    "τον βρόχο.",
+                ),
+            )
+        )
+
     if enabled_antennas:
         primary_ant = enabled_antennas[0]
-        reachable_signal_ids, cycle_edges = _walk_reachable_signal(topology, primary_ant.id)
-        if cycle_edges:
-            involved = tuple(sorted({bid for _, s, d in cycle_edges for bid in (s, d)}))
-            cycle_conn_ids = tuple(cid for cid, _, _ in cycle_edges)
-            edge_desc = ", ".join(
-                f"'{topology.blocks[s].name}' → '{topology.blocks[d].name}'"
-                for _, s, d in cycle_edges
-            )
-            issues.append(
-                DiagnosticIssue(
-                    code="SIGNAL_CYCLE",
-                    severity=Severity.ERROR,
-                    title=L("Cycle in Signal Path", "Βρόχος (Κύκλος) στη Διαδρομή Σήματος"),
-                    message=L(
-                        "The RF/IF signal path contains a feedback loop. Remove the cycle to form a serial cascode chain.",
-                        "Η διαδρομή RF/IF περιέχει βρόχο ανάδρασης. Αφαιρέστε τον κύκλο για να σχηματιστεί σειριακή αλυσίδα.",
-                    ),
-                    block_ids=involved,
-                    blocks_simulation=True,
-                    connection_ids=cycle_conn_ids,
-                    location=L(f"Feedback wire: {edge_desc}", f"Γραμμή ανάδρασης: {edge_desc}"),
-                    suggestion=L(
-                        "Select the highlighted backward wire and press Del/Backspace to break the "
-                        "loop so signals flow strictly left-to-right.",
-                        "Επιλέξτε τη φωτισμένη ανάστροφη γραμμή και πατήστε Del/Backspace για να σπάσετε "
-                        "τον βρόχο.",
-                    ),
-                )
-            )
+        reachable_signal_ids, _ = _walk_reachable_signal(topology, primary_ant.id)
 
         chain_tail = active_chain[-1] if active_chain else primary_ant
         missing_lo_mixers = [

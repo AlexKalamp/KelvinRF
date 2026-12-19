@@ -271,8 +271,65 @@ class ReceiverCanvasScene(QGraphicsScene):
         self.topologyChanged.emit()
         return block
 
+    def _would_create_signal_cycle(self, src_id: str, dst_id: str) -> bool:
+        """Return True if adding a SIGNAL edge src_id -> dst_id creates a directed cycle."""
+        if src_id == dst_id:
+            return True
+        outgoing: dict[str, list[str]] = {}
+        for conn in self.topology.connections:
+            if conn.kind != ConnectionKind.SIGNAL:
+                continue
+            # Existing edges leaving src_id or entering dst_id would be replaced
+            if conn.source_id == src_id or conn.target_id == dst_id:
+                continue
+            if conn.source_id in self.topology.blocks and conn.target_id in self.topology.blocks:
+                outgoing.setdefault(conn.source_id, []).append(conn.target_id)
+        visited: set[str] = set()
+        stack: list[str] = [dst_id]
+        while stack:
+            node = stack.pop()
+            if node == src_id:
+                return True
+            if node in visited:
+                continue
+            visited.add(node)
+            stack.extend(outgoing.get(node, ()))
+        return False
+
+    def _ports_would_create_cycle(self, port_a: PortItem, port_b: PortItem) -> bool:
+        if not port_a.can_connect_to(port_b):
+            return False
+        src_port, dst_port = (port_a, port_b) if port_a.is_output else (port_b, port_a)
+        if src_port.connection_kind != ConnectionKind.SIGNAL:
+            return False
+        return self._would_create_signal_cycle(
+            src_port.parent_block_item.block.id,
+            dst_port.parent_block_item.block.id,
+        )
+
+    @staticmethod
+    def _explain_cycle_rejection(
+        src_block: ReceiverBlock, dst_block: ReceiverBlock
+    ) -> tuple[str, str]:
+        return (
+            L(
+                "Cycle in Signal Path (SIGNAL_CYCLE)",
+                "Βρόχος στη Διαδρομή Σήματος (SIGNAL_CYCLE)",
+            ),
+            L(
+                f"Connecting '{src_block.name}' → '{dst_block.name}' would create a feedback loop. "
+                "Existing wiring was kept; wire RF/IF stages strictly left-to-right.",
+                f"Η σύνδεση '{src_block.name}' → '{dst_block.name}' θα δημιουργούσε βρόχο ανάδρασης. "
+                "Η υπάρχουσα καλωδίωση διατηρήθηκε· συνδέστε τις βαθμίδες RF/IF από αριστερά προς τα δεξιά.",
+            ),
+        )
+
     def _connect_ports_internal(
-        self, port_a: PortItem, port_b: PortItem
+        self,
+        port_a: PortItem,
+        port_b: PortItem,
+        *,
+        emit_rejection: bool = False,
     ) -> Optional[Connection]:
         """Connect two compatible ports without emitting topologyChanged."""
         if not port_a.can_connect_to(port_b):
@@ -282,6 +339,14 @@ class ReceiverCanvasScene(QGraphicsScene):
         kind = src_port.connection_kind
         src_id = src_port.parent_block_item.block.id
         dst_id = dst_port.parent_block_item.block.id
+
+        if kind == ConnectionKind.SIGNAL and self._would_create_signal_cycle(src_id, dst_id):
+            if emit_rejection:
+                title, suggestion = self._explain_cycle_rejection(
+                    src_port.parent_block_item.block, dst_port.parent_block_item.block
+                )
+                self.wiringRejected.emit(title, suggestion)
+            return None
 
         # Enforce serial single-input / single-output wiring per port role
         to_remove = [
@@ -299,7 +364,7 @@ class ReceiverCanvasScene(QGraphicsScene):
 
     def connect_ports(self, port_a: PortItem, port_b: PortItem) -> Optional[Connection]:
         """Connect two compatible ports and emit topologyChanged."""
-        conn = self._connect_ports_internal(port_a, port_b)
+        conn = self._connect_ports_internal(port_a, port_b, emit_rejection=True)
         if conn is not None:
             self.topologyChanged.emit()
         return conn
@@ -315,9 +380,11 @@ class ReceiverCanvasScene(QGraphicsScene):
             for port in block_item.ports.values():
                 if port is source_port:
                     continue
-                port.set_drag_highlight(
-                    "compatible" if source_port.can_connect_to(port) else "dim"
+                is_valid = (
+                    source_port.can_connect_to(port)
+                    and not self._ports_would_create_cycle(source_port, port)
                 )
+                port.set_drag_highlight("compatible" if is_valid else "dim")
 
     def update_wire_drag(self, scene_pos: QPointF) -> None:
         """Update the preview endpoint of an active wire drag."""

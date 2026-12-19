@@ -101,6 +101,38 @@ class TestStructuralAndConnectivityChecks:
         assert not rep_c.can_simulate
         assert any(i.code == "SIGNAL_CYCLE" for i in rep_c.errors)
 
+        # Detached cycle (unreachable from antenna) must still raise SIGNAL_CYCLE
+        topo_detached = ReceiverTopology()
+        topo_detached.add_block(RxAntennaBlock(id="ant", name="Ant"))
+        _wire(
+            topo_detached,
+            [
+                LNABlock(id="lna", name="LNA"),
+                CableBlock(id="cab", name="Cable"),
+                IFAmplifierBlock(id="if", name="IF"),
+            ],
+        )
+        topo_detached.connect("if", "lna", ConnectionKind.SIGNAL)
+        rep_det = validate_topology(topo_detached)
+        assert not rep_det.can_simulate
+        assert any(i.code == "SIGNAL_CYCLE" for i in rep_det.errors)
+
+        # Non-cyclic diamond branch must NOT trigger a false SIGNAL_CYCLE
+        topo_diamond = ReceiverTopology()
+        for blk in (
+            RxAntennaBlock(id="ant", name="Ant"),
+            LNABlock(id="a", name="A"),
+            CableBlock(id="b", name="B"),
+            IFAmplifierBlock(id="c", name="C"),
+        ):
+            topo_diamond.add_block(blk)
+        topo_diamond.connect("ant", "a", ConnectionKind.SIGNAL)
+        topo_diamond.connect("ant", "b", ConnectionKind.SIGNAL)
+        topo_diamond.connect("a", "c", ConnectionKind.SIGNAL)
+        topo_diamond.connect("b", "c", ConnectionKind.SIGNAL)
+        rep_dia = validate_topology(topo_diamond)
+        assert not any(i.code == "SIGNAL_CYCLE" for i in rep_dia.errors)
+
         # Disconnected block & unconnected LO
         topo_disc = ReceiverTopology()
         ant_d = RxAntennaBlock(id="ant", name="Ant")

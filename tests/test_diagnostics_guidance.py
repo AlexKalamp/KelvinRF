@@ -451,3 +451,63 @@ class TestDiagnosticsGuidanceGUI:
         assert win._wiring_tip is None
 
         win.close()
+
+    def test_cycle_wiring_rejected_and_preserves_existing_cables(
+        self, qapp: QApplication
+    ) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        win.show()
+        win.load_preset("single_conv_with_lna")
+        qapp.processEvents()
+
+        sc = win.scene
+        ant_out_port = sc.block_items["ant"].ports[PortRole.SIGNAL_OUT]
+        lna_in_port = sc.block_items["lna"].ports[PortRole.SIGNAL_IN]
+        cable_in_port = sc.block_items["cable"].ports[PortRole.SIGNAL_IN]
+        if_out_port = sc.block_items["if_amp"].ports[PortRole.SIGNAL_OUT]
+
+        ant_lna_conn = next(
+            c
+            for c in sc.topology.connections
+            if c.kind == ConnectionKind.SIGNAL
+            and c.source_id == "ant"
+            and c.target_id == "lna"
+        )
+        orig_wire_count = len(sc.topology.connections)
+
+        # Dragging IF Out highlights LNA In as dimmed (cycle-creating)
+        sc.begin_wire_drag(if_out_port, if_out_port.scenePos())
+        assert lna_in_port._drag_highlight == "dim"
+
+        rejected: list[tuple[str, str]] = []
+        sc.wiringRejected.connect(lambda t, s: rejected.append((t, s)))
+
+        res_drag = sc.finish_wire_drag(lna_in_port.scenePos())
+        qapp.processEvents()
+        assert res_drag is None
+        assert lna_in_port._drag_highlight is None
+        assert len(rejected) == 1
+        assert "SIGNAL_CYCLE" in rejected[0][0]
+        assert win.guidance_bar.isVisible()
+        assert "SIGNAL_CYCLE" in win.guidance_text_lbl.text()
+
+        # Direct connect_ports call also rejects without deleting Antenna -> LNA
+        assert sc.connect_ports(if_out_port, lna_in_port) is None
+        assert len(rejected) == 2
+        assert len(sc.topology.connections) == orig_wire_count
+        assert any(c.id == ant_lna_conn.id for c in sc.topology.connections)
+        assert ant_lna_conn.id in sc.wire_items
+        assert win.last_analysis is not None
+        assert win.last_report is not None and win.last_report.is_valid
+
+        # Normal forward re-wiring still succeeds (Ant -> Cable bypasses LNA)
+        assert sc.connect_ports(ant_out_port, cable_in_port) is not None
+        qapp.processEvents()
+        assert any(
+            c.kind == ConnectionKind.SIGNAL
+            and c.source_id == "ant"
+            and c.target_id == "cable"
+            for c in sc.topology.connections
+        )
+        win.close()
