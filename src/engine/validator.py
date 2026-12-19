@@ -998,15 +998,15 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
 
-            if not math.isfinite(block.antenna_phys_temp_k) or block.antenna_phys_temp_k < 0.0:
+            if not math.isfinite(block.antenna_phys_temp_k) or block.antenna_phys_temp_k <= 0.0:
                 issues.append(
                     DiagnosticIssue(
                         code="NON_PHYSICAL_TEMP",
                         severity=Severity.ERROR,
-                        title=L("Non-Physical Antenna Temperature", "Μη Φυσική Φυσική Θερμοκρασία Κεραίας"),
+                        title=L("Non-Physical Antenna Temperature", "Μη Φυσική Θερμοκρασία Κεραίας"),
                         message=L(
-                            f"Antenna '{block.name}' physical temperature must be >= 0 K (got {block.antenna_phys_temp_k}).",
-                            f"Η φυσική θερμοκρασία της κεραίας '{block.name}' πρέπει να είναι >= 0 K (τιμή: {block.antenna_phys_temp_k}).",
+                            f"Antenna '{block.name}' physical temperature must be > 0 K (got {block.antenna_phys_temp_k}).",
+                            f"Η φυσική θερμοκρασία της κεραίας '{block.name}' πρέπει να είναι > 0 K (τιμή: {block.antenna_phys_temp_k}).",
                         ),
                         block_ids=(block.id,),
                         blocks_simulation=True,
@@ -1015,8 +1015,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Μπλοκ '{block.name}' — Φυσική Θερμοκρασία T_phys",
                         ),
                         suggestion=L(
-                            f"Select '{block.name}' and set physical temperature >= 0 K (typically 290 K).",
-                            f"Επιλέξτε '{block.name}' και ορίστε φυσική θερμοκρασία >= 0 K (τυπικά 290 K).",
+                            f"Select '{block.name}' and set physical temperature > 0 K (typically 290 K).",
+                            f"Επιλέξτε '{block.name}' και ορίστε φυσική θερμοκρασία > 0 K (τυπικά 290 K).",
                         ),
                     )
                 )
@@ -1112,7 +1112,6 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
             if not math.isfinite(block.physical_temp_k) or block.physical_temp_k <= 0.0:
-                blocks_sim = not math.isfinite(block.physical_temp_k) or block.physical_temp_k < 0.0
                 issues.append(
                     DiagnosticIssue(
                         code="NON_PHYSICAL_CABLE_TEMP",
@@ -1123,7 +1122,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Η φυσική θερμοκρασία του καλωδίου '{block.name}' πρέπει να είναι > 0 K (τιμή: {block.physical_temp_k} K).",
                         ),
                         block_ids=(block.id,),
-                        blocks_simulation=blocks_sim,
+                        blocks_simulation=True,
                         location=L(
                             f"Block '{block.name}' — Physical Temp",
                             f"Μπλοκ '{block.name}' — Φυσική Θερμοκρασία",
@@ -1159,7 +1158,6 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
             if not math.isfinite(block.physical_temp_k) or block.physical_temp_k <= 0.0:
-                blocks_sim = not math.isfinite(block.physical_temp_k) or block.physical_temp_k < 0.0
                 issues.append(
                     DiagnosticIssue(
                         code="NON_PHYSICAL_FILTER_TEMP",
@@ -1170,7 +1168,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Η φυσική θερμοκρασία του Φίλτρου Ζώνης '{block.name}' πρέπει να είναι > 0 K (τιμή: {block.physical_temp_k} K).",
                         ),
                         block_ids=(block.id,),
-                        blocks_simulation=blocks_sim,
+                        blocks_simulation=True,
                         location=L(
                             f"Block '{block.name}' — Physical Temp",
                             f"Μπλοκ '{block.name}' — Φυσική Θερμοκρασία",
@@ -1236,7 +1234,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Η απόρριψη ειδώλου του Φίλτρου Ζώνης '{block.name}' πρέπει να είναι >= 0 dB (τιμή: {block.image_rejection_db} dB).",
                         ),
                         block_ids=(block.id,),
-                        blocks_simulation=False,
+                        blocks_simulation=True,
                         location=L(
                             f"Block '{block.name}' — Image Rejection",
                             f"Μπλοκ '{block.name}' — Απόρριψη Ειδώλου",
@@ -1275,7 +1273,6 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
                 )
             if not math.isfinite(block.physical_temp_k) or block.physical_temp_k <= 0.0:
-                blocks_sim = not math.isfinite(block.physical_temp_k) or block.physical_temp_k < 0.0
                 issues.append(
                     DiagnosticIssue(
                         code="NON_PHYSICAL_DIPLEXER_TEMP",
@@ -1289,7 +1286,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Η φυσική θερμοκρασία του Diplexer / OMT '{block.name}' πρέπει να είναι > 0 K (τιμή: {block.physical_temp_k} K).",
                         ),
                         block_ids=(block.id,),
-                        blocks_simulation=blocks_sim,
+                        blocks_simulation=True,
                         location=L(
                             f"Block '{block.name}' — Physical Temp",
                             f"Μπλοκ '{block.name}' — Φυσική Θερμοκρασία",
@@ -1342,7 +1339,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             f"Η απομόνωση Tx/Rx του Diplexer / OMT '{block.name}' πρέπει να είναι >= 0 dB (τιμή: {block.tx_rx_isolation_db} dB).",
                         ),
                         block_ids=(block.id,),
-                        blocks_simulation=False,
+                        blocks_simulation=True,
                         location=L(
                             f"Block '{block.name}' — Tx/Rx Isolation",
                             f"Μπλοκ '{block.name}' — Απομόνωση Tx/Rx",

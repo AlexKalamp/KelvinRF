@@ -5,8 +5,10 @@ from __future__ import annotations
 import pytest
 
 from src.engine import (
+    BandPassFilterBlock,
     CableBlock,
     ConnectionKind,
+    DiplexerOMTBlock,
     IFAmplifierBlock,
     LNABlock,
     LocalOscillatorBlock,
@@ -185,6 +187,34 @@ class TestMixerLOAndParametricChecks:
         assert rep.is_valid
         assert rep.can_simulate
         assert any(i.code == "ZERO_ANTENNA_TEMP" for i in rep.warnings)
+
+    def test_zero_kelvin_physical_temps_and_negative_isolation_rejection_block(self) -> None:
+        # RxAntenna physical feed temp = 0 K must error and block (unlike TA = 0 K warning)
+        topo_ant = ReceiverTopology()
+        _wire(
+            topo_ant,
+            [
+                RxAntennaBlock(id="ant", name="Ant", antenna_phys_temp_k=0.0),
+                LNABlock(id="lna", name="LNA"),
+            ],
+        )
+        rep_ant = validate_topology(topo_ant)
+        assert not rep_ant.can_simulate
+        assert any(i.code == "NON_PHYSICAL_TEMP" for i in rep_ant.errors)
+
+        # Cable, BPF, and OMT at physical_temp_k = 0 K must each error and block
+        for blk, code in (
+            (CableBlock(id="cab", name="Cable", physical_temp_k=0.0), "NON_PHYSICAL_CABLE_TEMP"),
+            (BandPassFilterBlock(id="bpf", name="BPF", physical_temp_k=0.0), "NON_PHYSICAL_FILTER_TEMP"),
+            (DiplexerOMTBlock(id="omt", name="OMT", physical_temp_k=0.0), "NON_PHYSICAL_DIPLEXER_TEMP"),
+            (DiplexerOMTBlock(id="omt", name="OMT", tx_rx_isolation_db=-5.0), "INVALID_TX_RX_ISOLATION"),
+            (BandPassFilterBlock(id="bpf", name="BPF", image_rejection_db=-1.0), "INVALID_FILTER_REJECTION"),
+        ):
+            topo = ReceiverTopology()
+            _wire(topo, [RxAntennaBlock(id="ant", name="Ant"), blk])
+            rep = validate_topology(topo)
+            assert not rep.can_simulate, f"{code} should block simulation"
+            assert any(i.code == code for i in rep.errors), f"Expected {code} in {rep.errors}"
 
 
 class TestRFPlacementOverdriveAndFrequencyChecks:

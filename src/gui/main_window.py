@@ -796,6 +796,7 @@ class MainWindow(QMainWindow):
         self.inspector_panel.reorderRequested.connect(self.scene.reorder_block)
         self.inspector_panel.deleteRequested.connect(self.scene.delete_block)
         self.metrics_panel.stageRowClicked.connect(self._focus_canvas_block)
+        self.metrics_panel.diagnosticsRequested.connect(self._open_diagnostics_tab)
         self.diagnostics_panel.issueLocateRequested.connect(self._focus_canvas_issue)
         self.charts_panel.exportPngRequested.connect(self.export_chart_png_dialog)
         self.scenarios_panel.loadTopologyRequested.connect(self.load_custom_topology)
@@ -1914,7 +1915,7 @@ class MainWindow(QMainWindow):
     def _update_bottom_tabs(
         self, report: ValidationReport, analysis: Optional[ChainAnalysisResult]
     ) -> None:
-        self.metrics_panel.update_metrics(analysis)
+        self.metrics_panel.update_metrics(analysis, report)
         self.diagnostics_panel.update_report(report)
         self.charts_panel.update_charts(self.scene.topology, analysis)
         self._update_diagnostics_tab_title(report)

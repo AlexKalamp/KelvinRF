@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from src.engine.calculator import ChainAnalysisResult
 from src.engine.constants import format_frequency
+from src.engine.validator import ValidationReport
 from src.gui.glossary import bind_glossary, glossary_tooltip_html, refresh_glossary_widgets
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS, get_mono_font_family
 from src.i18n import L, translate_architecture
@@ -147,6 +149,7 @@ class MetricsPanel(QWidget):
     """Displays real-time RF receiver KPIs, LNA impact, and per-stage Friis breakdown."""
 
     stageRowClicked = Signal(str)
+    diagnosticsRequested = Signal()
 
     @staticmethod
     def _columns() -> list[str]:
@@ -190,8 +193,9 @@ class MetricsPanel(QWidget):
         super().__init__(parent)
         self._mono_font = QFont(get_mono_font_family(), 10)
         self._last_analysis: Optional[ChainAnalysisResult] = None
+        self._last_report: Optional[ValidationReport] = None
         self._build_ui()
-        self.update_metrics(None)
+        self.update_metrics(None, None)
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
@@ -227,6 +231,31 @@ class MetricsPanel(QWidget):
         header_row.addWidget(self.summary_strip_lbl, 1)
         header_row.addWidget(self._hover_hint)
         layout.addLayout(header_row)
+
+        # Invalid-design banner (shown when non-blocking ERROR diagnostics are present)
+        self.error_banner = QFrame()
+        self.error_banner.setObjectName("elevatedCard")
+        self.error_banner.setVisible(False)
+        err_layout = QHBoxLayout(self.error_banner)
+        err_layout.setContentsMargins(12, 8, 12, 8)
+        err_layout.setSpacing(10)
+
+        err_text_col = QVBoxLayout()
+        err_text_col.setSpacing(2)
+        self.error_banner_title_lbl = QLabel("")
+        self.error_banner_detail_lbl = QLabel("")
+        self.error_banner_detail_lbl.setWordWrap(True)
+        err_text_col.addWidget(self.error_banner_title_lbl)
+        err_text_col.addWidget(self.error_banner_detail_lbl)
+        err_layout.addLayout(err_text_col, 1)
+
+        self.error_banner_btn = QPushButton(
+            L("Open Diagnostics →", "Άνοιγμα Διαγνωστικών →")
+        )
+        self.error_banner_btn.setObjectName("compactButton")
+        self.error_banner_btn.clicked.connect(self.diagnosticsRequested.emit)
+        err_layout.addWidget(self.error_banner_btn)
+        layout.addWidget(self.error_banner)
 
         # 4x2 KPI Grid
         kpi_grid = QGridLayout()
@@ -420,6 +449,19 @@ class MetricsPanel(QWidget):
     def _apply_theme_styles(self) -> None:
         self._hover_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
         self._table_hint.setStyleSheet(f"font-size: 11px; color: {COLORS['text_muted']};")
+        self.error_banner.setStyleSheet(
+            f"QFrame#elevatedCard {{ "
+            f"background-color: {COLORS['error_bg']}; "
+            f"border: 1px solid {COLORS['error']}; "
+            f"border-left: 4px solid {COLORS['error']}; "
+            f"border-radius: 7px; }}"
+        )
+        self.error_banner_title_lbl.setStyleSheet(
+            f"font-size: 12px; font-weight: 700; color: {COLORS['error']};"
+        )
+        self.error_banner_detail_lbl.setStyleSheet(
+            f"color: {COLORS['text_primary']}; font-size: 11.5px;"
+        )
         self.lna_comparison_card.setStyleSheet(
             f"QFrame#elevatedCard {{ "
             f"background-color: {COLORS['lna_card_bg']}; "
@@ -467,7 +509,7 @@ class MetricsPanel(QWidget):
     def refresh_theme(self) -> None:
         """Refresh all KPI cards, table colors, glossary tooltips, and active metrics."""
         self._apply_theme_styles()
-        self.update_metrics(self._last_analysis)
+        self.update_metrics(self._last_analysis, self._last_report)
 
     def retranslate_ui(self) -> None:
         """Refresh headers, KPI card titles, table columns, and glossary tooltips."""
@@ -523,20 +565,32 @@ class MetricsPanel(QWidget):
             hdr_item = self.stage_table.horizontalHeaderItem(col_idx)
             if hdr_item is not None:
                 hdr_item.setToolTip(glossary_tooltip_html(glossary_key))
+        self.error_banner_btn.setText(
+            L("Open Diagnostics →", "Άνοιγμα Διαγνωστικών →")
+        )
         refresh_glossary_widgets(self)
-        self.update_metrics(self._last_analysis)
+        self.update_metrics(self._last_analysis, self._last_report)
 
-    def update_metrics(self, result: Optional[ChainAnalysisResult]) -> None:
+    def update_metrics(
+        self,
+        result: Optional[ChainAnalysisResult],
+        report: Optional[ValidationReport] = None,
+    ) -> None:
         """Populate all KPI cards, LNA comparison card, and stage-by-stage table."""
         self._last_analysis = result
+        self._last_report = report
+        errors = list(report.errors) if report is not None else []
         if result is None:
+            self.error_banner.setVisible(False)
             self.summary_strip_lbl.setText(
                 L(
                     "Simulation unavailable — resolve errors in the Diagnostics tab.",
                     "Μη διαθέσιμη προσομοίωση — επιλύστε τα σφάλματα στην καρτέλα Διαγνωστικά.",
                 )
             )
-            self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['warning']};")
+            self.summary_strip_lbl.setStyleSheet(
+                f"color: {COLORS['error'] if errors else COLORS['warning']};"
+            )
             for card in self._kpi_cards:
                 card.set_values("—", L("No valid chain result", "Χωρίς έγκυρη αλυσίδα"))
             self.lna_comparison_card.setVisible(False)
@@ -548,16 +602,49 @@ class MetricsPanel(QWidget):
         rf_txt = format_frequency(result.rf_freq_hz)
         out_txt = format_frequency(result.final_freq_hz)
         bw_txt = format_frequency(result.bandwidth_hz)
-        self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
         arch_disp = translate_architecture(result.architecture_type)
         mixer_word = (
             L(f"mixer{'s' if result.mixer_count != 1 else ''}", "μίκτης" if result.mixer_count == 1 else "μίκτες")
         )
         stage_word = L("stages", "βαθμίδες")
-        self.summary_strip_lbl.setText(
+        summary_text = (
             f"{arch_disp} ({result.mixer_count} {mixer_word}) | "
             f"{rf_txt} → {out_txt} | B = {bw_txt} | {len(result.stages)} {stage_word}"
         )
+        if errors:
+            n_err = len(errors)
+            first_title = errors[0].title
+            extra = (
+                L(f" (+{n_err - 1} more)", f" (+{n_err - 1} ακόμη)")
+                if n_err > 1
+                else ""
+            )
+            self.error_banner_title_lbl.setText(
+                L(
+                    f"⚠ INVALID DESIGN — {n_err} ERROR{'S' if n_err != 1 else ''} IN DIAGNOSTICS",
+                    f"⚠ ΜΗ ΕΓΚΥΡΗ ΣΧΕΔΙΑΣΗ — {n_err} {'ΣΦΑΛΜΑ' if n_err == 1 else 'ΣΦΑΛΜΑΤΑ'} ΣΤΑ ΔΙΑΓΝΩΣΤΙΚΑ",
+                )
+            )
+            self.error_banner_detail_lbl.setText(
+                L(
+                    f"Metrics below are preliminary/degraded until errors are resolved: {first_title}{extra}.",
+                    f"Οι παρακάτω μετρικές είναι προκαταρκτικές/υποβαθμισμένες μέχρι να επιλυθούν τα σφάλματα: {first_title}{extra}.",
+                )
+            )
+            self.error_banner_btn.setText(
+                L("Open Diagnostics →", "Άνοιγμα Διαγνωστικών →")
+            )
+            self.error_banner.setVisible(True)
+            self.summary_strip_lbl.setStyleSheet(
+                f"color: {COLORS['error']}; font-weight: 600;"
+            )
+            self.summary_strip_lbl.setText(
+                f"[{L('INVALID', 'ΜΗ ΕΓΚΥΡΟ')}] {summary_text}"
+            )
+        else:
+            self.error_banner.setVisible(False)
+            self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
+            self.summary_strip_lbl.setText(summary_text)
 
         # Populate 8 KPI cards
         self.card_tcomp.set_values(

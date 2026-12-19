@@ -377,3 +377,62 @@ class TestMetricsAndDiagnosticsPanels:
         assert "Warning" in dp.warnings_count_lbl.text()
         assert "Valid" in dp.overall_status_lbl.text()
         win.close()
+
+    def test_metrics_error_banner_and_blocking_non_physical_temp(self, qapp: QApplication) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        win.show()
+        mp = win.metrics_panel
+
+        # Valid preset hides error banner and summary has no [INVALID] prefix
+        win.load_preset("single_conv_with_lna")
+        qapp.processEvents()
+        assert not mp.error_banner.isVisible()
+        assert "[INVALID]" not in mp.summary_strip_lbl.text()
+
+        # Non-blocking ERROR (demo_faulty_lna_after_if) shows banner + [INVALID] and opens Diagnostics
+        win.load_preset("demo_faulty_lna_after_if")
+        win.bottom_tabs.setCurrentIndex(0)
+        qapp.processEvents()
+        assert mp.error_banner.isVisible()
+        assert "[INVALID]" in mp.summary_strip_lbl.text()
+        assert "INVALID DESIGN" in mp.error_banner_title_lbl.text()
+        mp.error_banner_btn.click()
+        qapp.processEvents()
+        assert win.bottom_tabs.currentIndex() == 1
+
+        # Non-blocking MIXER_MISSING_LO also shows error banner + [INVALID]
+        win.load_preset("single_conv_with_lna")
+        win.bottom_tabs.setCurrentIndex(0)
+        qapp.processEvents()
+        win.scene.delete_block("lo1")
+        qapp.processEvents()
+        assert win.last_report is not None and any(
+            i.code == "MIXER_MISSING_LO" for i in win.last_report.errors
+        )
+        assert mp.error_banner.isVisible()
+        assert "[INVALID]" in mp.summary_strip_lbl.text()
+
+        # Blocking parametric ERROR (antenna_phys_temp_k = 0 K) blanks KPIs and hides banner
+        win.load_preset("single_conv_with_lna")
+        win.scene.focus_block("ant")
+        qapp.processEvents()
+        win.inspector_panel.ant_phys_temp_spin.setValue(0.0)
+        qapp.processEvents()
+        assert win.last_report is not None and not win.last_report.can_simulate
+        assert win.last_analysis is None
+        assert not mp.error_banner.isVisible()
+        assert mp.card_tsys.value_lbl.text() == "—"
+        assert mp.stage_table.rowCount() == 0
+
+        # Blocking cable physical_temp_k = 0 K also blanks KPIs
+        win.load_preset("single_conv_with_lna")
+        win.scene.focus_block("cable")
+        qapp.processEvents()
+        win.inspector_panel.cable_temp_spin.setValue(0.0)
+        qapp.processEvents()
+        assert win.last_report is not None and not win.last_report.can_simulate
+        assert win.last_analysis is None
+        assert mp.card_tsys.value_lbl.text() == "—"
+        assert mp.stage_table.rowCount() == 0
+        win.close()
