@@ -1,7 +1,7 @@
 ; Inno Setup 6 script for KelvinRF Windows Installer
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.2"
+  #define MyAppVersion "1.1.3"
 #endif
 
 #ifndef MyOutputBaseFilename
