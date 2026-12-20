@@ -662,9 +662,9 @@ class InspectorPanel(QFrame):
         layout.addWidget(rf_group)
 
         # Sky / Ground / Rain TA helper
-        rain_group = QGroupBox()
-        self._reg_tr(rain_group, "setTitle", "Sky, Ground && Rain Noise Helper", "Θόρυβος Ουρανού, Εδάφους && Βροχής")
-        rain_form = QFormLayout(rain_group)
+        self.rain_group = QGroupBox()
+        self._reg_tr(self.rain_group, "setTitle", "Sky, Ground && Rain Noise Helper", "Θόρυβος Ουρανού, Εδάφους && Βροχής")
+        rain_form = QFormLayout(self.rain_group)
         rain_form.setSpacing(7)
 
         rain_banner = make_formula_banner(
@@ -706,6 +706,7 @@ class InspectorPanel(QFrame):
         self.rain_preview_lbl = QLabel("T<sub>A</sub> ≈ 50.00 K")
         self.rain_preview_lbl.setObjectName("monoTelemetry")
         self.rain_preview_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.rain_preview_lbl.setWordWrap(True)
         self.rain_preview_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
         bind_glossary(self.rain_preview_lbl, "t_ant")
 
@@ -719,7 +720,7 @@ class InspectorPanel(QFrame):
         self._add_tr_row(rain_form, "Rain Medium Temp (T<sub>m</sub>):", "Θερμ. Μέσου Βροχής (T<sub>m</sub>):", self.rain_phys_spin, "rain_temp")
         self._add_tr_row(rain_form, "Preview:", "Προεπισκόπηση:", self.rain_preview_lbl)
         rain_form.addRow(self.rain_apply_btn)
-        layout.addWidget(rain_group)
+        layout.addWidget(self.rain_group)
 
         # Optional Downlink Link Budget (FSPL + Rain Fade + Eb/N0)
         self.link_budget_group = QGroupBox()
@@ -1534,6 +1535,7 @@ class InspectorPanel(QFrame):
                 self._type_stack.setCurrentIndex(0)
                 self.ant_temp_spin.setValue(block.noise_temp_k)
                 self.ant_temp_spin.setEnabled(not block.link_budget_enabled)
+                self._sync_rain_helper_state(block.link_budget_enabled)
                 self.ant_gain_spin.setValue(block.gain_dbi)
                 self.ant_power_spin.setEnabled(not block.link_budget_enabled)
                 self._sync_ant_power_display(block)
@@ -1840,6 +1842,13 @@ class InspectorPanel(QFrame):
     def _on_ant_temp_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
+        if self._block.link_budget_enabled:
+            self._syncing = True
+            try:
+                self.ant_temp_spin.setValue(self._block.noise_temp_k)
+            finally:
+                self._syncing = False
+            return
         self._block.noise_temp_k = value
         self._refresh_antenna_readout()
         self._emit_modified()
@@ -1944,7 +1953,27 @@ class InspectorPanel(QFrame):
             t_rain_k=self.rain_phys_spin.value(),
         )
 
+    def _sync_rain_helper_state(self, link_budget_enabled: bool) -> None:
+        self.rain_group.setEnabled(not link_budget_enabled)
+        if link_budget_enabled:
+            self.rain_group.setToolTip(
+                L(
+                    "Disabled while Downlink Link Budget is enabled — T_A is computed from the Link Budget Sky/Ground/Rain fields below.",
+                    "Απενεργοποιημένο όσο είναι ενεργό το Ισοζύγιο Ζεύξης — η T_A υπολογίζεται από τα πεδία Ουρανού/Εδάφους/Βροχής του Ισοζυγίου παρακάτω.",
+                )
+            )
+        else:
+            self.rain_group.setToolTip("")
+
     def _update_rain_preview(self) -> None:
+        if isinstance(self._block, RxAntennaBlock) and self._block.link_budget_enabled:
+            self.rain_preview_lbl.setText(
+                L(
+                    "Controlled by Downlink Link Budget below.",
+                    "Ελέγχεται από το Ισοζύγιο Ζεύξης παρακάτω.",
+                )
+            )
+            return
         try:
             ta = self._compute_rain_ta()
             self.rain_preview_lbl.setText(f"T<sub>A</sub> = {ta:.2f} K")
@@ -1952,7 +1981,7 @@ class InspectorPanel(QFrame):
             self.rain_preview_lbl.setText(f"{L('Error:', 'Σφάλμα:')} {exc}")
 
     def _on_apply_rain_ta(self) -> None:
-        if not isinstance(self._block, RxAntennaBlock):
+        if not isinstance(self._block, RxAntennaBlock) or self._block.link_budget_enabled:
             return
         ta = self._compute_rain_ta()
         self.ant_temp_spin.setValue(ta)
@@ -1984,11 +2013,13 @@ class InspectorPanel(QFrame):
         self._syncing = True
         try:
             self.ant_temp_spin.setEnabled(not checked)
+            self._sync_rain_helper_state(checked)
             self.ant_power_spin.setEnabled(not checked)
             self._sync_ant_power_display(self._block)
         finally:
             self._syncing = False
         self._refresh_antenna_readout()
+        self._update_rain_preview()
         self._refresh_link_budget_preview()
         self._emit_modified()
 

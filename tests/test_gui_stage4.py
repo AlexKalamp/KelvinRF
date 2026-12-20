@@ -19,6 +19,7 @@ from src.engine import (
 from src.gui import configure_qt_plugins
 from src.gui.main_window import MainWindow
 from src.gui.theme import apply_theme
+from src.i18n import set_language
 
 
 @pytest.fixture(scope="module")
@@ -149,6 +150,84 @@ class TestInspectorPanel:
         assert insp.ant_power_spin.value() == pytest.approx(2.5e-18, rel=1e-6)
         assert ant.signal_power_dbw == pytest.approx(10.0 * math.log10(2.5e-18), abs=1e-3)
         win.close()
+
+    def test_rain_helper_disabled_while_link_budget_enabled(self, qapp: QApplication) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        try:
+            win.load_preset("geo_ku_link_margin")
+            win.show()
+            win.scene.focus_block("ant")
+            qapp.processEvents()
+
+            insp = win.inspector_panel
+            ant = win.scene.topology.get_block("ant")
+            assert ant is not None
+
+            assert insp.link_budget_group.isChecked()
+            assert not insp.ant_temp_spin.isEnabled()
+            assert not insp.rain_group.isEnabled()
+            assert not insp.rain_apply_btn.isEnabled()
+            assert "Link Budget" in insp.rain_preview_lbl.text()
+
+            modified_count = 0
+
+            def _on_modified(*_args) -> None:
+                nonlocal modified_count
+                modified_count += 1
+
+            insp.blockModified.connect(_on_modified)
+            orig_ta = ant.noise_temp_k
+
+            insp.sky_temp_spin.setValue(40.0)
+            insp.rain_loss_spin.setValue(5.0)
+            insp.rain_apply_btn.click()
+            insp._on_apply_rain_ta()
+            insp.ant_temp_spin.setValue(123.45)
+            qapp.processEvents()
+
+            assert ant.noise_temp_k == pytest.approx(orig_ta)
+            assert insp.ant_temp_spin.value() == pytest.approx(orig_ta)
+            assert modified_count == 0
+
+            # Bilingual refresh updates preview and tooltip cleanly
+            win.set_language_mode("el", persist=False)
+            qapp.processEvents()
+            assert "Ισοζύγιο Ζεύξης" in insp.rain_preview_lbl.text()
+            assert "Ισοζύγιο Ζεύξης" in insp.rain_group.toolTip()
+
+            win.set_language_mode("en", persist=False)
+            qapp.processEvents()
+            assert "Link Budget" in insp.rain_preview_lbl.text()
+            assert "Link Budget" in insp.rain_group.toolTip()
+
+            # Turning Link Budget off re-enables Rain Helper and allows applying TA
+            insp.link_budget_group.setChecked(False)
+            qapp.processEvents()
+            assert insp.rain_group.isEnabled()
+            assert insp.rain_apply_btn.isEnabled()
+            assert insp.ant_temp_spin.isEnabled()
+            assert "T<sub>A</sub> =" in insp.rain_preview_lbl.text()
+
+            expected_ta = antenna_temp_with_rain(40.0, 25.0, 5.0, 275.0)
+            insp.rain_apply_btn.click()
+            qapp.processEvents()
+            assert ant.noise_temp_k == pytest.approx(expected_ta, abs=0.05)
+            assert modified_count >= 1
+
+            # Re-enabling Link Budget disables Rain Helper and guards noise_temp_k again
+            applied_ta = ant.noise_temp_k
+            insp.link_budget_group.setChecked(True)
+            qapp.processEvents()
+            assert not insp.rain_group.isEnabled()
+            insp.sky_temp_spin.setValue(120.0)
+            insp._on_apply_rain_ta()
+            qapp.processEvents()
+            assert ant.noise_temp_k == pytest.approx(applied_ta)
+        finally:
+            win.set_language_mode("en", persist=False)
+            set_language("en")
+            win.close()
 
     def test_active_stage_nf_te_bidirectional_and_lna_gain(self, qapp: QApplication) -> None:
         win = MainWindow()
