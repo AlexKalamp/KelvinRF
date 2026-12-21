@@ -380,6 +380,7 @@ def build_stylesheet(mode: str | None = None) -> str:
         background-color: {c["bg_card"]};
         color: {c["text_primary"]};
         border: 1px solid {c["border_strong"]};
+        font-size: 12px;
         selection-background-color: {c["selection_bg"]};
         outline: none;
     }}

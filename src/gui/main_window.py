@@ -532,6 +532,8 @@ class MainWindow(QMainWindow):
             current_pid = self.preset_combo.currentData() if preserve_current else None
             self.preset_combo.clear()
             view = self.preset_combo.view()
+            if view is not None:
+                view.ensurePolished()
             fm = view.fontMetrics() if view is not None else self.preset_combo.fontMetrics()
             max_w = 0
             for info in list_presets():
@@ -542,7 +544,7 @@ class MainWindow(QMainWindow):
                 self.preset_combo.setItemData(idx, tip, Qt.ItemDataRole.ToolTipRole)
                 max_w = max(max_w, fm.horizontalAdvance(label))
             if view is not None:
-                view.setMinimumWidth(min(max(max_w + 48, 280), 840))
+                view.setMinimumWidth(max(max_w + 48, 280))
             if isinstance(current_pid, str):
                 idx = self.preset_combo.findData(current_pid)
                 if idx >= 0:
