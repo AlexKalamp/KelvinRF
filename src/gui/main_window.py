@@ -43,6 +43,7 @@ from src import APP_NAME, APP_VERSION
 from src.engine.calculator import ChainAnalysisResult, StageMetrics, analyze_topology
 from src.engine.models import (
     BlockType,
+    ConnectionKind,
     LocalOscillatorBlock,
     ReceiverBlock,
     ReceiverTopology,
@@ -60,6 +61,7 @@ from src.engine.validator import (
     ValidationReport,
     validate_topology,
 )
+from src.gui.canvas.block_item import GRID_SIZE, PortRole
 from src.gui.canvas.scene import ReceiverCanvasScene
 from src.gui.canvas.view import ReceiverCanvasView
 from src.gui.dialogs import AboutDialog, CircuitMathDialog, FormulaReferenceDialog
@@ -1441,47 +1443,214 @@ class MainWindow(QMainWindow):
             return
         self.load_preset(preset_id)
 
+    def _unrooted_signal_chain(self) -> list[ReceiverBlock]:
+        """Return a linear signal chain of non-antenna, non-LO blocks when no antenna exists."""
+        topo = self.scene.topology
+        stage_blocks = {
+            blk.id: blk
+            for blk in topo.blocks.values()
+            if blk.block_type not in (BlockType.RX_ANTENNA, BlockType.LOCAL_OSCILLATOR)
+        }
+        if not stage_blocks:
+            return []
+
+        outgoing: dict[str, list[str]] = {}
+        has_incoming: set[str] = set()
+        for conn in topo.connections:
+            if conn.kind != ConnectionKind.SIGNAL:
+                continue
+            if conn.source_id in stage_blocks and conn.target_id in stage_blocks:
+                outgoing.setdefault(conn.source_id, []).append(conn.target_id)
+                has_incoming.add(conn.target_id)
+
+        roots = [blk for blk_id, blk in stage_blocks.items() if blk_id not in has_incoming]
+        candidates = roots if roots else list(stage_blocks.values())
+        start = min(candidates, key=lambda b: (b.position[0], b.position[1]))
+
+        chain: list[ReceiverBlock] = []
+        visited: set[str] = set()
+        current: Optional[ReceiverBlock] = start
+        while current is not None and current.id not in visited:
+            visited.add(current.id)
+            chain.append(current)
+            next_blk: Optional[ReceiverBlock] = None
+            for target_id in outgoing.get(current.id, ()):
+                if target_id not in visited and target_id in stage_blocks:
+                    next_blk = stage_blocks[target_id]
+                    break
+            current = next_blk
+        return chain
+
+    def _first_unconnected_lo(self) -> Optional[LocalOscillatorBlock]:
+        topo = self.scene.topology
+        connected_lo_ids = {
+            c.source_id for c in topo.connections if c.kind == ConnectionKind.LO
+        }
+        for blk in topo.blocks.values():
+            if isinstance(blk, LocalOscillatorBlock) and blk.id not in connected_lo_ids:
+                return blk
+        return None
+
+    def _first_mixer_without_lo(
+        self, preferred_order: list[ReceiverBlock]
+    ) -> Optional[ReceiverBlock]:
+        topo = self.scene.topology
+        seen: set[str] = set()
+        for blk in preferred_order:
+            seen.add(blk.id)
+            if blk.block_type == BlockType.MIXER and (
+                topo.get_connected_lo(blk.id, include_disabled=True) is None
+            ):
+                return blk
+        for blk in topo.blocks.values():
+            if blk.id in seen:
+                continue
+            if blk.block_type == BlockType.MIXER and (
+                topo.get_connected_lo(blk.id, include_disabled=True) is None
+            ):
+                return blk
+        return None
+
+    def _position_lo_under_mixer(self, lo_id: str, mixer_id: str) -> None:
+        lo_item = self.scene.block_items.get(lo_id)
+        mix_item = self.scene.block_items.get(mixer_id)
+        if lo_item is None or mix_item is None:
+            return
+        lo_x = (
+            round(
+                (mix_item.pos().x() + (mix_item.width - lo_item.width) / 2.0)
+                / GRID_SIZE
+            )
+            * GRID_SIZE
+        )
+        lo_y = mix_item.pos().y() + 160.0
+        lo_item.set_pos_silently(QPointF(lo_x, lo_y))
+        for wire in self.scene.wire_items.values():
+            wire.update_path()
+
     def _on_quick_add_block(self, block_type: BlockType) -> None:
         """Append a block cleanly via double-click from the left palette."""
         label = f"Add {BLOCK_LABELS.get(block_type, block_type.value)}"
         with self._history_batch(label):
-            chain = self.scene.topology.ordered_signal_chain(include_disabled=True)
+            topo = self.scene.topology
+            chain = topo.ordered_signal_chain(include_disabled=True)
             if block_type == BlockType.LOCAL_OSCILLATOR:
-                # Place below the first Mixer missing an LO if present
-                target_x, target_y = 320.0, 360.0
-                for blk in chain:
-                    if blk.block_type == BlockType.MIXER and (
-                        self.scene.topology.get_connected_lo(blk.id, include_disabled=True) is None
-                    ):
-                        target_x = blk.position[0] + 14.0
-                        target_y = blk.position[1] + 160.0
-                        break
-                self.scene.add_new_block(
-                    block_type, QPointF(target_x, target_y), auto_insert_on_wire=True
-                )
+                target_mixer = self._first_mixer_without_lo(chain)
+                if target_mixer is not None:
+                    created = self.scene.add_new_block(
+                        block_type,
+                        QPointF(
+                            target_mixer.position[0] + 14.0,
+                            target_mixer.position[1] + 160.0,
+                        ),
+                        auto_insert_on_wire=False,
+                    )
+                    self._position_lo_under_mixer(created.id, target_mixer.id)
+                    lo_item = self.scene.block_items.get(created.id)
+                    mix_item = self.scene.block_items.get(target_mixer.id)
+                    if lo_item is not None and mix_item is not None:
+                        lo_out = lo_item.ports.get(PortRole.LO_OUT)
+                        mix_in = mix_item.ports.get(PortRole.LO_IN)
+                        if lo_out is not None and mix_in is not None:
+                            self.scene.connect_ports(lo_out, mix_in)
+                else:
+                    connected_lo_ids = {
+                        c.source_id
+                        for c in topo.connections
+                        if c.kind == ConnectionKind.LO
+                    }
+                    unconn_count = sum(
+                        1
+                        for blk in topo.blocks.values()
+                        if isinstance(blk, LocalOscillatorBlock)
+                        and blk.id not in connected_lo_ids
+                    )
+                    self.scene.add_new_block(
+                        block_type,
+                        QPointF(320.0 + unconn_count * 200.0, 360.0),
+                        auto_insert_on_wire=False,
+                    )
                 return
 
-            if chain:
-                last = chain[-1]
+            if block_type == BlockType.RX_ANTENNA:
+                antennas = topo.get_antennas()
+                if not antennas:
+                    loose_chain = self._unrooted_signal_chain()
+                    if loose_chain:
+                        head = loose_chain[0]
+                        if head.position[0] < 340.0:
+                            dx = round((340.0 - head.position[0]) / GRID_SIZE) * GRID_SIZE
+                            shift_ids: set[str] = {blk.id for blk in loose_chain}
+                            for blk in loose_chain:
+                                if blk.block_type == BlockType.MIXER:
+                                    lo_blk = topo.get_connected_lo(
+                                        blk.id, include_disabled=True
+                                    )
+                                    if lo_blk is not None:
+                                        shift_ids.add(lo_blk.id)
+                            for blk_id in shift_ids:
+                                item = self.scene.block_items.get(blk_id)
+                                if item is not None:
+                                    item.set_pos_silently(
+                                        QPointF(item.pos().x() + dx, item.pos().y())
+                                    )
+                            for wire in self.scene.wire_items.values():
+                                wire.update_path()
+                            ant_pos = QPointF(80.0, head.position[1])
+                        else:
+                            ant_pos = QPointF(head.position[0] - 260.0, head.position[1])
+                        created = self.scene.add_new_block(
+                            block_type, ant_pos, auto_insert_on_wire=False
+                        )
+                        ant_item = self.scene.block_items.get(created.id)
+                        head_item = self.scene.block_items.get(head.id)
+                        if ant_item is not None and head_item is not None:
+                            src_p = ant_item.ports.get(PortRole.SIGNAL_OUT)
+                            dst_p = head_item.ports.get(PortRole.SIGNAL_IN)
+                            if src_p is not None and dst_p is not None:
+                                self.scene.connect_ports(src_p, dst_p)
+                    else:
+                        self.scene.add_new_block(
+                            block_type, QPointF(80.0, 200.0), auto_insert_on_wire=False
+                        )
+                else:
+                    self.scene.add_new_block(
+                        block_type,
+                        QPointF(80.0, 200.0 + len(antennas) * 160.0),
+                        auto_insert_on_wire=False,
+                    )
+                return
+
+            active_chain = chain if chain else self._unrooted_signal_chain()
+            if active_chain:
+                last = active_chain[-1]
                 new_pos = QPointF(last.position[0] + 260.0, last.position[1])
                 created = self.scene.add_new_block(
                     block_type, new_pos, auto_insert_on_wire=False
                 )
-                # Wire onto tail of chain automatically when appending a stage block
-                if block_type != BlockType.RX_ANTENNA:
-                    src_item = self.scene.block_items.get(last.id)
-                    dst_item = self.scene.block_items.get(created.id)
-                    if src_item is not None and dst_item is not None:
-                        from src.gui.canvas.block_item import PortRole
-
-                        src_p = src_item.ports.get(PortRole.SIGNAL_OUT)
-                        dst_p = dst_item.ports.get(PortRole.SIGNAL_IN)
-                        if src_p is not None and dst_p is not None:
-                            self.scene.connect_ports(src_p, dst_p)
+                src_item = self.scene.block_items.get(last.id)
+                dst_item = self.scene.block_items.get(created.id)
+                if src_item is not None and dst_item is not None:
+                    src_p = src_item.ports.get(PortRole.SIGNAL_OUT)
+                    dst_p = dst_item.ports.get(PortRole.SIGNAL_IN)
+                    if src_p is not None and dst_p is not None:
+                        self.scene.connect_ports(src_p, dst_p)
             else:
-                self.scene.add_new_block(
+                created = self.scene.add_new_block(
                     block_type, QPointF(80.0, 200.0), auto_insert_on_wire=False
                 )
+
+            if block_type == BlockType.MIXER:
+                lo_blk = self._first_unconnected_lo()
+                if lo_blk is not None:
+                    self._position_lo_under_mixer(lo_blk.id, created.id)
+                    lo_item = self.scene.block_items.get(lo_blk.id)
+                    mix_item = self.scene.block_items.get(created.id)
+                    if lo_item is not None and mix_item is not None:
+                        lo_out = lo_item.ports.get(PortRole.LO_OUT)
+                        mix_in = mix_item.ports.get(PortRole.LO_IN)
+                        if lo_out is not None and mix_in is not None:
+                            self.scene.connect_ports(lo_out, mix_in)
 
     def _on_auto_layout(self) -> None:
         self.scene.auto_layout()

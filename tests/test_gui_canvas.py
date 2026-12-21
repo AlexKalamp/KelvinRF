@@ -141,6 +141,140 @@ class TestInteractiveCanvasOperations:
         assert first_wire.connection_id not in sc.wire_items
         win.close()
 
+    def test_quick_add_out_of_order_wires_lna_and_lo_and_undo(
+        self, qapp: QApplication
+    ) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        try:
+            # 1. Exact Issue #14 sequence: LNA -> Antenna -> LO -> Mixer -> IF
+            win.new_empty_topology()
+            qapp.processEvents()
+            for btype in (
+                BlockType.LNA,
+                BlockType.RX_ANTENNA,
+                BlockType.LOCAL_OSCILLATOR,
+                BlockType.MIXER,
+                BlockType.IF_AMPLIFIER,
+            ):
+                win.palette_panel.blockQuickAddRequested.emit(btype)
+                qapp.processEvents()
+
+            topo = win.scene.topology
+            chain = topo.ordered_signal_chain()
+            assert [b.block_type for b in chain] == [
+                BlockType.RX_ANTENNA,
+                BlockType.LNA,
+                BlockType.MIXER,
+                BlockType.IF_AMPLIFIER,
+            ]
+            ant, lna, mix, if_amp = chain
+            connected_lo = topo.get_connected_lo(mix.id)
+            assert connected_lo is not None
+            assert ant.position[0] < lna.position[0] < mix.position[0] < if_amp.position[0]
+            positions = {b.position for b in topo.blocks.values()}
+            assert len(positions) == len(topo.blocks)
+            assert win.last_report is not None and win.last_report.is_valid
+            assert win.last_analysis is not None
+
+            # Undo twice: removes IF, then Mixer (leaving LO unconnected and chain [Antenna, LNA])
+            win.act_undo.trigger()
+            qapp.processEvents()
+            assert [b.block_type for b in win.scene.topology.ordered_signal_chain()] == [
+                BlockType.RX_ANTENNA,
+                BlockType.LNA,
+                BlockType.MIXER,
+            ]
+            win.act_undo.trigger()
+            qapp.processEvents()
+            assert [b.block_type for b in win.scene.topology.ordered_signal_chain()] == [
+                BlockType.RX_ANTENNA,
+                BlockType.LNA,
+            ]
+            assert not any(
+                c.kind == ConnectionKind.LO for c in win.scene.topology.connections
+            )
+
+            # Redo twice restores the full chain and LO connection
+            win.act_redo.trigger()
+            win.act_redo.trigger()
+            qapp.processEvents()
+            redo_chain = win.scene.topology.ordered_signal_chain()
+            assert [b.block_type for b in redo_chain] == [
+                BlockType.RX_ANTENNA,
+                BlockType.LNA,
+                BlockType.MIXER,
+                BlockType.IF_AMPLIFIER,
+            ]
+            assert win.scene.topology.get_connected_lo(redo_chain[2].id) is not None
+
+            # 2. Additional order: LNA -> Cable -> Antenna -> Mixer -> LO
+            win.new_empty_topology()
+            qapp.processEvents()
+            for btype in (
+                BlockType.LNA,
+                BlockType.CABLE,
+                BlockType.RX_ANTENNA,
+                BlockType.MIXER,
+                BlockType.LOCAL_OSCILLATOR,
+            ):
+                win.palette_panel.blockQuickAddRequested.emit(btype)
+                qapp.processEvents()
+
+            chain2 = win.scene.topology.ordered_signal_chain()
+            assert [b.block_type for b in chain2] == [
+                BlockType.RX_ANTENNA,
+                BlockType.LNA,
+                BlockType.CABLE,
+                BlockType.MIXER,
+            ]
+            assert [b.position[0] for b in chain2] == sorted(b.position[0] for b in chain2)
+            assert len({b.position[0] for b in chain2}) == 4
+            assert win.scene.topology.get_connected_lo(chain2[3].id) is not None
+
+            # 3. Pre-antenna: Mixer -> LO -> Antenna
+            win.new_empty_topology()
+            qapp.processEvents()
+            win.palette_panel.blockQuickAddRequested.emit(BlockType.MIXER)
+            win.palette_panel.blockQuickAddRequested.emit(BlockType.LOCAL_OSCILLATOR)
+            qapp.processEvents()
+            pre_mix = next(
+                b for b in win.scene.topology.blocks.values() if b.block_type == BlockType.MIXER
+            )
+            pre_lo = win.scene.topology.get_connected_lo(pre_mix.id)
+            assert pre_lo is not None
+
+            win.palette_panel.blockQuickAddRequested.emit(BlockType.RX_ANTENNA)
+            qapp.processEvents()
+            chain3 = win.scene.topology.ordered_signal_chain()
+            assert [b.block_type for b in chain3] == [
+                BlockType.RX_ANTENNA,
+                BlockType.MIXER,
+            ]
+            assert chain3[0].position[0] < chain3[1].position[0]
+            assert win.scene.topology.get_connected_lo(chain3[1].id) is not None
+            assert len({b.position for b in win.scene.topology.blocks.values()}) == 3
+            assert win.last_report is not None and win.last_report.is_valid
+
+            # 4. Symmetric drag-and-drop Mixer near an unconnected LO
+            win.new_empty_topology()
+            sc = win.scene
+            lo = sc.add_new_block(
+                BlockType.LOCAL_OSCILLATOR,
+                QPointF(320.0, 360.0),
+                auto_insert_on_wire=False,
+            )
+            mix_drop = sc.add_new_block(
+                BlockType.MIXER,
+                QPointF(306.0, 200.0),
+                auto_insert_on_wire=True,
+            )
+            qapp.processEvents()
+            connected = sc.topology.get_connected_lo(mix_drop.id)
+            assert connected is not None and connected.id == lo.id
+        finally:
+            win.close()
+
 
 class TestDiagnosticCanvasOverlays:
     def test_faulty_lna_after_if_visual_overlay(self, qapp: QApplication) -> None:

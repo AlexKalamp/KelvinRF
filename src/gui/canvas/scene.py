@@ -266,6 +266,40 @@ class ReceiverCanvasScene(QGraphicsScene):
                     best_mixer_item.ports[PortRole.LO_IN],
                 )
 
+        # Auto-connect Mixer when dropped close to an unconnected LO
+        if auto_insert_on_wire and block_type == BlockType.MIXER:
+            connected_lo_ids = {
+                c.source_id
+                for c in self.topology.connections
+                if c.kind == ConnectionKind.LO
+            }
+            lo_in_pos = item.ports[PortRole.LO_IN].scenePos()
+            best_lo_item: Optional[BlockGraphicsItem] = None
+            best_dist = 140.0
+            for candidate in self.block_items.values():
+                if not isinstance(candidate.block, LocalOscillatorBlock):
+                    continue
+                if candidate.block.id in connected_lo_ids:
+                    continue
+                lo_out_pos = candidate.ports[PortRole.LO_OUT].scenePos()
+                lo_center = QPointF(
+                    candidate.pos().x() + candidate.width / 2.0,
+                    candidate.pos().y() + candidate.height / 2.0,
+                )
+                dist = min(
+                    math.hypot(lo_in_pos.x() - lo_out_pos.x(), lo_in_pos.y() - lo_out_pos.y()),
+                    math.hypot(lo_in_pos.x() - lo_center.x(), lo_in_pos.y() - lo_center.y()),
+                )
+                if dist <= best_dist:
+                    best_dist = dist
+                    best_lo_item = candidate
+
+            if best_lo_item is not None:
+                self._connect_ports_internal(
+                    best_lo_item.ports[PortRole.LO_OUT],
+                    item.ports[PortRole.LO_IN],
+                )
+
         self.clearSelection()
         item.setSelected(True)
         self.topologyChanged.emit()
