@@ -128,6 +128,55 @@ class TestTheoryAndInverseSolvers:
         assert not res_absurd.is_feasible
         assert res_absurd.max_allowed_lna_nf_db is None
 
+    def test_scenario_3_signed_db_and_noiseless_baseline_edge_cases(self) -> None:
+        # Noisy LNA worse than baseline -> negative ceiling formatted without double sign
+        res_noisy = solve_lna_gain_sizing(lna_nf_db=25.0)
+        assert not res_noisy.is_feasible
+        assert res_noisy.max_achievable_delta_snr_db == pytest.approx(-5.014, abs=0.01)
+        assert res_noisy.infeasibility_reason is not None
+        assert "+-" not in res_noisy.infeasibility_reason
+        assert "-5.01 dB" in res_noisy.infeasibility_reason
+        assert all("+-" not in step for step in res_noisy.steps)
+
+        # Ideal noiseless baseline with ideal 0 dB NF LNA -> no "+inf" ceiling comparison
+        res_ideal = solve_lna_gain_sizing(
+            antenna_temp_k=0.0,
+            line_loss_db=0.0,
+            rx_nf_db=0.0,
+            lna_nf_db=0.0,
+        )
+        assert not res_ideal.is_feasible
+        assert res_ideal.max_achievable_delta_snr_db == 0.0
+        assert res_ideal.infeasibility_reason is not None
+        assert "+inf" not in res_ideal.infeasibility_reason
+        assert "+-" not in res_ideal.infeasibility_reason
+        assert "0.00 K" in res_ideal.infeasibility_reason
+        assert "noiseless" in res_ideal.infeasibility_reason.lower()
+        assert all("+inf" not in step for step in res_ideal.steps)
+
+        # Ideal noiseless baseline with noisy LNA -> no math domain error
+        res_ideal_noisy_lna = solve_lna_gain_sizing(
+            antenna_temp_k=0.0,
+            line_loss_db=0.0,
+            rx_nf_db=0.0,
+            lna_nf_db=2.0,
+        )
+        assert not res_ideal_noisy_lna.is_feasible
+        assert res_ideal_noisy_lna.max_achievable_delta_snr_db == -math.inf
+        assert res_ideal_noisy_lna.infeasibility_reason is not None
+        assert "+-" not in res_ideal_noisy_lna.infeasibility_reason
+        assert "+inf" not in res_ideal_noisy_lna.infeasibility_reason
+
+        # Zero antenna temp + noiseless LNA with noisy baseline -> feasible with +∞ dB ceiling
+        res_inf_ceiling = solve_lna_gain_sizing(
+            antenna_temp_k=0.0,
+            lna_nf_db=0.0,
+        )
+        assert res_inf_ceiling.is_feasible
+        assert res_inf_ceiling.max_achievable_delta_snr_db == math.inf
+        assert "+∞ dB" in res_inf_ceiling.steps[-1]
+        assert "+inf" not in res_inf_ceiling.steps[-1]
+
     def test_sweep_lna_gain_vs_snr(self) -> None:
         sweep = sweep_lna_gain_vs_snr(
             gain_db_values=[0.0, 5.1322, 10.0, 20.0, 30.0],

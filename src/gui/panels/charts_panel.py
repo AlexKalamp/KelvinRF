@@ -796,12 +796,13 @@ class ChartsPanel(QWidget):
                 label=rf"$\Delta\mathrm{{SNR}}$ {L('vs. No-', 'έναντι Χωρίς ')}{stage_tag}",
             )
             if math.isfinite(max_dsnr):
+                max_dsnr_disp = 0.0 if max_dsnr == 0.0 else max_dsnr
                 ax2.axhline(
                     max_dsnr,
                     linestyle="--",
                     linewidth=1.4,
                     color=COLORS["kpi_purple"],
-                    label=f"{L('Ceiling', 'Όριο')} (+{max_dsnr:.2f} dB)",
+                    label=f"{L('Ceiling', 'Όριο')} ({max_dsnr_disp:+.2f} dB)",
                 )
             if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
                 og = float(sweep["orig_gain_db"])

@@ -11,6 +11,7 @@ from src.gui import configure_qt_plugins
 from src.gui.canvas.block_item import PortRole
 from src.gui.main_window import MainWindow
 from src.gui.theme import apply_theme
+from src.i18n import set_language
 
 
 @pytest.fixture(scope="module")
@@ -217,3 +218,91 @@ class TestScenariosPanel:
         assert sp.s3_load_solved_btn.isEnabled()
 
         win.close()
+
+    def test_scenario_3_double_sign_noiseless_baseline_and_chart_ceiling(
+        self, qapp: QApplication
+    ) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        try:
+            sp = win.scenarios_panel
+            sp.scenario_tabs.setCurrentIndex(2)
+            qapp.processEvents()
+
+            # High-NF LNA gives negative ceiling without "+-" double sign
+            sp.s3_lna_nf_spin.setValue(25.0)
+            sp.s3_solve_btn.click()
+            qapp.processEvents()
+            summary = sp.s3_summary_lbl.text()
+            steps_html = sp.s3_steps_text.toHtml()
+            assert "INFEASIBLE TARGET" in summary
+            assert "-5.01 dB" in summary
+            assert "+-" not in summary
+            assert "+-" not in steps_html
+            assert '<img src="data:image/png;base64,' in steps_html
+            assert "<div class='eq-line'><code>" not in steps_html
+
+            # Ideal noiseless baseline (0 K) with 0 dB NF LNA -> no "+∞" / "+inf" ceiling comparison
+            sp.s3_ta_spin.setValue(0.0)
+            sp.s3_line_loss_spin.setValue(0.0)
+            sp.s3_rx_nf_spin.setValue(0.0)
+            sp.s3_lna_nf_spin.setValue(0.0)
+            sp.s3_solve_btn.click()
+            qapp.processEvents()
+            summary_0k = sp.s3_summary_lbl.text()
+            html_0k = sp.s3_steps_text.toHtml()
+            assert "INFEASIBLE TARGET" in summary_0k
+            assert "&gt; +∞" not in summary_0k
+            assert "+inf" not in summary_0k
+            assert "+-" not in summary_0k
+            assert "+inf" not in html_0k
+            assert "+-" not in html_0k
+            assert '<img src="data:image/png;base64,' in html_0k
+            assert "<div class='eq-line'><code>" not in html_0k
+
+            # Ideal noiseless baseline (0 K) with noisy LNA -> clean infeasible card, no math domain error
+            sp.s3_lna_nf_spin.setValue(2.0)
+            sp.s3_solve_btn.click()
+            qapp.processEvents()
+            summary_0k_noisy = sp.s3_summary_lbl.text()
+            assert "INFEASIBLE TARGET" in summary_0k_noisy
+            assert "Input Error" not in summary_0k_noisy
+            assert "math domain error" not in summary_0k_noisy
+
+            # Greek language mode renders cleanly without "+-" or "+inf"
+            win.set_language_mode("el", persist=False)
+            sp.s3_lna_nf_spin.setValue(0.0)
+            sp.s3_solve_btn.click()
+            qapp.processEvents()
+            el_summary_0k = sp.s3_summary_lbl.text()
+            assert "ΑΝΕΦΙΚΤΟΣ ΣΤΟΧΟΣ" in el_summary_0k
+            assert "+inf" not in el_summary_0k
+            assert "+-" not in el_summary_0k
+
+            sp.s3_reset_btn.click()
+            sp.s3_lna_nf_spin.setValue(25.0)
+            sp.s3_solve_btn.click()
+            qapp.processEvents()
+            el_summary_neg = sp.s3_summary_lbl.text()
+            assert "ΑΝΕΦΙΚΤΟΣ ΣΤΟΧΟΣ" in el_summary_neg
+            assert "-5.01 dB" in el_summary_neg
+            assert "+-" not in el_summary_neg
+
+            # ChartsPanel View 2 ceiling label must not show "+-" when LNA is noisier than downstream chain
+            win.set_language_mode("en", persist=False)
+            win.load_preset("single_conv_no_lna")
+            win.bottom_tabs.setCurrentIndex(2)
+            cp = win.charts_panel
+            cp.chart_combo.setCurrentIndex(2)
+            cp.hyp_lna_nf_spin.setValue(25.0)
+            qapp.processEvents()
+            ax2 = cp.figure.axes[1]
+            legend_texts = [t.get_text() for t in ax2.get_legend().get_texts()]
+            ceiling_texts = [t for t in legend_texts if "Ceiling" in t]
+            assert ceiling_texts
+            assert all("+-" not in t for t in ceiling_texts)
+            assert any("-" in t and "dB" in t for t in ceiling_texts)
+        finally:
+            win.set_language_mode("en", persist=False)
+            set_language("en")
+            win.close()

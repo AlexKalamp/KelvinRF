@@ -34,6 +34,17 @@ from .models import (
 )
 
 
+def _fmt_db(val: float, decimals: int = 2, *, signed: bool = False) -> str:
+    if math.isnan(val):
+        return "NaN dB"
+    if math.isinf(val):
+        return "+∞ dB" if val > 0.0 else "-∞ dB"
+    if val == 0.0:
+        val = 0.0
+    spec = f"+.{decimals}f" if signed else f".{decimals}f"
+    return f"{format(val, spec)} dB"
+
+
 @dataclass(frozen=True)
 class CascadedStageSpec:
     """Input specification for one stage in Scenario 1 (Cascaded Stages)."""
@@ -603,7 +614,16 @@ def solve_lna_gain_sizing(
     t_sys0 = baseline.t_sys_k
     t_sys_min = antenna_temp_k + lna_temp_k
 
-    if t_sys_min > 0.0:
+    if t_sys0 <= 0.0:
+        if t_sys_min <= 0.0:
+            max_achievable_delta_snr_db = 0.0
+            max_achievable_snr_out_db = math.inf
+        else:
+            max_achievable_delta_snr_db = -math.inf
+            max_achievable_snr_out_db = linear_to_db(
+                signal_power_w / (K_BOLTZMANN * t_sys_min * bandwidth_hz)
+            )
+    elif t_sys_min > 0.0:
         max_achievable_delta_snr_db = 10.0 * math.log10(t_sys0 / t_sys_min)
         max_achievable_snr_out_db = baseline.snr_out_db + max_achievable_delta_snr_db
     else:
@@ -620,6 +640,9 @@ def solve_lna_gain_sizing(
         target_fcomp_linear = temp_to_factor(target_tcomp_k)
         target_nf_comp_db = temp_to_nf_db(target_tcomp_k)
 
+    target_str = _fmt_db(target_delta_snr_db, signed=True)
+    ceil_str = _fmt_db(max_achievable_delta_snr_db, signed=True)
+
     steps = [
         L(
             "Step 1 — Baseline (Lossy Line + Receiver without LNA):",
@@ -627,10 +650,10 @@ def solve_lna_gain_sizing(
         ),
         f"  F_comp0 = {baseline.f_comp_linear:.3f} ({baseline.nf_comp_db:.2f} dB), "
         f"T_comp0 = {t_comp0:.2f} K, T_sys0 = {t_sys0:.2f} K",
-        f"  SNR_out0 = {baseline.snr_out_db:.2f} dB",
+        f"  SNR_out0 = {_fmt_db(baseline.snr_out_db)}",
         L(
-            f"Step 2 — Target performance (+{target_delta_snr_db:.2f} dB -> {target_snr_out_db:.2f} dB):",
-            f"Βήμα 2 — Επίδοση Στόχος (+{target_delta_snr_db:.2f} dB -> {target_snr_out_db:.2f} dB):",
+            f"Step 2 — Target performance ({target_str} -> {_fmt_db(target_snr_out_db)}):",
+            f"Βήμα 2 — Επίδοση Στόχος ({target_str} -> {_fmt_db(target_snr_out_db)}):",
         ),
         f"  Required T_sys(target) = {target_tsys_k:.2f} K, "
         f"T_comp(target) = {target_tcomp_k:.2f} K",
@@ -682,11 +705,30 @@ def solve_lna_gain_sizing(
         steps.append(
             L(
                 f"Step 4 — Verification with LNA: T_sys = {with_lna_analysis.t_sys_k:.2f} K, "
-                f"SNR_out = {with_lna_analysis.snr_out_db:.2f} dB "
-                f"(ceiling as G_LNA -> inf is +{max_achievable_delta_snr_db:.2f} dB)",
+                f"SNR_out = {_fmt_db(with_lna_analysis.snr_out_db)} "
+                f"(ceiling as G_LNA -> inf is {ceil_str})",
                 f"Βήμα 4 — Επαλήθευση με LNA: T_sys = {with_lna_analysis.t_sys_k:.2f} K, "
-                f"SNR_out = {with_lna_analysis.snr_out_db:.2f} dB "
-                f"(ανώτατο όριο για G_LNA -> άπειρο: +{max_achievable_delta_snr_db:.2f} dB)",
+                f"SNR_out = {_fmt_db(with_lna_analysis.snr_out_db)} "
+                f"(ανώτατο όριο για G_LNA -> άπειρο: {ceil_str})",
+            )
+        )
+    elif t_sys0 <= 0.0:
+        max_allowed_lna_nf_db = None
+        infeasibility_reason = L(
+            f"Baseline chain is already ideal/noiseless (T_sys0 = 0.00 K, SNR_out0 = +∞ dB); "
+            f"a finite target improvement of {target_str} is undefined.",
+            f"Η αρχική αλυσίδα είναι ήδη ιδανικά αθόρυβη (T_sys0 = 0.00 K, SNR_out0 = +∞ dB)· "
+            f"δεν ορίζεται πεπερασμένος στόχος βελτίωσης {target_str}.",
+        )
+        if t_sys_min > 0.0:
+            infeasibility_reason += L(
+                f" Adding an LNA with NF_LNA = {lna_nf_db:.2f} dB (Te_LNA = {lna_temp_k:.2f} K) introduces noise above 0 K.",
+                f" Η προσθήκη LNA με NF_LNA = {lna_nf_db:.2f} dB (Te_LNA = {lna_temp_k:.2f} K) εισάγει θόρυβο πάνω από 0 K.",
+            )
+        steps.append(
+            L(
+                f"Step 3 — Infeasible Target: {infeasibility_reason}",
+                f"Βήμα 3 — Ανέφικτος Στόχος: {infeasibility_reason}",
             )
         )
     else:
@@ -694,25 +736,31 @@ def solve_lna_gain_sizing(
         if max_allowed_temp > 0.0:
             max_allowed_lna_nf_db = temp_to_nf_db(max_allowed_temp)
             nf_hint = L(
-                f"To achieve +{target_delta_snr_db:.2f} dB with finite gain, "
+                f"To achieve {target_str} with finite gain, "
                 f"LNA NF must be strictly below {max_allowed_lna_nf_db:.2f} dB.",
-                f"Για επίτευξη +{target_delta_snr_db:.2f} dB με πεπερασμένο κέρδος, "
+                f"Για επίτευξη {target_str} με πεπερασμένο κέρδος, "
                 f"το NF του LNA πρέπει να είναι αυστηρά κάτω από {max_allowed_lna_nf_db:.2f} dB.",
             )
         else:
             nf_hint = L(
-                f"Even an ideal noiseless LNA (0 dB NF) cannot achieve +{target_delta_snr_db:.2f} dB "
+                f"Even an ideal noiseless LNA (0 dB NF) cannot achieve {target_str} "
                 f"because target T_sys ({target_tsys_k:.2f} K) <= TA ({antenna_temp_k:.2f} K).",
-                f"Ακόμη και ιδανικός αθόρυβος LNA (0 dB NF) δεν πετυχαίνει +{target_delta_snr_db:.2f} dB, "
+                f"Ακόμη και ιδανικός αθόρυβος LNA (0 dB NF) δεν πετυχαίνει {target_str}, "
                 f"διότι το T_sys(target) ({target_tsys_k:.2f} K) <= TA ({antenna_temp_k:.2f} K).",
             )
 
+        reaches_or_exceeds = (
+            target_delta_snr_db <= max_achievable_delta_snr_db
+            or target_str == ceil_str
+        )
+        en_verb = "reaches/exceeds" if reaches_or_exceeds else "exceeds"
+        el_verb = "φτάνει/υπερβαίνει" if reaches_or_exceeds else "υπερβαίνει"
         infeasibility_reason = L(
-            f"Target improvement of +{target_delta_snr_db:.2f} dB exceeds the physical ceiling "
-            f"of +{max_achievable_delta_snr_db:.2f} dB for NF_LNA = {lna_nf_db:.2f} dB "
+            f"Target improvement of {target_str} {en_verb} the physical ceiling "
+            f"of {ceil_str} for NF_LNA = {lna_nf_db:.2f} dB "
             f"(T_sys_min = TA + Te_LNA = {t_sys_min:.2f} K >= T_sys_target = {target_tsys_k:.2f} K). ",
-            f"Η επιθυμητή βελτίωση +{target_delta_snr_db:.2f} dB υπερβαίνει το φυσικό όριο "
-            f"+{max_achievable_delta_snr_db:.2f} dB για NF_LNA = {lna_nf_db:.2f} dB "
+            f"Η επιθυμητή βελτίωση {target_str} {el_verb} το φυσικό όριο "
+            f"{ceil_str} για NF_LNA = {lna_nf_db:.2f} dB "
             f"(T_sys_min = TA + Te_LNA = {t_sys_min:.2f} K >= T_sys_target = {target_tsys_k:.2f} K). ",
         ) + nf_hint
         steps.append(

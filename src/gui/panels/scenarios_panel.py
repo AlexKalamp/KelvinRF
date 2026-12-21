@@ -57,6 +57,8 @@ def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
         return "NaN"
     if math.isinf(val):
         return ("+∞" if signed else "∞") if val > 0 else "-∞"
+    if val == 0.0:
+        val = 0.0
     spec = f"+.{decimals}f" if signed else f".{decimals}f"
     return format(val, spec)
 
@@ -1078,7 +1080,7 @@ class ScenariosPanel(QWidget):
                 + "</div>"
             ),
             (
-                f"<div class='step-card'><div class='step-title'>{L('Step 2 — Target Performance', 'Βήμα 2 — Στόχος Απόδοσης')} (+{res.target_delta_snr_db:.2f} dB → {res.target_snr_out_db:.2f} dB)</div>"
+                f"<div class='step-card'><div class='step-title'>{L('Step 2 — Target Performance', 'Βήμα 2 — Στόχος Απόδοσης')} ({_fmt(res.target_delta_snr_db, 2, signed=True)} dB → {_fmt(res.target_snr_out_db)} dB)</div>"
                 + _eq_html(
                     rf"T_{{\mathrm{{sys,target}}}} = \frac{{T_{{\mathrm{{sys}},0}}}}{{10^{{{latex_num(res.target_delta_snr_db)}/10}}}} = {latex_num(res.target_tsys_k)}\ \mathrm{{K}},\quad "
                     rf"T_{{\mathrm{{comp,target}}}} = T_{{\mathrm{{sys,target}}}} - T_A = {latex_num(res.target_tcomp_k)}\ \mathrm{{K}}",
@@ -1125,9 +1127,21 @@ class ScenariosPanel(QWidget):
                 + _eq_html(
                     rf"T_{{\mathrm{{sys}}}} = {latex_num(w.t_sys_k)}\ \mathrm{{K}},\quad "
                     rf"\mathrm{{SNR}}_{{\mathrm{{out}}}} = {latex_num(w.snr_out_db)}\ \mathrm{{dB}},\quad "
-                    rf"\Delta\mathrm{{SNR}}_{{\max}}\ (G_{{\mathrm{{LNA}}}} \to \infty) = +{latex_num(res.max_achievable_delta_snr_db)}\ \mathrm{{dB}}",
+                    rf"\Delta\mathrm{{SNR}}_{{\max}}\ (G_{{\mathrm{{LNA}}}} \to \infty) = {latex_num(res.max_achievable_delta_snr_db, signed=True)}\ \mathrm{{dB}}",
                     f"T_sys = {w.t_sys_k:.2f} K, SNR_out = {w.snr_out_db:.2f} dB",
                 )
+                + "</div>"
+            )
+        elif b.t_sys_k <= 0.0:
+            cards.append(
+                "<div class='step-card step-card-err'>"
+                f"<div class='step-title step-title-err'>{L('Step 3 — Infeasible Target (Ideal Noiseless Baseline)', 'Βήμα 3 — Ανέφικτος Στόχος (Ιδανικά Αθόρυβη Βάση)')}</div>"
+                + _eq_html(
+                    rf"T_{{\mathrm{{sys}},0}} = 0\ \mathrm{{K}},\quad \mathrm{{SNR}}_{{\mathrm{{out}},0}} = +\infty\ \mathrm{{dB}},\quad "
+                    rf"T_{{\mathrm{{sys,min}}}} = T_A + T_{{e,\mathrm{{LNA}}}} = {latex_num(t_sys_min)}\ \mathrm{{K}}",
+                    f"T_sys,0 = 0 K, SNR_out,0 = +∞ dB, T_sys,min = {t_sys_min:.2f} K",
+                )
+                + f"<div class='step-note'>{html.escape(res.infeasibility_reason or '')}</div>"
                 + "</div>"
             )
         else:
@@ -1139,8 +1153,8 @@ class ScenariosPanel(QWidget):
                     f"T_sys,min = {t_sys_min:.2f} K >= T_sys,target = {res.target_tsys_k:.2f} K",
                 )
                 + _eq_html(
-                    rf"\Delta\mathrm{{SNR}}_{{\max}} = 10\log_{{10}}\!\left(\frac{{T_{{\mathrm{{sys}},0}}}}{{T_{{\mathrm{{sys,min}}}}}}\right) = +{latex_num(res.max_achievable_delta_snr_db)}\ \mathrm{{dB}}",
-                    f"Max Delta SNR = +{res.max_achievable_delta_snr_db:.2f} dB",
+                    rf"\Delta\mathrm{{SNR}}_{{\max}} = 10\log_{{10}}\!\left(\frac{{T_{{\mathrm{{sys}},0}}}}{{T_{{\mathrm{{sys,min}}}}}}\right) = {latex_num(res.max_achievable_delta_snr_db, signed=True)}\ \mathrm{{dB}}",
+                    f"Max Delta SNR = {_fmt(res.max_achievable_delta_snr_db, 2, signed=True)} dB",
                 )
                 + f"<div class='step-note'>{html.escape(res.infeasibility_reason or '')}</div>"
                 + "</div>"
@@ -1181,8 +1195,8 @@ class ScenariosPanel(QWidget):
                 f"<b>{L('FEASIBLE', 'ΕΦΙΚΤΟ')}</b> · {L('Required LNA Gain =', 'Απαιτούμενη Απολαβή LNA =')} <b>{res.required_lna_gain_db:.2f} dB</b> "
                 f"({res.required_lna_gain_linear:.3g} {lin_word})<br>"
                 f"{L('Baseline', 'Βάση')} SNR<sub>out</sub> = {_fmt(res.baseline.snr_out_db)} dB → "
-                f"{L('Target', 'Στόχος')} = {_fmt(res.target_snr_out_db)} dB (+{res.target_delta_snr_db:.2f} dB) &nbsp;|&nbsp; "
-                f"{L('Physical Ceiling =', 'Φυσικό Όριο =')} +{_fmt(res.max_achievable_delta_snr_db)} dB"
+                f"{L('Target', 'Στόχος')} = {_fmt(res.target_snr_out_db)} dB ({_fmt(res.target_delta_snr_db, 2, signed=True)} dB) &nbsp;|&nbsp; "
+                f"{L('Physical Ceiling =', 'Φυσικό Όριο =')} {_fmt(res.max_achievable_delta_snr_db, 2, signed=True)} dB"
             )
         else:
             self.s3_status_card.setStyleSheet(
@@ -1190,11 +1204,28 @@ class ScenariosPanel(QWidget):
                 f"border: 1px solid {COLORS['error']}; border-radius: 7px; }}"
             )
             self.s3_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
-            self.s3_summary_lbl.setText(
-                f"<b>{L('INFEASIBLE TARGET', 'ΑΝΕΦΙΚΤΟΣ ΣΤΟΧΟΣ')}</b> (+{res.target_delta_snr_db:.2f} dB &gt; "
-                f"+{_fmt(res.max_achievable_delta_snr_db)} dB {L('ceiling', 'όριο')})<br>"
-                f"{html.escape(res.infeasibility_reason or '')}"
-            )
+            if res.baseline.t_sys_k <= 0.0:
+                self.s3_summary_lbl.setText(
+                    f"<b>{L('INFEASIBLE TARGET', 'ΑΝΕΦΙΚΤΟΣ ΣΤΟΧΟΣ')}</b> "
+                    f"({L('baseline is already noiseless: T<sub>sys,0</sub> = 0 K', 'η βάση είναι ήδη αθόρυβη: T<sub>sys,0</sub> = 0 K')})<br>"
+                    f"{html.escape(res.infeasibility_reason or '')}"
+                )
+            else:
+                target_str = _fmt(res.target_delta_snr_db, 2, signed=True)
+                ceil_str = _fmt(res.max_achievable_delta_snr_db, 2, signed=True)
+                cmp_op = (
+                    "&gt;"
+                    if (
+                        res.target_delta_snr_db > res.max_achievable_delta_snr_db
+                        and target_str != ceil_str
+                    )
+                    else "&ge;"
+                )
+                self.s3_summary_lbl.setText(
+                    f"<b>{L('INFEASIBLE TARGET', 'ΑΝΕΦΙΚΤΟΣ ΣΤΟΧΟΣ')}</b> ({target_str} dB {cmp_op} "
+                    f"{ceil_str} dB {L('ceiling', 'όριο')})<br>"
+                    f"{html.escape(res.infeasibility_reason or '')}"
+                )
 
         self.s3_steps_text.setHtml(self._render_s3_derivation_html(res))
 
