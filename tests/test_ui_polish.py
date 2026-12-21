@@ -6,7 +6,7 @@ import pathlib
 import re
 import warnings
 
-from PySide6.QtWidgets import QApplication, QGroupBox, QScrollArea, QWidget
+from PySide6.QtWidgets import QApplication, QGroupBox, QScrollArea, QToolBar, QWidget
 import pytest
 
 from src.engine.models import BlockType
@@ -259,3 +259,60 @@ class TestUiPolish:
         finally:
             win.set_language_mode("en", persist=False)
             set_language("en")
+            win.close()
+
+    def test_preset_dropdown_hint_banner_and_toolbar_fit_1080p_125pct(
+        self, qapp: QApplication
+    ) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        try:
+            win.show()
+            tb = win.findChild(QToolBar)
+            assert tb is not None
+            for size in ((1420, 824), (1536, 864)):
+                win.resize(*size)
+                for preset_id in ("single_conv_with_lna", "demo_faulty_lna_after_if"):
+                    win.load_preset(preset_id)
+                    for lang in ("en", "el"):
+                        win.set_language_mode(lang, persist=False)
+                        qapp.processEvents()
+
+                        # 1. Preset dropdown popup shows full preset text without 235 px clipping
+                        view = win.preset_combo.view()
+                        assert view is not None
+                        fm = view.fontMetrics()
+                        longest_px = max(
+                            fm.horizontalAdvance(win.preset_combo.itemText(i))
+                            for i in range(win.preset_combo.count())
+                        )
+                        assert view.minimumWidth() >= longest_px, (
+                            f"Preset dropdown popup too narrow ({view.minimumWidth()} < {longest_px}) in {lang}"
+                        )
+                        assert win.preset_combo.currentText() in win.preset_combo.toolTip()
+
+                        # 2. Canvas hint banner wraps cleanly without horizontal clipping
+                        assert win._hint_lbl.wordWrap()
+                        assert win._hint_lbl.geometry().right() < win._hint_bar.width(), (
+                            f"Canvas hint banner clipped at {size} ({lang})"
+                        )
+
+                        # 3. Toolbar fits cleanly on one row with status_badge visible
+                        ext_visible = any(
+                            getattr(c, "objectName", lambda: "")() == "qt_toolbar_ext_button"
+                            and c.isVisible()
+                            for c in tb.children()
+                        )
+                        assert tb.sizeHint().width() <= win.width(), (
+                            f"Toolbar overflows {size[0]}px ({tb.sizeHint().width()}px) for {preset_id} ({lang})"
+                        )
+                        assert not ext_visible, (
+                            f"Toolbar overflow button visible at {size} for {preset_id} ({lang})"
+                        )
+                        assert win.status_badge.isVisible(), (
+                            f"status_badge hidden at {size} for {preset_id} ({lang})"
+                        )
+        finally:
+            win.set_language_mode("en", persist=False)
+            set_language("en")
+            win.close()

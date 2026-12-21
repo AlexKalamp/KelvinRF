@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -219,6 +220,10 @@ class MetricsPanel(QWidget):
             L("No active simulation results.", "Δεν υπάρχουν ενεργά αποτελέσματα προσομοίωσης.")
         )
         self.summary_strip_lbl.setObjectName("monoTelemetry")
+        self.summary_strip_lbl.setWordWrap(True)
+        self.summary_strip_lbl.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self.summary_strip_lbl.setStyleSheet(f"color: {COLORS['text_secondary']};")
         self._hover_hint = QLabel(
             L(
@@ -243,6 +248,7 @@ class MetricsPanel(QWidget):
         err_text_col = QVBoxLayout()
         err_text_col.setSpacing(2)
         self.error_banner_title_lbl = QLabel("")
+        self.error_banner_title_lbl.setWordWrap(True)
         self.error_banner_detail_lbl = QLabel("")
         self.error_banner_detail_lbl.setWordWrap(True)
         err_text_col.addWidget(self.error_banner_title_lbl)

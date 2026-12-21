@@ -167,13 +167,16 @@ class MainWindow(QMainWindow):
         tb.addWidget(self._preset_lbl)
 
         self.preset_combo = QComboBox()
-        self.preset_combo.setMinimumWidth(185)
+        self.preset_combo.setMinimumWidth(195)
         self.preset_combo.setMaximumWidth(235)
+        self.preset_combo.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+        )
         self._rebuild_preset_combo(preserve_current=False)
         tb.addWidget(self.preset_combo)
         tb.setStyleSheet(
-            "QToolBar { spacing: 3px; padding: 5px 8px; } "
-            "QToolBar QToolButton { padding: 4px 6px; font-size: 11.5px; }"
+            "QToolBar { spacing: 2px; padding: 4px 6px; } "
+            "QToolBar QToolButton { padding: 3px 5px; font-size: 11.5px; }"
         )
 
         tb.addSeparator()
@@ -301,8 +304,12 @@ class MainWindow(QMainWindow):
                 "Αφήστε βαθμίδα πάνω σε καλώδιο για παρεμβολή · Κύλιση για ζουμ, Space+Σύρσιμο για μετατόπιση",
             )
         )
+        self._hint_lbl.setWordWrap(True)
+        self._hint_lbl.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self._hint_lbl.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
-        hint_layout.addWidget(self._hint_lbl)
+        hint_layout.addWidget(self._hint_lbl, 1)
         center_layout.addWidget(self._hint_bar)
         self.guidance_bar = self._build_guidance_bar()
         center_layout.addWidget(self.guidance_bar)
@@ -505,13 +512,34 @@ class MainWindow(QMainWindow):
         self.setStatusBar(sb)
         sb.showMessage(L("Ready", "Έτοιμο"))
 
+    def _sync_preset_combo_tooltip(self) -> None:
+        idx = self.preset_combo.currentIndex()
+        if idx < 0:
+            self.preset_combo.setToolTip("")
+            return
+        tip = self.preset_combo.itemData(idx, Qt.ItemDataRole.ToolTipRole)
+        if isinstance(tip, str) and tip:
+            self.preset_combo.setToolTip(tip)
+        else:
+            self.preset_combo.setToolTip(self.preset_combo.currentText())
+
     def _rebuild_preset_combo(self, *, preserve_current: bool = True) -> None:
         self._syncing_preset_combo = True
         try:
             current_pid = self.preset_combo.currentData() if preserve_current else None
             self.preset_combo.clear()
+            view = self.preset_combo.view()
+            fm = view.fontMetrics() if view is not None else self.preset_combo.fontMetrics()
+            max_w = 0
             for info in list_presets():
-                self.preset_combo.addItem(f"[{info.category}] {info.name}", userData=info.id)
+                label = f"[{info.category}] {info.name}"
+                idx = self.preset_combo.count()
+                self.preset_combo.addItem(label, userData=info.id)
+                tip = f"{label}\n{info.description}" if info.description else label
+                self.preset_combo.setItemData(idx, tip, Qt.ItemDataRole.ToolTipRole)
+                max_w = max(max_w, fm.horizontalAdvance(label))
+            if view is not None:
+                view.setMinimumWidth(min(max(max_w + 48, 280), 680))
             if isinstance(current_pid, str):
                 idx = self.preset_combo.findData(current_pid)
                 if idx >= 0:
@@ -519,6 +547,7 @@ class MainWindow(QMainWindow):
                     self._last_preset_index = idx
         finally:
             self._syncing_preset_combo = False
+        self._sync_preset_combo_tooltip()
 
     def _rebuild_presets_menu(self) -> None:
         self.presets_menu.clear()
@@ -566,7 +595,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_open.setText(L("&Open Project (JSON)...", "&Άνοιγμα Έργου (JSON)..."))
-        self.act_open.setIconText(L("Open", "Άνοιγμα"))
+        self.act_open.setIconText(L("Open", "Άνοιγ."))
         self.act_open.setToolTip(
             L(
                 "Open a saved receiver topology JSON project (Ctrl+O)",
@@ -574,7 +603,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_save.setText(L("&Save Project (JSON)", "&Αποθήκευση Έργου (JSON)"))
-        self.act_save.setIconText(L("Save", "Αποθήκευση"))
+        self.act_save.setIconText(L("Save", "Αποθ."))
         self.act_save.setToolTip(
             L(
                 "Save current receiver topology to JSON (Ctrl+S)",
@@ -617,7 +646,9 @@ class MainWindow(QMainWindow):
 
         # Edit actions
         self.act_undo.setText(L("Undo", "Αναίρεση"))
+        self.act_undo.setIconText(L("Undo", "Αναίρ."))
         self.act_redo.setText(L("Redo", "Επανάληψη"))
+        self.act_redo.setIconText(L("Redo", "Επαν."))
         self.act_duplicate.setText(L("&Duplicate Block", "&Δημιουργία Αντιγράφου"))
         self.act_duplicate.setToolTip(
             L(
@@ -626,7 +657,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_auto_layout.setText(L("Auto-Layout", "Αυτόματη Διάταξη"))
-        self.act_auto_layout.setIconText(L("Layout", "Διάταξη"))
+        self.act_auto_layout.setIconText(L("Layout", "Διάτ."))
         self.act_auto_layout.setToolTip(
             L(
                 "Arrange signal chain left-to-right and align LOs (Ctrl+L)",
@@ -634,7 +665,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_move_left.setText(L("Move Left", "Μετακίνηση Αριστερά"))
-        self.act_move_left.setIconText(L("← Left", "← Αριστερά"))
+        self.act_move_left.setIconText(L("← Left", "← Πριν"))
         self.act_move_left.setToolTip(
             L(
                 "Swap selected stage upstream / left in the chain (Alt+Left)",
@@ -642,7 +673,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_move_right.setText(L("Move Right", "Μετακίνηση Δεξιά"))
-        self.act_move_right.setIconText(L("Right →", "Δεξιά →"))
+        self.act_move_right.setIconText(L("Right →", "Μετά →"))
         self.act_move_right.setToolTip(
             L(
                 "Swap selected stage downstream / right in the chain (Alt+Right)",
@@ -650,7 +681,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_toggle_bypass.setText(L("Bypass / Enable", "Παράκαμψη / Ενεργοποίηση"))
-        self.act_toggle_bypass.setIconText(L("Bypass", "Παράκαμψη"))
+        self.act_toggle_bypass.setIconText(L("Bypass", "Παράκ."))
         self.act_toggle_bypass.setToolTip(
             L(
                 "Toggle bypass state for the selected block (Ctrl+B)",
@@ -658,6 +689,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.act_delete.setText(L("Delete", "Διαγραφή"))
+        self.act_delete.setIconText(L("Delete", "Διαγρ."))
         self.act_delete.setToolTip(
             L(
                 "Delete selected blocks or wires (Del / Backspace on canvas)",
@@ -682,7 +714,7 @@ class MainWindow(QMainWindow):
         self.act_circuit_math.setText(
             L("&Active Circuit Math (LaTeX)...", "&Μαθηματικά Ενεργού Κυκλώματος (LaTeX)...")
         )
-        self.act_circuit_math.setIconText(L("Math", "Μαθηματικά"))
+        self.act_circuit_math.setIconText(L("Math", "Τύποι"))
         self.act_circuit_math.setToolTip(
             L(
                 "Show step-by-step LaTeX mathematical derivations for the active circuit (Ctrl+Shift+M)",
@@ -1369,6 +1401,7 @@ class MainWindow(QMainWindow):
                 self._last_preset_index = idx
         finally:
             self._syncing_preset_combo = False
+        self._sync_preset_combo_tooltip()
 
         self._restoring_history = True
         try:
@@ -1446,7 +1479,9 @@ class MainWindow(QMainWindow):
                 self.preset_combo.setCurrentIndex(self._last_preset_index)
             finally:
                 self._syncing_preset_combo = False
+            self._sync_preset_combo_tooltip()
             return
+        self._sync_preset_combo_tooltip()
         self.load_preset(preset_id)
 
     def _unrooted_signal_chain(self) -> list[ReceiverBlock]:
@@ -2068,7 +2103,7 @@ class MainWindow(QMainWindow):
         self.status_badge.adjustSize()
         self.status_badge.setStyleSheet(
             f"QPushButton {{ color: {fg}; background-color: {bg}; border: 1px solid {bd}; "
-            "border-radius: 12px; padding: 4px 12px; font-size: 11px; font-weight: 600; } "
+            "border-radius: 12px; padding: 3px 10px; font-size: 11px; font-weight: 600; } "
             f"QPushButton:hover {{ border: 1px solid {fg}; }}"
         )
 
