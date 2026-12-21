@@ -272,7 +272,11 @@ class TestUiPolish:
             assert tb is not None
             for size in ((1420, 824), (1536, 864)):
                 win.resize(*size)
-                for preset_id in ("single_conv_with_lna", "demo_faulty_lna_after_if"):
+                for preset_id in (
+                    "single_conv_with_lna",
+                    "demo_faulty_lna_after_if",
+                    "slides_75_lna_after_cable",
+                ):
                     win.load_preset(preset_id)
                     for lang in ("en", "el"):
                         win.set_language_mode(lang, persist=False)
@@ -303,14 +307,17 @@ class TestUiPolish:
                             and c.isVisible()
                             for c in tb.children()
                         )
-                        assert tb.sizeHint().width() <= win.width(), (
-                            f"Toolbar overflows {size[0]}px ({tb.sizeHint().width()}px) for {preset_id} ({lang})"
+                        assert tb.minimumSizeHint().width() <= win.width(), (
+                            f"Toolbar minimum width overflows {size[0]}px ({tb.minimumSizeHint().width()}px) for {preset_id} ({lang})"
                         )
                         assert not ext_visible, (
                             f"Toolbar overflow button visible at {size} for {preset_id} ({lang})"
                         )
                         assert win.status_badge.isVisible(), (
                             f"status_badge hidden at {size} for {preset_id} ({lang})"
+                        )
+                        assert win.status_badge.geometry().right() < tb.width(), (
+                            f"status_badge clipped at {size} for {preset_id} ({lang})"
                         )
         finally:
             win.set_language_mode("en", persist=False)

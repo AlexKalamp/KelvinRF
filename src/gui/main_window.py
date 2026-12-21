@@ -164,21 +164,22 @@ class MainWindow(QMainWindow):
 
         self._preset_lbl = QLabel(L("Preset:", "Προεπιλογή:"))
         self._preset_lbl.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-weight: 600; margin-right: 4px;"
+            f"color: {COLORS['text_secondary']}; font-weight: 600; font-size: 11.5px; margin-right: 2px;"
         )
         tb.addWidget(self._preset_lbl)
 
         self.preset_combo = QComboBox()
-        self.preset_combo.setMinimumWidth(195)
-        self.preset_combo.setMaximumWidth(235)
+        self.preset_combo.setMinimumWidth(170)
+        self.preset_combo.setMaximumWidth(220)
         self.preset_combo.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
         )
         self._rebuild_preset_combo(preserve_current=False)
         tb.addWidget(self.preset_combo)
         tb.setStyleSheet(
-            "QToolBar { spacing: 2px; padding: 4px 6px; } "
-            "QToolBar QToolButton { padding: 3px 5px; font-size: 11.5px; }"
+            "QToolBar { spacing: 2px; padding: 4px 5px; } "
+            "QToolBar::separator { margin: 4px 3px; } "
+            "QToolBar QToolButton { padding: 3px 4px; font-size: 11px; }"
         )
 
         tb.addSeparator()
@@ -541,7 +542,7 @@ class MainWindow(QMainWindow):
                 self.preset_combo.setItemData(idx, tip, Qt.ItemDataRole.ToolTipRole)
                 max_w = max(max_w, fm.horizontalAdvance(label))
             if view is not None:
-                view.setMinimumWidth(min(max(max_w + 48, 280), 680))
+                view.setMinimumWidth(min(max(max_w + 48, 280), 840))
             if isinstance(current_pid, str):
                 idx = self.preset_combo.findData(current_pid)
                 if idx >= 0:
@@ -1329,7 +1330,7 @@ class MainWindow(QMainWindow):
     def refresh_theme(self) -> None:
         """Refresh window chrome, canvas items, and all panels for the active theme."""
         self._preset_lbl.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-weight: 600; margin-right: 4px;"
+            f"color: {COLORS['text_secondary']}; font-weight: 600; font-size: 11.5px; margin-right: 2px;"
         )
         self._hint_bar.setStyleSheet(
             f"background-color: {COLORS['bg_card_alt']}; border-bottom: 1px solid {COLORS['border']};"
@@ -2085,29 +2086,43 @@ class MainWindow(QMainWindow):
     def _update_status_badge(
         self, report: ValidationReport, analysis: Optional[ChainAnalysisResult]
     ) -> None:
-        arch = (
+        arch_full = (
             translate_architecture(analysis.architecture_type)
             if analysis is not None
             else L("No Simulation", "Χωρίς Προσομοίωση")
         )
+        arch_pill = arch_full.replace(" Υποβιβασμός Συχνότητας", " Υποβιβασμός")
         err_n = len(report.errors)
         warn_n = len(report.warnings)
 
         if err_n > 0:
-            text = f"{err_n} {L('Error(s)', 'Σφάλμα(τα)')} · {arch}"
+            text = L(
+                f"{err_n} Error(s) · {arch_full}",
+                f"{err_n} {'Σφάλμα' if err_n == 1 else 'Σφάλματα'} · {arch_pill}",
+            )
             fg, bg, bd = COLORS["badge_err_fg"], COLORS["badge_err_bg"], COLORS["error"]
         elif warn_n > 0:
-            text = f"{warn_n} {L('Warning(s)', 'Προειδοποίηση(εις)')} · {arch}"
+            text = L(
+                f"{warn_n} Warning(s) · {arch_full}",
+                f"{warn_n} Προειδ. · {arch_pill}",
+            )
             fg, bg, bd = COLORS["badge_warn_fg"], COLORS["badge_warn_bg"], COLORS["warning"]
         else:
-            text = f"{L('Valid', 'Έγκυρο')} · {arch}"
+            text = L(f"Valid · {arch_full}", f"Έγκυρο · {arch_pill}")
             fg, bg, bd = COLORS["badge_ok_fg"], COLORS["badge_ok_bg"], COLORS["ok"]
 
         self.status_badge.setText(text)
+        self.status_badge.setToolTip(
+            f"{arch_full}\n"
+            + L(
+                "Click to view Diagnostics and suggested fixes",
+                "Κλικ για προβολή Διαγνωστικών και προτεινόμενων λύσεων",
+            )
+        )
         self.status_badge.adjustSize()
         self.status_badge.setStyleSheet(
             f"QPushButton {{ color: {fg}; background-color: {bg}; border: 1px solid {bd}; "
-            "border-radius: 12px; padding: 3px 10px; font-size: 11px; font-weight: 600; } "
+            "border-radius: 12px; padding: 3px 9px; font-size: 11px; font-weight: 600; } "
             f"QPushButton:hover {{ border: 1px solid {fg}; }}"
         )
 
