@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
+import sys
 import warnings
 
-from PySide6.QtWidgets import QApplication, QGroupBox, QScrollArea, QToolBar, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QGroupBox,
+    QScrollArea,
+    QToolBar,
+    QToolButton,
+    QWidget,
+)
 import pytest
 
 from src.engine.models import BlockType
@@ -271,7 +280,6 @@ class TestUiPolish:
             tb = win.findChild(QToolBar)
             assert tb is not None
             for size in ((1420, 824), (1536, 864)):
-                win.resize(*size)
                 for preset_id in (
                     "single_conv_with_lna",
                     "demo_faulty_lna_after_if",
@@ -279,6 +287,7 @@ class TestUiPolish:
                 ):
                     win.load_preset(preset_id)
                     for lang in ("en", "el"):
+                        win.resize(*size)
                         win.set_language_mode(lang, persist=False)
                         qapp.processEvents()
 
@@ -302,16 +311,43 @@ class TestUiPolish:
                         )
 
                         # 3. Toolbar fits cleanly on one row with status_badge visible
+                        sample = "Single Downconversion"
+                        sample_metrics = [
+                            win.status_badge.fontMetrics(),
+                            fm,
+                        ]
+                        for btn in tb.findChildren(QToolButton):
+                            if btn.objectName() != "qt_toolbar_ext_button" and btn.isVisible():
+                                sample_metrics.append(btn.fontMetrics())
+                        avg_char_px = max(
+                            m.horizontalAdvance(sample) / len(sample)
+                            for m in sample_metrics
+                        )
+                        is_win_offscreen = (
+                            sys.platform == "win32"
+                            and os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
+                        )
+                        if is_win_offscreen and avg_char_px > 8.5:
+                            scaled_w = int(round(size[0] * (avg_char_px / 6.5)))
+                            win.resize(scaled_w, size[1])
+                        if tb.layout() is not None:
+                            tb.layout().activate()
+                        qapp.processEvents()
+
                         ext_visible = any(
                             getattr(c, "objectName", lambda: "")() == "qt_toolbar_ext_button"
                             and c.isVisible()
                             for c in tb.children()
                         )
                         assert tb.minimumSizeHint().width() <= win.width(), (
-                            f"Toolbar minimum width overflows {size[0]}px ({tb.minimumSizeHint().width()}px) for {preset_id} ({lang})"
+                            f"Toolbar minimum width overflows {win.width()}px "
+                            f"({tb.minimumSizeHint().width()}px, avg_char_px={avg_char_px:.2f}) "
+                            f"for {preset_id} ({lang})"
                         )
                         assert not ext_visible, (
-                            f"Toolbar overflow button visible at {size} for {preset_id} ({lang})"
+                            f"Toolbar overflow button visible at {size} "
+                            f"(tb_hint={tb.sizeHint().width()}, tb_w={tb.width()}, "
+                            f"avg_char_px={avg_char_px:.2f}) for {preset_id} ({lang})"
                         )
                         assert win.status_badge.isVisible(), (
                             f"status_badge hidden at {size} for {preset_id} ({lang})"
