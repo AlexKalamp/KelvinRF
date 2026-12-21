@@ -97,9 +97,14 @@ class ReceiverCanvasScene(QGraphicsScene):
         ]
         self.blockSelected.emit(selected_blocks[0] if len(selected_blocks) == 1 else None)
 
-    def load_topology(self, topology: ReceiverTopology) -> None:
+    def load_topology(
+        self,
+        topology: ReceiverTopology,
+        selected_id: Optional[str] = None,
+    ) -> None:
         """Replace scene contents with blocks and wires from a ReceiverTopology."""
         self._is_rebuilding = True
+        effective_selected_id: Optional[str] = None
         try:
             self.cancel_wire_drag()
             self.clear()
@@ -114,10 +119,14 @@ class ReceiverCanvasScene(QGraphicsScene):
 
             for conn in topology.connections:
                 self._create_wire_item(conn)
+
+            if selected_id and selected_id in self.block_items:
+                effective_selected_id = selected_id
+                self.block_items[effective_selected_id].setSelected(True)
         finally:
             self._is_rebuilding = False
 
-        self.blockSelected.emit(None)
+        self.blockSelected.emit(effective_selected_id)
         self.topologyChanged.emit()
 
     def _create_wire_item(self, conn: Connection) -> Optional[WireGraphicsItem]:

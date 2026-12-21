@@ -819,15 +819,21 @@ class MainWindow(QMainWindow):
     def _apply_history_snapshot(
         self, topology: ReceiverTopology, selected_id: Optional[str]
     ) -> None:
+        prev_selected_id = self._selected_block_id
+        prev_block_ids = set(self.scene.topology.blocks.keys())
+        restored_ids = set(topology.blocks.keys()) - prev_block_ids
+        if prev_selected_id and prev_selected_id in topology.blocks:
+            target_selected_id: Optional[str] = prev_selected_id
+        elif selected_id and selected_id in topology.blocks:
+            target_selected_id = selected_id
+        elif len(restored_ids) == 1:
+            target_selected_id = next(iter(restored_ids))
+        else:
+            target_selected_id = None
+
         self._restoring_history = True
         try:
-            self.scene.load_topology(topology)
-            if selected_id and selected_id in self.scene.block_items:
-                item = self.scene.block_items[selected_id]
-                self.scene.clearSelection()
-                item.setSelected(True)
-            else:
-                self._on_block_selected(None)
+            self.scene.load_topology(topology, selected_id=target_selected_id)
         finally:
             self._restoring_history = False
         self._update_window_title()

@@ -220,6 +220,112 @@ class TestUndoRedoDuplicateAndDirtyGuard:
         win.confirm_unsaved_changes = False
         win.close()
 
+    def test_undo_redo_preserves_active_block_selection(
+        self, qapp: QApplication
+    ) -> None:
+        win = MainWindow()
+        win.confirm_unsaved_changes = False
+        try:
+            win.load_preset("single_conv_with_lna")
+            win.show()
+            qapp.processEvents()
+
+            # 1. Parameter edit -> Undo back to Entry 0 -> Redo keeps LNA selected
+            win.scene.focus_block("lna")
+            qapp.processEvents()
+            orig_gain = win.inspector_panel.stage_gain_spin.value()
+            win.inspector_panel.stage_gain_spin.setValue(orig_gain + 5.0)
+            qapp.processEvents()
+            assert win._selected_block_id == "lna"
+
+            assert win.undo()
+            qapp.processEvents()
+            assert win._selected_block_id == "lna"
+            assert win.inspector_panel._block is not None
+            assert win.inspector_panel._block.id == "lna"
+            assert win.inspector_panel.stage_gain_spin.value() == pytest.approx(orig_gain)
+            assert [it.block.id for it in win.scene.selectedItems()] == ["lna"]
+
+            assert win.redo()
+            qapp.processEvents()
+            assert win._selected_block_id == "lna"
+            assert win.inspector_panel._block is not None
+            assert win.inspector_panel._block.id == "lna"
+            assert win.inspector_panel.stage_gain_spin.value() == pytest.approx(orig_gain + 5.0)
+
+            # 2. Edit block A (lna), then edit block B (cable), then Undo -> stays on active block B
+            win.scene.focus_block("cable")
+            qapp.processEvents()
+            orig_loss = win.inspector_panel.cable_loss_spin.value()
+            win.inspector_panel.cable_loss_spin.setValue(orig_loss + 1.5)
+            qapp.processEvents()
+            assert win._selected_block_id == "cable"
+
+            assert win.undo()
+            qapp.processEvents()
+            assert win._selected_block_id == "cable"
+            assert win.inspector_panel._block is not None
+            assert win.inspector_panel._block.id == "cable"
+            assert win.inspector_panel.cable_loss_spin.value() == pytest.approx(orig_loss)
+
+            # 3. Delete another block (cable), select lna -> Undo/Redo keeps lna selected
+            win.load_preset("single_conv_with_lna")
+            qapp.processEvents()
+            win.scene.focus_block("cable")
+            win.scene.delete_selected()
+            win.scene.focus_block("lna")
+            qapp.processEvents()
+            assert win._selected_block_id == "lna"
+
+            assert win.undo()
+            qapp.processEvents()
+            assert win.scene.topology.get_block("cable") is not None
+            assert win._selected_block_id == "lna"
+
+            assert win.redo()
+            qapp.processEvents()
+            assert win.scene.topology.get_block("cable") is None
+            assert win._selected_block_id == "lna"
+
+            # 4. Delete active block (lna) from Entry 0 -> Undo restores & re-selects lna; Redo deletes & deselects
+            win.load_preset("single_conv_with_lna")
+            qapp.processEvents()
+            win.scene.focus_block("lna")
+            win.scene.delete_selected()
+            qapp.processEvents()
+            assert win._selected_block_id is None
+
+            assert win.undo()
+            qapp.processEvents()
+            assert win.scene.topology.get_block("lna") is not None
+            assert win._selected_block_id == "lna"
+
+            assert win.redo()
+            qapp.processEvents()
+            assert win.scene.topology.get_block("lna") is None
+            assert win._selected_block_id is None
+
+            # 5. Add new block -> Undo removes & deselects; Redo restores & re-selects
+            win.load_preset("single_conv_with_lna")
+            qapp.processEvents()
+            added = win.scene.add_new_block(
+                BlockType.CABLE, QPointF(200.0, 420.0), auto_insert_on_wire=False
+            )
+            qapp.processEvents()
+            assert win._selected_block_id == added.id
+
+            assert win.undo()
+            qapp.processEvents()
+            assert win.scene.topology.get_block(added.id) is None
+            assert win._selected_block_id is None
+
+            assert win.redo()
+            qapp.processEvents()
+            assert win.scene.topology.get_block(added.id) is not None
+            assert win._selected_block_id == added.id
+        finally:
+            win.close()
+
     def test_unsaved_changes_guard_cancel_discard_and_save(
         self, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
