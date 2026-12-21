@@ -314,6 +314,7 @@ class ScenariosPanel(QWidget):
         self.s1_add_btn = QPushButton(L("+ Add Stage", "+ Προσθήκη Βαθμίδας"))
         self.s1_remove_btn = QPushButton(L("- Remove Stage", "- Αφαίρεση Βαθμίδας"))
         self.s1_reset_btn = QPushButton(L("Reset Defaults", "Επαναφορά Προεπιλογών"))
+        self._sync_s1_remove_button()
         edit_row.addWidget(self.s1_add_btn)
         edit_row.addWidget(self.s1_remove_btn)
         edit_row.addWidget(self.s1_reset_btn)
@@ -399,6 +400,7 @@ class ScenariosPanel(QWidget):
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                     )
                 self.s1_stages_table.setItem(r, c, item)
+        self._sync_s1_remove_button()
 
     # ------------------------------------------------------------------
     # Tab 1: Scenario 2 — Preamp vs Lossy Line
@@ -692,6 +694,10 @@ class ScenariosPanel(QWidget):
     # Scenario 1 handlers & solver
     # ------------------------------------------------------------------
 
+    def _sync_s1_remove_button(self) -> None:
+        if hasattr(self, "s1_remove_btn"):
+            self.s1_remove_btn.setEnabled(self.s1_stages_table.rowCount() > 1)
+
     def _on_s1_add_stage(self) -> None:
         r = self.s1_stages_table.rowCount()
         self.s1_stages_table.insertRow(r)
@@ -707,6 +713,7 @@ class ScenariosPanel(QWidget):
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                 )
             self.s1_stages_table.setItem(r, c, item)
+        self._sync_s1_remove_button()
 
     def _on_s1_remove_stage(self) -> None:
         r = self.s1_stages_table.currentRow()
@@ -714,11 +721,13 @@ class ScenariosPanel(QWidget):
             r = self.s1_stages_table.rowCount() - 1
         if self.s1_stages_table.rowCount() > 1 and r >= 0:
             self.s1_stages_table.removeRow(r)
+        self._sync_s1_remove_button()
 
     def _on_s1_reset(self) -> None:
         self._populate_s1_default_rows()
         self.s1_target_pct_spin.setValue(10.0)
         self._solve_scenario_1()
+        self._sync_s1_remove_button()
 
     def _parse_s1_stages(self) -> list[CascadedStageSpec]:
         specs: list[CascadedStageSpec] = []

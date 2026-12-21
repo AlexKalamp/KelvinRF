@@ -49,7 +49,7 @@ from src.engine.models import (
     ReceiverTopology,
     RxAntennaBlock,
 )
-from src.engine.presets import get_preset, list_presets
+from src.engine.presets import get_preset, list_presets, translate_topology_name
 from src.engine.report import (
     build_lab_report_html,
     export_lab_report_html as write_lab_report_html,
@@ -92,7 +92,9 @@ class MainWindow(QMainWindow):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"{APP_NAME} — Receiver Noise & Link Margin Workbench")
+        self.setWindowTitle(
+            f"{APP_NAME} — {L('Receiver Noise & Link Margin Workbench', 'Εργαλείο Ανάλυσης Θορύβου Δέκτη & Ισοζυγίου Ζεύξης')}"
+        )
         self.resize(1420, 880)
 
         self.last_analysis: Optional[ChainAnalysisResult] = None
@@ -836,7 +838,8 @@ class MainWindow(QMainWindow):
         self.scenarios_panel.loadTopologyRequested.connect(self.load_custom_topology)
 
     def _update_window_title(self) -> None:
-        title = f"{APP_NAME} — {self.scene.topology.name}"
+        display_name = translate_topology_name(self.scene.topology.name)
+        title = f"{APP_NAME} — {display_name}"
         if self._current_file_path is not None:
             title += f" [{self._current_file_path.name}]"
         if self.is_dirty:
@@ -1415,7 +1418,8 @@ class MainWindow(QMainWindow):
         self._update_window_title()
         self._update_toolbar_actions()
         self.statusBar().showMessage(
-            f"{L('Loaded preset:', 'Φορτώθηκε προεπιλογή:')} {topo.name}", 4000
+            f"{L('Loaded preset:', 'Φορτώθηκε προεπιλογή:')} {translate_topology_name(topo.name, preset_id)}",
+            4000,
         )
 
     def load_custom_topology(self, topology: ReceiverTopology) -> None:

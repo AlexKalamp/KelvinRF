@@ -114,18 +114,29 @@ class TestScenariosPanel:
         assert res.required_g1_db == pytest.approx(11.95, abs=0.05)
         assert "2082.06 K" in sp.s1_steps_text.toPlainText()
 
-        # Add and remove a stage row
+        # Add and remove a stage row; Remove disables when down to 1 row
         assert sp.s1_stages_table.rowCount() == 3
+        assert sp.s1_remove_btn.isEnabled()
         sp.s1_add_btn.click()
         assert sp.s1_stages_table.rowCount() == 4
         sp.s1_solve_btn.click()
         assert sp.s1_last_result is not None and len(sp.s1_last_result.stages) == 4
         sp.s1_remove_btn.click()
         assert sp.s1_stages_table.rowCount() == 3
+        assert sp.s1_remove_btn.isEnabled()
+        sp.s1_remove_btn.click()
+        sp.s1_remove_btn.click()
+        assert sp.s1_stages_table.rowCount() == 1
+        assert not sp.s1_remove_btn.isEnabled()
+        sp.s1_add_btn.click()
+        assert sp.s1_stages_table.rowCount() == 2
+        assert sp.s1_remove_btn.isEnabled()
 
         # Reset and load solved topology onto canvas
         sp.s1_reset_btn.click()
         qapp.processEvents()
+        assert sp.s1_stages_table.rowCount() == 3
+        assert sp.s1_remove_btn.isEnabled()
         sp.s1_load_solved_btn.click()
         qapp.processEvents()
         assert win.last_analysis is not None

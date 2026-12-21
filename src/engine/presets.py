@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Optional
 
-from src.i18n import is_greek
+from src.i18n import L, is_greek
 
 from .constants import T0_KELVIN, db_to_linear, watts_to_dbw
 from .models import (
@@ -937,6 +937,38 @@ _PRESET_TRANSLATIONS_EL: dict[str, tuple[str, str, str]] = {
         "Πλήρης δορυφορική ζεύξη Ku-Band 12 GHz (EIRP=52 dBW, FSPL, 1.5 dB βροχή, QPSK 3/4) με ανάλυση IIP3/SFDR.",
     ),
 }
+
+
+_TOPOLOGY_NAME_TO_PRESET_ID: dict[str, str] = {
+    "Single Downconversion (Ku-Band, With LNA)": "single_conv_with_lna",
+    "Single Downconversion (Ku-Band, Without LNA)": "single_conv_no_lna",
+    "Dual Downconversion (Ku-Band, With LNA)": "dual_conv_with_lna",
+    "Dual Downconversion (Ku-Band, Without LNA)": "dual_conv_no_lna",
+    "Textbook Problem 8.1 (Superhet Chain)": "textbook_problem_8_1",
+    "Lecture Slide 75: LNA After Cable (Tsys=54.35 K)": "slides_75_lna_after_cable",
+    "Lecture Slide 76: LNA Before Cable (Tsys=30.79 K)": "slides_76_lna_before_cable",
+    "Worked Problem 1: 3 Cascaded Stages": "worked_problem_1",
+    "Worked Problem 2: Preamp + 3 dB Line + Amp": "worked_problem_2",
+    "Worked Problem 3: LNA Sizing (+5 dB SNR)": "worked_problem_3",
+    "Diagnostics Demo: Misplaced LNA After IF": "demo_faulty_lna_after_if",
+    "Ku-Band VSAT / DTH (OMT + LNB + IFL)": "ku_vsat_odu_lnb",
+    "Textbook Fig. 8.18 Superhet (RF & IF BPFs)": "superhet_fig_8_18",
+    "GEO Ku-Band Downlink Link Margin & Linearity": "geo_ku_link_margin",
+}
+
+
+def translate_topology_name(name: str, preset_id: Optional[str] = None) -> str:
+    """Return a localized display name for built-in presets and default empty topologies."""
+    if name in ("Custom Receiver", "Προσαρμοσμένος Δέκτης"):
+        return L("Custom Receiver", "Προσαρμοσμένος Δέκτης")
+    if name in ("Untitled Receiver Topology", "Ανώνυμη Τοπολογία Δέκτη"):
+        return L("Untitled Receiver Topology", "Ανώνυμη Τοπολογία Δέκτη")
+    pid = preset_id or _TOPOLOGY_NAME_TO_PRESET_ID.get(name)
+    if is_greek() and pid is not None:
+        tr_entry = _PRESET_TRANSLATIONS_EL.get(pid)
+        if tr_entry is not None:
+            return tr_entry[0]
+    return name
 
 
 def list_presets() -> list[PresetInfo]:

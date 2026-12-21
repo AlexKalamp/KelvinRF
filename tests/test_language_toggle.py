@@ -191,9 +191,27 @@ class TestLanguageToggleLiveSwitching:
                 == "LNA Πριν τη Γραμμή"
             )
 
-            # Inspector unit combos preserve invariant physical unit tokens
+            # Main window title localizes live for presets and empty topologies
+            assert "Επίδειξη Διαγνωστικών" in win.windowTitle()
+
+            # Inspector unit combos preserve invariant physical unit tokens & unaccented Greek badges
             assert win.inspector_panel.ant_power_unit.itemText(0) == "dBW"
-            assert win.inspector_panel.type_badge_lbl.text() != ""
+            accented_caps = set("ΆΈΉΊΌΎΏ")
+            win.load_preset("superhet_fig_8_18")
+            qapp.processEvents()
+            for blk in win.scene.topology.blocks.values():
+                win.inspector_panel.set_block(blk, win.scene.topology)
+                badge = win.inspector_panel.type_badge_lbl.text()
+                assert badge != ""
+                assert not (accented_caps & set(badge)), f"Accented uppercase in badge: {badge!r}"
+            win.load_preset("single_conv_with_lna")
+            qapp.processEvents()
+            assert "Απλός Υποβιβασμός (Με LNA)" in win.windowTitle()
+            win.new_empty_topology()
+            qapp.processEvents()
+            assert "Προσαρμοσμένος Δέκτης" in win.windowTitle()
+            win.load_preset("demo_faulty_lna_after_if")
+            qapp.processEvents()
 
             # Dialogs render cleanly in Greek
             ref_dlg = FormulaReferenceDialog(win)

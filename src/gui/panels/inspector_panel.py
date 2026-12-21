@@ -71,7 +71,7 @@ from src.gui.glossary import (
     refresh_glossary_widgets,
 )
 from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS
-from src.i18n import L
+from src.i18n import L, greek_upper
 
 
 _FREQ_UNITS: list[tuple[str, float]] = [
@@ -1512,7 +1512,7 @@ class InspectorPanel(QFrame):
         try:
             accent = BLOCK_COLORS.get(block.block_type, COLORS["accent"])
             type_label = BLOCK_LABELS.get(block.block_type, block.block_type.value)
-            self.type_badge_lbl.setText(type_label.upper())
+            self.type_badge_lbl.setText(greek_upper(type_label))
             self.type_badge_lbl.setStyleSheet(
                 f"background-color: {COLORS['bg_card_alt']}; "
                 f"color: {accent}; "

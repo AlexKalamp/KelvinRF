@@ -431,6 +431,8 @@ class TestMetricsAndDiagnosticsPanels:
         qapp.processEvents()
         assert win.last_analysis is not None
         assert win.metrics_panel.card_gt.value_lbl.text() == "∞ dB/K"
+        assert "-∞ dBm" in win.metrics_panel.card_noise_pwr.sub_lbl.text()
+        assert "-inf" not in win.metrics_panel.card_noise_pwr.sub_lbl.text()
         win.close()
 
     def test_diagnostics_panel_errors_warnings_and_locate(self, qapp: QApplication) -> None:

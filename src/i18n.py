@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING
+import unicodedata
 
 if TYPE_CHECKING:
     from src.engine.models import BlockType
@@ -75,6 +76,13 @@ def set_language(lang: str) -> str:
 def L(en: str, el: str, lang: str | None = None) -> str:
     """Select between English ``en`` and Greek ``el`` strings for the active language."""
     return el if is_greek(lang) else en
+
+
+def greek_upper(text: str) -> str:
+    """Uppercase text while removing monotonic Greek accents (preserving diaereses)."""
+    decomposed = unicodedata.normalize("NFD", text.upper())
+    stripped = "".join(ch for ch in decomposed if ch != "\u0301")
+    return unicodedata.normalize("NFC", stripped)
 
 
 def block_label(block_type_or_value: object, lang: str | None = None) -> str:

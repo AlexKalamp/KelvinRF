@@ -681,7 +681,7 @@ class MetricsPanel(QWidget):
         )
         self.card_noise_pwr.set_values(
             f"{_fmt(result.noise_out_dbw)} dBW",
-            f"{in_lbl} {_fmt(result.noise_in_dbw)} dBW | {result.noise_out_dbm:.2f} dBm",
+            f"{in_lbl} {_fmt(result.noise_in_dbw)} dBW | {_fmt(result.noise_out_dbm)} dBm",
             value_color_key="warning",
         )
         snr_key = "ok" if result.snr_out_db >= 10.0 else "warning"
