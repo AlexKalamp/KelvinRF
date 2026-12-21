@@ -2274,37 +2274,82 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     )
 
                     if stage_metric.image_freq_hz is not None:
-                        if not bpfs_in_current_band:
-                            issues.append(
-                                DiagnosticIssue(
-                                    code="MIXER_NO_IMAGE_FILTER",
-                                    severity=Severity.INFO,
-                                    title=L(
-                                        "No Pre-Mixer Image-Reject Filter",
-                                        "Χωρίς Φίλτρο Απόρριψης Ειδώλου Πριν τον Μίκτη",
-                                    ),
-                                    message=L(
-                                        f"Mixer '{block.name}' has no preceding Band-Pass Filter in its input band "
-                                        f"to suppress image-band noise at {format_frequency(stage_metric.image_freq_hz)}.",
-                                        f"Ο Μίκτης '{block.name}' δεν έχει προηγούμενο Φίλτρο Ζώνης στην είσοδό του "
-                                        f"για να απορρίψει τον θόρυβο ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}.",
-                                    ),
-                                    block_ids=(block.id,),
-                                    blocks_simulation=False,
-                                    location=loc,
-                                    suggestion=L(
-                                        f"To reject image noise at {format_frequency(stage_metric.image_freq_hz)}, "
-                                        f"drop a Band-Pass Filter onto the wire ahead of '{block.name}' "
-                                        f"tuned to {format_frequency(stage_metric.input_freq_hz)}.",
-                                        f"Για απόρριψη του ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}, "
-                                        f"εισάγετε Φίλτρο Ζώνης πριν τον '{block.name}' συντονισμένο στα "
-                                        f"{format_frequency(stage_metric.input_freq_hz)}.",
-                                    ),
+                        effective_bpfs = [
+                            bpf
+                            for bpf in bpfs_in_current_band
+                            if math.isfinite(bpf.image_rejection_db)
+                            and bpf.image_rejection_db > 0.0
+                        ]
+                        if not effective_bpfs:
+                            if bpfs_in_current_band:
+                                bpf_names = ", ".join(
+                                    f"'{b.name}'" for b in bpfs_in_current_band
                                 )
-                            )
+                                issues.append(
+                                    DiagnosticIssue(
+                                        code="MIXER_NO_IMAGE_FILTER",
+                                        severity=Severity.INFO,
+                                        title=L(
+                                            "No Pre-Mixer Image-Reject Filter",
+                                            "Χωρίς Φίλτρο Απόρριψης Ειδώλου Πριν τον Μίκτη",
+                                        ),
+                                        message=L(
+                                            f"Mixer '{block.name}' has preceding Band-Pass Filter(s) "
+                                            f"{bpf_names}, but all are set to 0.0 dB image rejection, "
+                                            f"providing no suppression of image-band noise at "
+                                            f"{format_frequency(stage_metric.image_freq_hz)}.",
+                                            f"Ο Μίκτης '{block.name}' έχει προηγούμενο Φίλτρο Ζώνης "
+                                            f"{bpf_names}, αλλά με απόρριψη ειδώλου 0.0 dB, οπότε δεν "
+                                            f"παρέχεται απόρριψη του θορύβου ειδώλου στα "
+                                            f"{format_frequency(stage_metric.image_freq_hz)}.",
+                                        ),
+                                        block_ids=(block.id,)
+                                        + tuple(b.id for b in bpfs_in_current_band),
+                                        blocks_simulation=False,
+                                        location=f"{loc} + " + L("Filter", "Φίλτρο") + f" {bpf_names}",
+                                        suggestion=L(
+                                            f"Select {bpf_names} in the Inspector and set Image Rejection "
+                                            f"> 0 dB (typically 30–60 dB), or drop an image-reject "
+                                            f"Band-Pass Filter tuned to {format_frequency(stage_metric.input_freq_hz)} "
+                                            f"ahead of '{block.name}'.",
+                                            f"Επιλέξτε {bpf_names} στον Επιθεωρητή και ορίστε Απόρριψη "
+                                            f"Ειδώλου > 0 dB (τυπικά 30–60 dB), ή εισάγετε Φίλτρο Ζώνης "
+                                            f"συντονισμένο στα {format_frequency(stage_metric.input_freq_hz)} "
+                                            f"πριν τον '{block.name}'.",
+                                        ),
+                                    )
+                                )
+                            else:
+                                issues.append(
+                                    DiagnosticIssue(
+                                        code="MIXER_NO_IMAGE_FILTER",
+                                        severity=Severity.INFO,
+                                        title=L(
+                                            "No Pre-Mixer Image-Reject Filter",
+                                            "Χωρίς Φίλτρο Απόρριψης Ειδώλου Πριν τον Μίκτη",
+                                        ),
+                                        message=L(
+                                            f"Mixer '{block.name}' has no preceding Band-Pass Filter in its input band "
+                                            f"to suppress image-band noise at {format_frequency(stage_metric.image_freq_hz)}.",
+                                            f"Ο Μίκτης '{block.name}' δεν έχει προηγούμενο Φίλτρο Ζώνης στην είσοδό του "
+                                            f"για να απορρίψει τον θόρυβο ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}.",
+                                        ),
+                                        block_ids=(block.id,),
+                                        blocks_simulation=False,
+                                        location=loc,
+                                        suggestion=L(
+                                            f"To reject image noise at {format_frequency(stage_metric.image_freq_hz)}, "
+                                            f"drop a Band-Pass Filter onto the wire ahead of '{block.name}' "
+                                            f"tuned to {format_frequency(stage_metric.input_freq_hz)}.",
+                                            f"Για απόρριψη του ειδώλου στα {format_frequency(stage_metric.image_freq_hz)}, "
+                                            f"εισάγετε Φίλτρο Ζώνης πριν τον '{block.name}' συντονισμένο στα "
+                                            f"{format_frequency(stage_metric.input_freq_hz)}.",
+                                        ),
+                                    )
+                                )
                         elif all(
                             bpf.contains_frequency(stage_metric.image_freq_hz)
-                            for bpf in bpfs_in_current_band
+                            for bpf in effective_bpfs
                         ):
                             max_safe_bw = 2.0 * abs(
                                 stage_metric.input_freq_hz - stage_metric.image_freq_hz
@@ -2312,7 +2357,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             rec_bw = max(result.bandwidth_hz, 0.5 * max_safe_bw)
                             if rec_bw >= max_safe_bw:
                                 rec_bw = 0.5 * max_safe_bw
-                            bpf_names = ", ".join(f"'{b.name}'" for b in bpfs_in_current_band)
+                            bpf_names = ", ".join(f"'{b.name}'" for b in effective_bpfs)
                             issues.append(
                                 DiagnosticIssue(
                                     code="BPF_PASSES_IMAGE_FREQ",
@@ -2329,7 +2374,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                         f"{format_frequency(stage_metric.image_freq_hz)} διέρχεται από το "
                                         "προηγούμενο Φίλτρο Ζώνης, προκαλώντας ~3 dB υποβάθμιση θορύβου.",
                                     ),
-                                    block_ids=(block.id,) + tuple(b.id for b in bpfs_in_current_band),
+                                    block_ids=(block.id,) + tuple(b.id for b in effective_bpfs),
                                     blocks_simulation=False,
                                     location=f"{loc} + " + L("Filter", "Φίλτρο") + f" {bpf_names}",
                                     suggestion=L(

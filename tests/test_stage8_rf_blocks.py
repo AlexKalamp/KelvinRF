@@ -362,6 +362,66 @@ class TestStage8ValidationRules:
         assert rep_single.warnings == []
         assert any(i.code == "MIXER_NO_IMAGE_FILTER" and i.severity == Severity.INFO for i in rep_single.infos)
 
+    def test_bpf_zero_image_rejection_does_not_suppress_mixer_no_image_filter(self) -> None:
+        def _build_chain(bpfs: list[BandPassFilterBlock]) -> ReceiverTopology:
+            topo = ReceiverTopology()
+            ant = RxAntennaBlock(id="ant", name="Ant", rf_freq_hz=12.0e9)
+            mix = MixerBlock(id="mix", name="Mix", sideband=MixerSideband.LOW_SIDE)
+            lo = LocalOscillatorBlock(id="lo", name="LO", lo_freq_hz=10.6e9)
+            _wire(topo, [ant, *bpfs, mix])
+            topo.add_block(lo)
+            topo.connect("lo", "mix", ConnectionKind.LO)
+            return topo
+
+        # 1. Single narrow BPF with 0.0 dB image rejection -> still reports MIXER_NO_IMAGE_FILTER
+        bpf_zero = BandPassFilterBlock(
+            id="bpf_zero",
+            name="Zero-Rej BPF",
+            center_freq_hz=12.0e9,
+            bandwidth_hz=500.0e6,
+            image_rejection_db=0.0,
+        )
+        rep_zero = validate_topology(_build_chain([bpf_zero]))
+        no_img_issues = [i for i in rep_zero.infos if i.code == "MIXER_NO_IMAGE_FILTER"]
+        assert len(no_img_issues) == 1
+        assert no_img_issues[0].severity == Severity.INFO
+        assert "bpf_zero" in no_img_issues[0].block_ids
+        assert "mix" in no_img_issues[0].block_ids
+        assert "0.0 dB" in no_img_issues[0].message
+        assert not any(i.code == "BPF_PASSES_IMAGE_FREQ" for i in rep_zero.warnings)
+
+        # 2. Same narrow BPF with 40.0 dB image rejection -> suppresses both
+        bpf_ok = BandPassFilterBlock(
+            id="bpf_ok",
+            name="Image-Reject BPF",
+            center_freq_hz=12.0e9,
+            bandwidth_hz=500.0e6,
+            image_rejection_db=40.0,
+        )
+        rep_ok = validate_topology(_build_chain([bpf_ok]))
+        assert not any(i.code == "MIXER_NO_IMAGE_FILTER" for i in rep_ok.infos)
+        assert not any(i.code == "BPF_PASSES_IMAGE_FREQ" for i in rep_ok.warnings)
+
+        # 3. Narrow 0.0 dB BPF + wideband 40.0 dB BPF -> BPF_PASSES_IMAGE_FREQ is NOT suppressed
+        bpf_wide = BandPassFilterBlock(
+            id="bpf_wide",
+            name="Wide BPF",
+            center_freq_hz=10.6e9,
+            bandwidth_hz=4.0e9,
+            image_rejection_db=40.0,
+        )
+        rep_combo_wide = validate_topology(_build_chain([bpf_zero, bpf_wide]))
+        assert not any(i.code == "MIXER_NO_IMAGE_FILTER" for i in rep_combo_wide.infos)
+        passes_warns = [i for i in rep_combo_wide.warnings if i.code == "BPF_PASSES_IMAGE_FREQ"]
+        assert len(passes_warns) == 1
+        assert "bpf_wide" in passes_warns[0].block_ids
+        assert "bpf_zero" not in passes_warns[0].block_ids
+
+        # 4. Narrow 0.0 dB BPF + narrow 40.0 dB BPF -> image is rejected by effective BPF
+        rep_combo_ok = validate_topology(_build_chain([bpf_zero, bpf_ok]))
+        assert not any(i.code == "MIXER_NO_IMAGE_FILTER" for i in rep_combo_ok.infos)
+        assert not any(i.code == "BPF_PASSES_IMAGE_FREQ" for i in rep_combo_ok.warnings)
+
     def test_lnb_and_diplexer_placement_and_overdrive_rules(self) -> None:
         # Misplaced LNB after IF + overdrive + redundant LNA + OMT after active
         topo = ReceiverTopology()
