@@ -448,7 +448,7 @@ def build_lab_report_html(
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
     equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
-    app_version: str = "1.1.3",
+    app_version: str = "1.1.4",
     generated_at: Optional[str] = None,
     qt_pdf_mode: bool = False,
 ) -> str:
@@ -783,7 +783,7 @@ def export_lab_report_html(
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
     equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
-    app_version: str = "1.1.3",
+    app_version: str = "1.1.4",
     generated_at: Optional[str] = None,
 ) -> Path:
     """Render and save a standalone HTML lab report to disk."""

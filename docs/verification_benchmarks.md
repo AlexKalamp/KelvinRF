@@ -1,6 +1,6 @@
 # KelvinRF Verification Benchmarks
 
-This reference summarizes the analytical closed-form verification checks continuously verified against **`src/engine/`** (`v1.1.3`) by the automated test suite (`tests/`).
+This reference summarizes the analytical closed-form verification checks continuously verified against **`src/engine/`** (`v1.1.4`) by the automated test suite (`tests/`).
 
 ---
 
