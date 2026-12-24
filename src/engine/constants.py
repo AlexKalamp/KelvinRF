@@ -50,8 +50,18 @@ def _require_non_negative(name: str, value: float) -> float:
 
 def db_to_linear(db: float) -> float:
     """Convert a power ratio in dB to linear scale (10^(dB / 10))."""
-    _require_finite("db", db)
-    return 10.0 ** (db / 10.0)
+    val = _require_finite("db", db)
+    try:
+        result = 10.0 ** (val / 10.0)
+    except OverflowError as exc:
+        raise ValueError(
+            f"db value {db} is outside representable positive float64 linear range."
+        ) from exc
+    if not math.isfinite(result) or result <= 0.0:
+        raise ValueError(
+            f"db value {db} is outside representable positive float64 linear range."
+        )
+    return result
 
 
 def linear_to_db(value: float) -> float:
@@ -68,8 +78,14 @@ def watts_to_dbw(watts: float) -> float:
 
 def dbw_to_watts(dbw: float) -> float:
     """Convert power in dBW to Watts."""
-    _require_finite("dbw", dbw)
-    return 10.0 ** (dbw / 10.0)
+    val = _require_finite("dbw", dbw)
+    try:
+        result = 10.0 ** (val / 10.0)
+    except OverflowError as exc:
+        raise ValueError(f"dbw value {dbw} overflows float64 Watts.") from exc
+    if not math.isfinite(result):
+        raise ValueError(f"dbw value {dbw} overflows float64 Watts.")
+    return result
 
 
 def watts_to_dbm(watts: float) -> float:
@@ -80,8 +96,14 @@ def watts_to_dbm(watts: float) -> float:
 
 def dbm_to_watts(dbm: float) -> float:
     """Convert power in dBm to Watts."""
-    _require_finite("dbm", dbm)
-    return 10.0 ** ((dbm - 30.0) / 10.0)
+    val = _require_finite("dbm", dbm)
+    try:
+        result = 10.0 ** ((val - 30.0) / 10.0)
+    except OverflowError as exc:
+        raise ValueError(f"dbm value {dbm} overflows float64 Watts.") from exc
+    if not math.isfinite(result):
+        raise ValueError(f"dbm value {dbm} overflows float64 Watts.")
+    return result
 
 
 def dbw_to_dbm(dbw: float) -> float:
@@ -98,8 +120,14 @@ def dbm_to_dbw(dbm: float) -> float:
 
 def nf_db_to_factor(nf_db: float) -> float:
     """Convert Noise Figure in dB (NF >= 0) to linear Noise Factor F >= 1."""
-    _require_non_negative("nf_db", nf_db)
-    return 10.0 ** (nf_db / 10.0)
+    val = _require_non_negative("nf_db", nf_db)
+    try:
+        result = 10.0 ** (val / 10.0)
+    except OverflowError as exc:
+        raise ValueError(f"nf_db value {nf_db} overflows linear noise factor.") from exc
+    if not math.isfinite(result):
+        raise ValueError(f"nf_db value {nf_db} overflows linear noise factor.")
+    return result
 
 
 def factor_to_nf_db(factor: float) -> float:
@@ -114,7 +142,10 @@ def nf_db_to_temp(nf_db: float, t0: float = T0_KELVIN) -> float:
     """Convert Noise Figure (dB) to equivalent noise temperature Te = T0 * (10^(NF/10) - 1)."""
     _require_positive("t0", t0)
     factor = nf_db_to_factor(nf_db)
-    return t0 * (factor - 1.0)
+    result = t0 * (factor - 1.0)
+    if not math.isfinite(result):
+        raise ValueError(f"nf_db value {nf_db} overflows noise temperature Te.")
+    return result
 
 
 def factor_to_temp(factor: float, t0: float = T0_KELVIN) -> float:
@@ -147,7 +178,12 @@ def attenuator_input_noise_temp(loss_db: float, t_phys_k: float = T0_KELVIN) -> 
     _require_non_negative("loss_db", loss_db)
     _require_non_negative("t_phys_k", t_phys_k)
     loss_linear = db_to_linear(loss_db)
-    return (loss_linear - 1.0) * t_phys_k
+    result = (loss_linear - 1.0) * t_phys_k
+    if not math.isfinite(result):
+        raise ValueError(
+            f"loss_db={loss_db} and t_phys_k={t_phys_k} overflow noise temperature Te."
+        )
+    return result
 
 
 def attenuator_output_noise_temp(loss_db: float, t_phys_k: float = T0_KELVIN) -> float:
@@ -174,7 +210,12 @@ def attenuator_noise_factor(
     _require_non_negative("t_phys_k", t_phys_k)
     _require_positive("t0", t0)
     loss_linear = db_to_linear(loss_db)
-    return 1.0 + (loss_linear - 1.0) * (t_phys_k / t0)
+    result = 1.0 + (loss_linear - 1.0) * (t_phys_k / t0)
+    if not math.isfinite(result):
+        raise ValueError(
+            f"loss_db={loss_db} and t_phys_k={t_phys_k} overflow noise factor F."
+        )
+    return result
 
 
 def antenna_temp_with_rain(
@@ -230,8 +271,16 @@ def xpd_from_axial_ratio_db(axial_ratio_db: float) -> float:
     _require_non_negative("axial_ratio_db", axial_ratio_db)
     if axial_ratio_db == 0.0:
         return math.inf
-    ar_lin = 10.0 ** (float(axial_ratio_db) / 20.0)
-    return 20.0 * math.log10((ar_lin + 1.0) / (ar_lin - 1.0))
+    x = float(axial_ratio_db) * math.log(10.0) / 20.0
+    try:
+        diff = math.expm1(x)
+    except OverflowError:
+        return 0.0
+    if diff <= 0.0:
+        return math.inf
+    if not math.isfinite(diff):
+        return 0.0
+    return 20.0 * math.log10((2.0 + diff) / diff)
 
 
 def format_frequency(freq_hz: float) -> str:
@@ -298,15 +347,23 @@ def _calculate_cascaded_threshold_dbm(
     has_any = False
     for idx, (g_lin, thr_dbm) in enumerate(zip(gains_linear, stage_thresholds_dbm)):
         g = _require_positive(f"gains_linear[{idx}]", g_lin)
+        if not math.isfinite(cum_gain) or cum_gain <= 0.0:
+            raise ValueError(
+                "Cumulative chain gain overflowed or underflowed float64 range."
+            )
         if thr_dbm is not None:
             t_val = _require_finite(f"{name}[{idx}]", thr_dbm)
             has_any = True
-            thr_mw = 10.0 ** (t_val / 10.0)
+            thr_mw = db_to_linear(t_val)
             inv_sum_mw += cum_gain / thr_mw
+            if not math.isfinite(inv_sum_mw):
+                raise ValueError(
+                    f"Cascaded {name} reciprocal power sum overflowed float64 range."
+                )
         cum_gain *= g
     if not has_any or inv_sum_mw <= 0.0:
         return None
-    return 10.0 * math.log10(1.0 / inv_sum_mw)
+    return -10.0 * math.log10(inv_sum_mw)
 
 
 def calculate_cascaded_iip3_dbm(

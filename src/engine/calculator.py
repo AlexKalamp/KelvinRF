@@ -79,10 +79,20 @@ def calculate_friis_chain(
             raise ValueError(
                 f"Stage {idx + 1} noise temperature must be finite and >= 0 K, got {te}."
             )
+        if not math.isfinite(cumulative_gain) or cumulative_gain <= 0.0:
+            raise ValueError(
+                "Cumulative chain gain overflowed or underflowed float64 range."
+            )
         t_comp += te / cumulative_gain
+        if not math.isfinite(t_comp):
+            raise ValueError(
+                "Composite noise temperature overflowed float64 range."
+            )
         cumulative_gain *= gain
 
     f_comp = 1.0 + (t_comp / t0)
+    if not math.isfinite(f_comp):
+        raise ValueError("Composite noise factor overflowed float64 range.")
     nf_comp_db = 10.0 * math.log10(f_comp)
     return (t_comp, f_comp, nf_comp_db)
 
@@ -395,6 +405,10 @@ def _analyze_chain(
             pol_db = block.get_polarization_loss_db()
             total_pol_loss_db += pol_db
             total_pol_loss_linear *= db_to_linear(pol_db)
+            if not math.isfinite(total_pol_loss_linear) or total_pol_loss_linear <= 0.0:
+                raise ValueError(
+                    "Cumulative polarization loss overflowed float64 range."
+                )
 
         params = _extract_stage_params(block)
         gain_db, gain_lin, te_k, f_lin, nf_db = params
@@ -411,12 +425,22 @@ def _analyze_chain(
         gains_linear, noise_temps, t0=T0_KELVIN
     )
     t_sys_k = t_a_k + t_comp_k
+    if not math.isfinite(t_sys_k):
+        raise ValueError("System noise temperature T_sys overflowed float64 range.")
 
     total_noise_gain_linear = 1.0
     for g in gains_linear:
         total_noise_gain_linear *= g
+    if not math.isfinite(total_noise_gain_linear) or total_noise_gain_linear <= 0.0:
+        raise ValueError(
+            "Cumulative ohmic chain gain overflowed or underflowed float64 range."
+        )
     total_ohmic_gain_db = linear_to_db(total_noise_gain_linear)
     total_signal_gain_linear = total_noise_gain_linear / total_pol_loss_linear
+    if not math.isfinite(total_signal_gain_linear) or total_signal_gain_linear <= 0.0:
+        raise ValueError(
+            "Total signal chain gain overflowed or underflowed float64 range."
+        )
     total_gain_linear = total_signal_gain_linear
     total_gain_db = linear_to_db(total_signal_gain_linear)
 
@@ -439,6 +463,10 @@ def _analyze_chain(
 
     # True output noise power integrates T_sys amplified by ohmic chain gain
     t_sys_at_output_k = t_sys_k * total_noise_gain_linear
+    if not math.isfinite(t_sys_at_output_k):
+        raise ValueError(
+            "Output-referred system noise temperature overflowed float64 range."
+        )
     (
         n0_out_w,
         n0_out_dbw,
@@ -458,6 +486,8 @@ def _analyze_chain(
     if t_sys_k > 0.0:
         g_over_t_db_k = effective_ant_gain_dbi - 10.0 * math.log10(t_sys_k)
         g_over_t_linear = db_to_linear(effective_ant_gain_dbi) / t_sys_k
+        if not math.isfinite(g_over_t_linear):
+            raise ValueError("G/T linear ratio overflowed float64 range.")
     else:
         g_over_t_db_k = math.inf
         g_over_t_linear = math.inf
@@ -527,16 +557,26 @@ def _analyze_chain(
     for (_, _, g_lin, _, _, _), st_iip3, st_p1db in zip(
         extracted, stage_iip3s, stage_p1dbs
     ):
+        if not math.isfinite(scan_gain) or scan_gain <= 0.0:
+            raise ValueError(
+                "Cumulative chain gain overflowed or underflowed float64 range."
+            )
         if st_iip3 is not None:
             if not math.isfinite(st_iip3):
                 raise ValueError(f"Stage IIP3 must be finite, got {st_iip3}.")
-            iip3_terms_mw.append(scan_gain / (10.0 ** (float(st_iip3) / 10.0)))
+            term = scan_gain / db_to_linear(float(st_iip3))
+            if not math.isfinite(term):
+                raise ValueError("Stage IIP3 contribution overflowed float64 range.")
+            iip3_terms_mw.append(term)
         else:
             iip3_terms_mw.append(0.0)
         if st_p1db is not None:
             if not math.isfinite(st_p1db):
                 raise ValueError(f"Stage P1dB must be finite, got {st_p1db}.")
-            p1db_terms_mw.append(scan_gain / (10.0 ** (float(st_p1db) / 10.0)))
+            term = scan_gain / db_to_linear(float(st_p1db))
+            if not math.isfinite(term):
+                raise ValueError("Stage P1dB contribution overflowed float64 range.")
+            p1db_terms_mw.append(term)
         else:
             p1db_terms_mw.append(0.0)
         scan_gain *= g_lin
@@ -564,6 +604,10 @@ def _analyze_chain(
         # Progressive noise temperature at this stage's output: T^(k) = (T^(k-1) + Te_k) * G_k
         out_temp_k = (prev_out_temp_k + te_k) * gain_lin
         referred_tsys_out_k = t_sys_k * cum_gain_after_lin
+        if not math.isfinite(out_temp_k) or not math.isfinite(referred_tsys_out_k):
+            raise ValueError(
+                f"Stage '{block.name}' output noise temperature overflowed float64 range."
+            )
 
         stage_sig_w = (signal_in_w * cum_gain_after_lin) / cum_pol_loss_lin
         stage_sig_dbw = watts_to_dbw(stage_sig_w)

@@ -805,6 +805,18 @@ def sweep_lna_gain_vs_snr(
     gain_db_values: Sequence[float] = (0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0),
 ) -> list[tuple[float, float, float, float]]:
     """Sweep LNA gain values and return (gain_db, t_sys_k, snr_out_db, delta_snr_db)."""
+    for param_name, param_val in (
+        ("antenna_temp_k", antenna_temp_k),
+        ("signal_power_w", signal_power_w),
+        ("bandwidth_hz", bandwidth_hz),
+        ("line_loss_db", line_loss_db),
+        ("line_phys_temp_k", line_phys_temp_k),
+        ("rx_gain_db", rx_gain_db),
+        ("rx_nf_db", rx_nf_db),
+        ("lna_nf_db", lna_nf_db),
+    ):
+        if not math.isfinite(param_val):
+            raise ValueError(f"{param_name} must be finite, got {param_val!r}.")
     if antenna_temp_k < 0.0 or signal_power_w <= 0.0 or bandwidth_hz <= 0.0:
         raise ValueError("Antenna temperature >= 0 K, signal_power_w > 0, and bandwidth_hz > 0 required.")
 
@@ -817,19 +829,34 @@ def sweep_lna_gain_vs_snr(
 
     t_comp0, _, _ = calculate_friis_chain([g_line, g_rx], [te_line, te_rx])
     t_sys0 = antenna_temp_k + t_comp0
-    snr_out0_db = linear_to_db(signal_power_w / (K_BOLTZMANN * t_sys0 * bandwidth_hz))
+    if t_sys0 == 0.0:
+        snr_out0_db = math.inf
+    else:
+        snr_out0_db = linear_to_db(signal_power_w / (K_BOLTZMANN * t_sys0 * bandwidth_hz))
 
     sweep: list[tuple[float, float, float, float]] = []
     for gain_db in gain_db_values:
+        if not math.isfinite(gain_db):
+            raise ValueError(f"gain_db must be finite, got {gain_db!r}.")
         g_lna = db_to_linear(gain_db)
         t_comp, _, _ = calculate_friis_chain(
             [g_lna, g_line, g_rx], [te_lna, te_line, te_rx]
         )
         t_sys_k = antenna_temp_k + t_comp
-        snr_out_db = linear_to_db(
-            signal_power_w / (K_BOLTZMANN * t_sys_k * bandwidth_hz)
-        )
-        delta_snr_db = snr_out_db - snr_out0_db
+        if t_sys_k == 0.0:
+            snr_out_db = math.inf
+        else:
+            snr_out_db = linear_to_db(
+                signal_power_w / (K_BOLTZMANN * t_sys_k * bandwidth_hz)
+            )
+        if (
+            math.isinf(snr_out_db)
+            and math.isinf(snr_out0_db)
+            and (snr_out_db > 0.0) == (snr_out0_db > 0.0)
+        ):
+            delta_snr_db = 0.0
+        else:
+            delta_snr_db = snr_out_db - snr_out0_db
         sweep.append((float(gain_db), t_sys_k, snr_out_db, delta_snr_db))
 
     return sweep
@@ -872,15 +899,17 @@ def sweep_rain_fade(
         if not math.isfinite(fade_db) or fade_db < 0.0:
             raise ValueError(f"rain_fade_db must be finite and >= 0, got {raw_fade}.")
 
-        if use_link_budget:
-            ant.rain_fade_db = fade_db
-        else:
-            ant.noise_temp_k = antenna_temp_with_rain(
-                base_ta, 0.0, fade_db, ant.rain_temp_k
-            )
-            ant.signal_power_dbw = base_si_dbw - fade_db
-
         try:
+            if use_link_budget:
+                ant.rain_fade_db = fade_db
+            else:
+                if not math.isfinite(base_ta) or not math.isfinite(base_si_dbw):
+                    continue
+                ant.noise_temp_k = antenna_temp_with_rain(
+                    base_ta, 0.0, fade_db, ant.rain_temp_k
+                )
+                ant.signal_power_dbw = base_si_dbw - fade_db
+
             res = analyze_topology(clone, compute_lna_comparison=True)
         except ValueError:
             continue

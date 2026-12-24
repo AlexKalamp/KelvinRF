@@ -55,13 +55,15 @@ class CircuitDerivation:
 
 
 def _lnum(
-    val: float,
+    val: Optional[float],
     decimals: int = 2,
     *,
     signed: bool = False,
     sci_threshold: tuple[float, float] = (1e-3, 1e5),
 ) -> str:
     """Format a scalar cleanly for Matplotlib-compatible LaTeX math strings."""
+    if val is None:
+        return r"\mathrm{N/A}"
     if math.isnan(val):
         return r"\mathrm{NaN}"
     if math.isinf(val):
@@ -868,34 +870,70 @@ def _build_linearity_section(
     lin = analysis.linearity
     if lin is None:
         return None
-    lim_txt = _esc_latex = (lin.limiting_stage_name or "—").replace("_", r"\_")
+    lim_txt = (lin.limiting_stage_name or "—").replace("_", r"\_")
+    eqs_step1: list[tuple[str, str]] = []
+    if lin.iip3_dbm is not None and lin.oip3_dbm is not None:
+        eqs_step1.append(
+            (
+                r"\frac{1}{\mathrm{IIP}_{3,\mathrm{cas}}} = \sum_{k} \frac{G_{\mathrm{prev},k}}{\mathrm{IIP}_{3,k}}",
+                "1/IIP3_cas = sum(G_prev,k / IIP3_k)",
+            )
+        )
+        eqs_step1.append(
+            (
+                rf"\mathrm{{IIP}}_{{3,\mathrm{{cas}}}} = {_lnum(lin.iip3_dbm, signed=True)}\;\mathrm{{dBm}}, \quad "
+                rf"\mathrm{{OIP}}_{{3,\mathrm{{cas}}}} = {_lnum(lin.oip3_dbm, signed=True)}\;\mathrm{{dBm}}",
+                f"IIP3_cas = {lin.iip3_dbm:.2f} dBm, OIP3_cas = {lin.oip3_dbm:.2f} dBm",
+            )
+        )
+    elif lin.p1db_in_dbm is not None:
+        eqs_step1.append(
+            (
+                r"\frac{1}{\mathrm{P}_{1\mathrm{dB,in}}} = \sum_{k} \frac{G_{\mathrm{prev},k}}{\mathrm{P}_{1\mathrm{dB},k}}",
+                "1/P1dB_in = sum(G_prev,k / P1dB_k)",
+            )
+        )
+
+    if lin.p1db_in_dbm is not None and lin.p1db_out_dbm is not None:
+        eqs_step1.append(
+            (
+                rf"\mathrm{{P}}_{{1\mathrm{{dB,in}}}} = {_lnum(lin.p1db_in_dbm, signed=True)}\;\mathrm{{dBm}}, \quad "
+                rf"\mathrm{{P}}_{{1\mathrm{{dB,out}}}} = {_lnum(lin.p1db_out_dbm, signed=True)}\;\mathrm{{dBm}}",
+                f"P1dB_in = {lin.p1db_in_dbm:.2f} dBm, P1dB_out = {lin.p1db_out_dbm:.2f} dBm",
+            )
+        )
+    if lin.compression_margin_db is not None:
+        eqs_step1.append(
+            (
+                rf"\Delta P_{{1\mathrm{{dB}}}} = \mathrm{{P}}_{{1\mathrm{{dB,in}}}} - S_{{i,\mathrm{{dBm}}}} = "
+                rf"{_lnum(lin.compression_margin_db, signed=True)}\;\mathrm{{dB}}",
+                f"Compression margin = {lin.compression_margin_db:+.2f} dB",
+            )
+        )
+
+    eqs_step2: list[tuple[str, str]] = [
+        (
+            rf"\mathrm{{MDS}} = 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}} B\right) + 30 = "
+            rf"{_lnum(lin.mds_dbm, signed=True)}\;\mathrm{{dBm}}",
+            f"MDS = {lin.mds_dbm:.2f} dBm",
+        )
+    ]
+    if lin.iip3_dbm is not None and lin.sfdr_db is not None:
+        eqs_step2.append(
+            (
+                rf"\mathrm{{SFDR}} = \frac{{2}}{{3}}\left(\mathrm{{IIP}}_{{3,\mathrm{{cas}}}} - \mathrm{{MDS}}\right) = "
+                rf"{_lnum(lin.sfdr_db)}\;\mathrm{{dB}}",
+                f"SFDR = (2/3) * (IIP3_cas - MDS) = {lin.sfdr_db:.2f} dB",
+            )
+        )
+
     steps = (
         DerivationStep(
             subtitle=L(
                 "Cascaded Third-Order Intercept & Compression",
                 "Αθροιστικό Σημείο Αποκοπής 3ης Τάξης & Συμπίεση",
             ),
-            equations=(
-                (
-                    r"\frac{1}{\mathrm{IIP}_{3,\mathrm{cas}}} = \sum_{k} \frac{G_{\mathrm{prev},k}}{\mathrm{IIP}_{3,k}}",
-                    "1/IIP3_cas = sum(G_prev,k / IIP3_k)",
-                ),
-                (
-                    rf"\mathrm{{IIP}}_{{3,\mathrm{{cas}}}} = {_lnum(lin.iip3_dbm, signed=True)}\;\mathrm{{dBm}}, \quad "
-                    rf"\mathrm{{OIP}}_{{3,\mathrm{{cas}}}} = {_lnum(lin.oip3_dbm, signed=True)}\;\mathrm{{dBm}}",
-                    f"IIP3_cas = {lin.iip3_dbm:.2f} dBm, OIP3_cas = {lin.oip3_dbm:.2f} dBm",
-                ),
-                (
-                    rf"\mathrm{{P}}_{{1\mathrm{{dB,in}}}} = {_lnum(lin.p1db_in_dbm, signed=True)}\;\mathrm{{dBm}}, \quad "
-                    rf"\mathrm{{P}}_{{1\mathrm{{dB,out}}}} = {_lnum(lin.p1db_out_dbm, signed=True)}\;\mathrm{{dBm}}",
-                    f"P1dB_in = {lin.p1db_in_dbm:.2f} dBm, P1dB_out = {lin.p1db_out_dbm:.2f} dBm",
-                ),
-                (
-                    rf"\Delta P_{{1\mathrm{{dB}}}} = \mathrm{{P}}_{{1\mathrm{{dB,in}}}} - S_{{i,\mathrm{{dBm}}}} = "
-                    rf"{_lnum(lin.compression_margin_db, signed=True)}\;\mathrm{{dB}}",
-                    f"Compression margin = {lin.compression_margin_db:+.2f} dB",
-                ),
-            ),
+            equations=tuple(eqs_step1),
             explanation=L(
                 f"Harmonic reciprocal power summation across nonlinear stages (limiting stage: {lim_txt}). "
                 "Upstream gain amplifies downstream distortion requirements.",
@@ -908,18 +946,7 @@ def _build_linearity_section(
                 "Minimum Detectable Signal & SFDR",
                 "Ελάχιστο Ανιχνεύσιμο Σήμα & Δυναμική Περιοχή SFDR",
             ),
-            equations=(
-                (
-                    rf"\mathrm{{MDS}} = 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}} B\right) + 30 = "
-                    rf"{_lnum(lin.mds_dbm, signed=True)}\;\mathrm{{dBm}}",
-                    f"MDS = {lin.mds_dbm:.2f} dBm",
-                ),
-                (
-                    rf"\mathrm{{SFDR}} = \frac{{2}}{{3}}\left(\mathrm{{IIP}}_{{3,\mathrm{{cas}}}} - \mathrm{{MDS}}\right) = "
-                    rf"{_lnum(lin.sfdr_db)}\;\mathrm{{dB}}",
-                    f"SFDR = (2/3) * (IIP3_cas - MDS) = {lin.sfdr_db:.2f} dB",
-                ),
-            ),
+            equations=tuple(eqs_step2),
             explanation=L(
                 "SFDR defines the usable dynamic range between the thermal noise floor (MDS) and third-order "
                 "intermodulation products reaching the noise floor.",

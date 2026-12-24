@@ -1121,7 +1121,7 @@ class MainWindow(QMainWindow):
         try:
             self.save_project_file(self._current_file_path)
             return True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(self, L("Save Project Failed", "Αποτυχία Αποθήκευσης Έργου"), str(exc))
             return False
 
@@ -1144,7 +1144,7 @@ class MainWindow(QMainWindow):
         try:
             self.save_project_file(selected)
             return True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(self, L("Save Project Failed", "Αποτυχία Αποθήκευσης Έργου"), str(exc))
             return False
 
@@ -1175,7 +1175,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, L("CSV Export Failed", "Αποτυχία Εξαγωγής CSV"), str(exc))
 
     def export_chart_png_dialog(self) -> None:
-        selected, _ = QFileDialog.getSaveFileName(
+        selected, selected_filter = QFileDialog.getSaveFileName(
             self,
             L("Export Active Chart (PNG)", "Εξαγωγή Ενεργού Διαγράμματος (PNG)"),
             "receiver_chart.png",
@@ -1183,11 +1183,12 @@ class MainWindow(QMainWindow):
         )
         if not selected:
             return
-        if not Path(selected).suffix:
+        suffix = Path(selected).suffix
+        if not suffix or ("*.png" in selected_filter and suffix.lower() != ".png"):
             selected += ".png"
         try:
             self.export_active_chart_png(selected)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(self, L("PNG Export Failed", "Αποτυχία Εξαγωγής PNG"), str(exc))
 
     def export_schematic_dialog(self) -> None:
@@ -1206,7 +1207,7 @@ class MainWindow(QMainWindow):
             selected += ".svg" if "SVG" in selected_filter else ".png"
         try:
             self.export_schematic(selected)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(self, L("Schematic Export Failed", "Αποτυχία Εξαγωγής Σχηματικού"), str(exc))
 
     def export_lab_report_dialog(self) -> None:
@@ -1247,11 +1248,17 @@ class MainWindow(QMainWindow):
         dlg = CircuitMathDialog(
             self.scene.topology, self.last_analysis, self.last_report, self
         )
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
 
     def _show_formula_reference_dialog(self) -> None:
         dlg = FormulaReferenceDialog(self)
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
 
     def _show_shortcuts_dialog(self) -> None:
         guide = L(
@@ -1306,7 +1313,10 @@ class MainWindow(QMainWindow):
 
     def _show_about_dialog(self) -> None:
         dlg = AboutDialog(self)
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
 
     def _on_light_mode_toggled(self, checked: bool) -> None:
         self.set_theme_mode("light" if checked else "dark", persist=True)
@@ -2042,7 +2052,7 @@ class MainWindow(QMainWindow):
         if report.can_simulate:
             try:
                 analysis = analyze_topology(self.scene.topology)
-            except ValueError:
+            except (ValueError, OverflowError, ZeroDivisionError):
                 analysis = None
 
         self.last_report = report

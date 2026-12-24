@@ -1767,7 +1767,14 @@ class InspectorPanel(QFrame):
     def _sync_ant_power_display(self, block: RxAntennaBlock) -> None:
         unit = self.ant_power_unit.currentText()
         self._current_power_unit = unit
-        si_dbw = block.effective_signal_power_dbw
+        try:
+            si_dbw = block.effective_signal_power_dbw
+        except (ValueError, OverflowError):
+            si_dbw = (
+                float(block.signal_power_dbw)
+                if math.isfinite(block.signal_power_dbw)
+                else -120.0
+            )
         if unit == "dBW":
             self.ant_power_spin.set_scientific_mode(False)
             self.ant_power_spin.setDecimals(2)
@@ -1787,10 +1794,17 @@ class InspectorPanel(QFrame):
                 _ScientificPowerSpinBox.MIN_WATTS,
                 _ScientificPowerSpinBox.MAX_WATTS,
             )
-            watts = min(
-                max(dbw_to_watts(si_dbw), _ScientificPowerSpinBox.MIN_WATTS),
-                _ScientificPowerSpinBox.MAX_WATTS,
-            )
+            try:
+                watts = min(
+                    max(dbw_to_watts(si_dbw), _ScientificPowerSpinBox.MIN_WATTS),
+                    _ScientificPowerSpinBox.MAX_WATTS,
+                )
+            except (ValueError, OverflowError):
+                watts = (
+                    _ScientificPowerSpinBox.MAX_WATTS
+                    if si_dbw > 0.0
+                    else _ScientificPowerSpinBox.MIN_WATTS
+                )
             self.ant_power_spin.setValue(watts)
 
     def _reset_post_fixup_power_flag(self) -> None:
@@ -1806,8 +1820,22 @@ class InspectorPanel(QFrame):
     def _on_ant_power_rejected(self) -> None:
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
-        si_dbw = self._block.effective_signal_power_dbw
-        watts = dbw_to_watts(si_dbw)
+        try:
+            si_dbw = self._block.effective_signal_power_dbw
+        except (ValueError, OverflowError):
+            si_dbw = (
+                float(self._block.signal_power_dbw)
+                if math.isfinite(self._block.signal_power_dbw)
+                else -120.0
+            )
+        try:
+            watts = dbw_to_watts(si_dbw)
+        except (ValueError, OverflowError):
+            watts = (
+                _ScientificPowerSpinBox.MAX_WATTS
+                if si_dbw > 0.0
+                else _ScientificPowerSpinBox.MIN_WATTS
+            )
         self._ignore_post_fixup_power_change = True
         self.ant_power_warn_lbl.setStyleSheet(f"color: {COLORS['error']}; font-size: 11px;")
         self.ant_power_warn_lbl.setText(
@@ -1835,7 +1863,7 @@ class InspectorPanel(QFrame):
                 f"T<sub>A,eff</sub> = {eff_ta:.2f} K &nbsp;|&nbsp; G<sub>rx,eff</sub> = {eff_g:.2f} dBi<br>"
                 f"S<sub>i</sub> = {si_dbw:.2f} dBW ({dbm:.2f} dBm, {watts:.3e} W)"
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             self.ant_effective_lbl.setStyleSheet(f"color: {COLORS['warning']};")
             self.ant_effective_lbl.setText(f"{L('Invalid:', 'Μη έγκυρο:')} {exc}")
 
@@ -2002,7 +2030,7 @@ class InspectorPanel(QFrame):
             self.lb_preview_lbl.setText(
                 f"FSPL = {fspl:.2f} dB &nbsp;|&nbsp; S<sub>i</sub> = {si_dbw:.2f} dBW &nbsp;|&nbsp; T<sub>A,eff</sub> = {ta_eff:.1f} K"
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             self.lb_preview_lbl.setText(f"{L('Invalid:', 'Μη έγκυρο:')} {exc}")
 
     def _on_link_budget_toggled(self, checked: bool) -> None:
@@ -2084,7 +2112,7 @@ class InspectorPanel(QFrame):
                 f"G = {c.gain_db:.2f} dB &nbsp;|&nbsp; L = {l_lin:.3f} &nbsp;|&nbsp; F = {f_lin:.3f}<br>"
                 f"NF = {nf_db:.2f} dB &nbsp;|&nbsp; T<sub>e</sub> = {te_k:.2f} K &nbsp;|&nbsp; T<sub>out</sub> = {t_out:.2f} K"
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             self.cable_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.cable_derived_lbl.setText(f"{L('Invalid parameter:', 'Μη έγκυρη παράμετρος:')} {exc}")
 
@@ -2115,9 +2143,11 @@ class InspectorPanel(QFrame):
             self.stage_te_spin.setValue(te_k)
             self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['accent']};")
             self.stage_factor_lbl.setText(f"F = {factor:.4f}")
-        except ValueError as exc:
-            self.stage_nf_spin.setValue(block.noise_figure_db)
-            self.stage_te_spin.setValue(block.noise_temp_k)
+        except (ValueError, OverflowError) as exc:
+            if block.noise_figure_db is not None and math.isfinite(block.noise_figure_db):
+                self.stage_nf_spin.setValue(block.noise_figure_db)
+            if block.noise_temp_k is not None and math.isfinite(block.noise_temp_k):
+                self.stage_te_spin.setValue(block.noise_temp_k)
             self.stage_factor_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.stage_factor_lbl.setText(f"{L('Invalid:', 'Μη έγκυρο:')} {exc}")
 
@@ -2444,7 +2474,7 @@ class InspectorPanel(QFrame):
                 f"{L('Passband:', 'Ζώνη Διέλευσης:')} [{format_frequency(f_lo)}, {format_frequency(f_hi)}] "
                 f"(B/f<sub>c</sub> = {frac_pct:.2f}%){status_line}"
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             self.bpf_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.bpf_derived_lbl.setText(f"{L('Invalid parameter:', 'Μη έγκυρη παράμετρος:')} {exc}")
 
@@ -2528,7 +2558,7 @@ class InspectorPanel(QFrame):
                 f"T<sub>e</sub> = {te_k:.2f} K &nbsp;·&nbsp; NF = {nf_db:.2f} dB<br>"
                 f"L<sub>pol</sub> = {pol_db:.3f} dB &nbsp;·&nbsp; {L('Total Loss', 'Συν. Απώλειες')} = {tot_db:.3f} dB"
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             self.dip_derived_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.dip_derived_lbl.setText(f"{L('Invalid parameter:', 'Μη έγκυρη παράμετρος:')} {exc}")
 

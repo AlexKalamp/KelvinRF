@@ -469,7 +469,10 @@ class AboutDialog(QDialog):
 
     def _open_formula_reference(self) -> None:
         dlg = FormulaReferenceDialog(self)
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
 
 
 _PROSE_SUB_RE = re.compile(
@@ -505,10 +508,13 @@ class CircuitMathDialog(QDialog):
 
         self.derivation: Optional[CircuitDerivation] = None
         self.last_copied_latex: str = ""
+        self._copy_reset_timer = QTimer(self)
+        self._copy_reset_timer.setSingleShot(True)
+        self._copy_reset_timer.timeout.connect(self._restore_copy_btn_label)
         if topology is not None and analysis is not None:
             try:
                 self.derivation = build_circuit_derivation(topology, analysis)
-            except ValueError:
+            except (ValueError, OverflowError, ZeroDivisionError):
                 self.derivation = None
 
         self._build_ui(topology, analysis, report)
@@ -658,11 +664,14 @@ class CircuitMathDialog(QDialog):
             cb.setText(self.derivation.raw_latex)
         self.last_copied_latex = self.derivation.raw_latex
         self.copy_latex_btn.setText(L("Copied LaTeX!", "Αντιγράφηκε!"))
-        QTimer.singleShot(2000, self._restore_copy_btn_label)
+        self._copy_reset_timer.start(2000)
 
     def _restore_copy_btn_label(self) -> None:
         self.copy_latex_btn.setText(L("Copy LaTeX", "Αντιγραφή LaTeX"))
 
     def _open_formula_reference(self) -> None:
         dlg = FormulaReferenceDialog(self)
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()

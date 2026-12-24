@@ -31,8 +31,10 @@ from src.gui.theme import BLOCK_COLORS, BLOCK_LABELS, COLORS, get_mono_font_fami
 from src.i18n import L, translate_architecture
 
 
-def _fmt(val: float, decimals: int = 2, signed: bool = False) -> str:
-    """Format a scalar KPI cleanly, rendering infinities as unicode symbols."""
+def _fmt(val: Optional[float], decimals: int = 2, signed: bool = False) -> str:
+    """Format a scalar KPI cleanly, rendering None as em-dash and infinities as symbols."""
+    if val is None:
+        return "—"
     if math.isnan(val):
         return "NaN"
     if math.isinf(val):
@@ -744,15 +746,30 @@ class MetricsPanel(QWidget):
             self.lin_sfdr_lbl.setStyleSheet(
                 f"font-size: 13px; font-weight: 700; color: {COLORS['info']};"
             )
-            self.lin_sfdr_lbl.setText(f"SFDR = {_fmt(lin.sfdr_db)} dB")
+            if lin.sfdr_db is not None:
+                self.lin_sfdr_lbl.setText(f"SFDR = {_fmt(lin.sfdr_db)} dB")
+            elif lin.p1db_in_dbm is not None:
+                self.lin_sfdr_lbl.setText(f"P1dB,in = {_fmt(lin.p1db_in_dbm, signed=True)} dBm")
+            else:
+                self.lin_sfdr_lbl.setText("SFDR = —")
             lim_name = lin.limiting_stage_name or "—"
+            iip3_txt = f"{_fmt(lin.iip3_dbm, signed=True)} dBm" if lin.iip3_dbm is not None else "—"
+            oip3_txt = f"{_fmt(lin.oip3_dbm, signed=True)} dBm" if lin.oip3_dbm is not None else "—"
+            p1in_txt = f"{_fmt(lin.p1db_in_dbm, signed=True)} dBm" if lin.p1db_in_dbm is not None else "—"
+            p1out_txt = f"{_fmt(lin.p1db_out_dbm, signed=True)} dBm" if lin.p1db_out_dbm is not None else "—"
+            mds_txt = f"{_fmt(lin.mds_dbm, signed=True)} dBm" if lin.mds_dbm is not None else "—"
+            marg_txt = (
+                f"{_fmt(lin.compression_margin_db, signed=True)} dB"
+                if lin.compression_margin_db is not None
+                else "—"
+            )
             self.lin_details_lbl.setText(
-                f"<b>IIP<sub>3</sub>:</b> {_fmt(lin.iip3_dbm, signed=True)} dBm &nbsp;|&nbsp; "
-                f"<b>OIP<sub>3</sub>:</b> {_fmt(lin.oip3_dbm, signed=True)} dBm &nbsp;|&nbsp; "
-                f"<b>P<sub>1dB,in</sub>:</b> {_fmt(lin.p1db_in_dbm, signed=True)} dBm &nbsp;|&nbsp; "
-                f"<b>P<sub>1dB,out</sub>:</b> {_fmt(lin.p1db_out_dbm, signed=True)} dBm<br>"
-                f"<b>MDS:</b> {_fmt(lin.mds_dbm, signed=True)} dBm &nbsp;|&nbsp; "
-                f"<b>{L('1-dB Margin:', 'Περιθώριο 1 dB:')}</b> {_fmt(lin.compression_margin_db, signed=True)} dB &nbsp;|&nbsp; "
+                f"<b>IIP<sub>3</sub>:</b> {iip3_txt} &nbsp;|&nbsp; "
+                f"<b>OIP<sub>3</sub>:</b> {oip3_txt} &nbsp;|&nbsp; "
+                f"<b>P<sub>1dB,in</sub>:</b> {p1in_txt} &nbsp;|&nbsp; "
+                f"<b>P<sub>1dB,out</sub>:</b> {p1out_txt}<br>"
+                f"<b>MDS:</b> {mds_txt} &nbsp;|&nbsp; "
+                f"<b>{L('1-dB Margin:', 'Περιθώριο 1 dB:')}</b> {marg_txt} &nbsp;|&nbsp; "
                 f"<b>{L('Limiting Stage:', 'Περιοριστική Βαθμίδα:')}</b> {lim_name}"
             )
 

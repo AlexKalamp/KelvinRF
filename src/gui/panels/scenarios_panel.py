@@ -743,7 +743,7 @@ class ScenariosPanel(QWidget):
             try:
                 gain_db = float(gain_str)
                 te_k = float(te_str)
-            except ValueError as exc:
+            except (ValueError, OverflowError, ZeroDivisionError) as exc:
                 raise ValueError(
                     L(
                         f"Row {r + 1} ({name}): Gain and Te must be valid numbers.",
@@ -835,7 +835,7 @@ class ScenariosPanel(QWidget):
             res = solve_cascaded_stages(
                 stages, target_downstream_pct=self.s1_target_pct_spin.value()
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError, ZeroDivisionError) as exc:
             self.s1_last_result = None
             self.s1_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.s1_summary_lbl.setText(
@@ -983,7 +983,7 @@ class ScenariosPanel(QWidget):
     def _solve_scenario_2(self) -> None:
         try:
             res = solve_preamp_lossy_line(**self._s2_kwargs())
-        except ValueError as exc:
+        except (ValueError, OverflowError, ZeroDivisionError) as exc:
             self.s2_last_result = None
             self.s2_summary_lbl.setStyleSheet(f"color: {COLORS['error']};")
             self.s2_summary_lbl.setText(
@@ -1174,7 +1174,7 @@ class ScenariosPanel(QWidget):
     def _solve_scenario_3(self) -> None:
         try:
             res = solve_lna_gain_sizing(**self._s3_kwargs())
-        except ValueError as exc:
+        except (ValueError, OverflowError, ZeroDivisionError) as exc:
             self.s3_last_result = None
             self.s3_status_card.setStyleSheet(
                 f"QFrame#elevatedCard {{ background-color: {COLORS['error_bg']}; "

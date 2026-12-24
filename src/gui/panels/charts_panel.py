@@ -246,6 +246,7 @@ class ChartsPanel(QWidget):
         self.figure.savefig(
             str(target),
             dpi=dpi,
+            format="png",
             facecolor=self.figure.get_facecolor(),
         )
 

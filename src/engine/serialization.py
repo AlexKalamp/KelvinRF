@@ -162,12 +162,57 @@ def _require_key(obj: dict[str, Any], key: str, context: str) -> Any:
     return obj[key]
 
 
+_NON_FINITE_TOKENS = frozenset(
+    {"nan", "+nan", "-nan", "inf", "+inf", "-inf", "infinity", "+infinity", "-infinity"}
+)
+
+
+def _parse_finite_number(raw: Any, field: str, context: str) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        if isinstance(raw, str) and raw.strip().lower() in _NON_FINITE_TOKENS:
+            raise ValueError(
+                f"Non-finite number for '{field}' in {context}: {raw!r}."
+            )
+        raise ValueError(
+            f"Invalid numeric value for '{field}' in {context}: "
+            f"expected number, got {type(raw).__name__}."
+        )
+    try:
+        val = float(raw)
+    except OverflowError as exc:
+        raise ValueError(
+            f"Non-finite number (overflow) for '{field}' in {context}."
+        ) from exc
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite number for '{field}' in {context}: {raw!r}.")
+    return val
+
+
+def _parse_optional_finite_number(
+    raw: Any, field: str, context: str
+) -> Optional[float]:
+    if raw is None:
+        return None
+    return _parse_finite_number(raw, field, context)
+
+
+def _get_finite_number(
+    obj: dict[str, Any], key: str, default: float, context: str
+) -> float:
+    if key not in obj:
+        return float(default)
+    return _parse_finite_number(obj[key], key, context)
+
+
 def _parse_position(raw: Any, context: str) -> tuple[float, float]:
     if raw is None:
         return (0.0, 0.0)
     if not isinstance(raw, (list, tuple)) or len(raw) != 2:
         raise ValueError(f"Invalid 'position' in {context}: expected [x, y].")
-    return (float(raw[0]), float(raw[1]))
+    return (
+        _parse_finite_number(raw[0], "position[0]", context),
+        _parse_finite_number(raw[1], "position[1]", context),
+    )
 
 
 def _block_from_dict(raw: Any) -> ReceiverBlock:
@@ -175,14 +220,15 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
         raise ValueError("Each serialized block entry must be a JSON object.")
 
     block_id = str(_require_key(raw, "id", "block"))
-    name = str(_require_key(raw, "name", f"block '{block_id}'"))
-    raw_type = _require_key(raw, "block_type", f"block '{block_id}'")
+    ctx = f"block '{block_id}'"
+    name = str(_require_key(raw, "name", ctx))
+    raw_type = _require_key(raw, "block_type", ctx)
     try:
         block_type = BlockType(raw_type)
     except ValueError as exc:
         raise ValueError(f"Unknown block_type {raw_type!r} for block '{block_id}'.") from exc
 
-    position = _parse_position(raw.get("position"), f"block '{block_id}'")
+    position = _parse_position(raw.get("position"), ctx)
     enabled = bool(raw.get("enabled", True))
 
     if block_type == BlockType.RX_ANTENNA:
@@ -191,24 +237,24 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            noise_temp_k=float(raw.get("noise_temp_k", 50.0)),
-            gain_dbi=float(raw.get("gain_dbi", 40.0)),
-            signal_power_dbw=float(raw.get("signal_power_dbw", -120.0)),
-            rf_freq_hz=float(raw.get("rf_freq_hz", 12.0e9)),
-            bandwidth_hz=float(raw.get("bandwidth_hz", 36.0e6)),
-            antenna_loss_db=float(raw.get("antenna_loss_db", 0.0)),
-            antenna_phys_temp_k=float(raw.get("antenna_phys_temp_k", 290.0)),
+            noise_temp_k=_get_finite_number(raw, "noise_temp_k", 50.0, ctx),
+            gain_dbi=_get_finite_number(raw, "gain_dbi", 40.0, ctx),
+            signal_power_dbw=_get_finite_number(raw, "signal_power_dbw", -120.0, ctx),
+            rf_freq_hz=_get_finite_number(raw, "rf_freq_hz", 12.0e9, ctx),
+            bandwidth_hz=_get_finite_number(raw, "bandwidth_hz", 36.0e6, ctx),
+            antenna_loss_db=_get_finite_number(raw, "antenna_loss_db", 0.0, ctx),
+            antenna_phys_temp_k=_get_finite_number(raw, "antenna_phys_temp_k", 290.0, ctx),
             link_budget_enabled=bool(raw.get("link_budget_enabled", False)),
-            eirp_dbw=float(raw.get("eirp_dbw", 52.0)),
-            slant_range_km=float(raw.get("slant_range_km", 37_500.0)),
-            atm_loss_db=float(raw.get("atm_loss_db", 0.3)),
-            rain_fade_db=float(raw.get("rain_fade_db", 0.0)),
-            rain_temp_k=float(raw.get("rain_temp_k", 275.0)),
-            misc_loss_db=float(raw.get("misc_loss_db", 0.5)),
-            sky_temp_k=float(raw.get("sky_temp_k", 25.0)),
-            ground_temp_k=float(raw.get("ground_temp_k", 25.0)),
-            bit_rate_bps=float(raw.get("bit_rate_bps", 20.0e6)),
-            required_eb_n0_db=float(raw.get("required_eb_n0_db", 5.5)),
+            eirp_dbw=_get_finite_number(raw, "eirp_dbw", 52.0, ctx),
+            slant_range_km=_get_finite_number(raw, "slant_range_km", 37_500.0, ctx),
+            atm_loss_db=_get_finite_number(raw, "atm_loss_db", 0.3, ctx),
+            rain_fade_db=_get_finite_number(raw, "rain_fade_db", 0.0, ctx),
+            rain_temp_k=_get_finite_number(raw, "rain_temp_k", 275.0, ctx),
+            misc_loss_db=_get_finite_number(raw, "misc_loss_db", 0.5, ctx),
+            sky_temp_k=_get_finite_number(raw, "sky_temp_k", 25.0, ctx),
+            ground_temp_k=_get_finite_number(raw, "ground_temp_k", 25.0, ctx),
+            bit_rate_bps=_get_finite_number(raw, "bit_rate_bps", 20.0e6, ctx),
+            required_eb_n0_db=_get_finite_number(raw, "required_eb_n0_db", 5.5, ctx),
             modcod_name=str(raw.get("modcod_name", "QPSK 3/4 (DVB-S2)")),
         )
 
@@ -218,8 +264,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            loss_db=float(raw.get("loss_db", 1.0)),
-            physical_temp_k=float(raw.get("physical_temp_k", 290.0)),
+            loss_db=_get_finite_number(raw, "loss_db", 1.0, ctx),
+            physical_temp_k=_get_finite_number(raw, "physical_temp_k", 290.0, ctx),
         )
 
     if block_type == BlockType.BANDPASS_FILTER:
@@ -228,11 +274,11 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            loss_db=float(raw.get("loss_db", 1.0)),
-            physical_temp_k=float(raw.get("physical_temp_k", 290.0)),
-            center_freq_hz=float(raw.get("center_freq_hz", 12.0e9)),
-            bandwidth_hz=float(raw.get("bandwidth_hz", 500.0e6)),
-            image_rejection_db=float(raw.get("image_rejection_db", 40.0)),
+            loss_db=_get_finite_number(raw, "loss_db", 1.0, ctx),
+            physical_temp_k=_get_finite_number(raw, "physical_temp_k", 290.0, ctx),
+            center_freq_hz=_get_finite_number(raw, "center_freq_hz", 12.0e9, ctx),
+            bandwidth_hz=_get_finite_number(raw, "bandwidth_hz", 500.0e6, ctx),
+            image_rejection_db=_get_finite_number(raw, "image_rejection_db", 40.0, ctx),
             constrain_noise_bandwidth=bool(raw.get("constrain_noise_bandwidth", True)),
         )
 
@@ -242,10 +288,12 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            loss_db=float(raw.get("loss_db", 0.35)),
-            physical_temp_k=float(raw.get("physical_temp_k", 290.0)),
-            polarization_mismatch_deg=float(raw.get("polarization_mismatch_deg", 0.0)),
-            tx_rx_isolation_db=float(raw.get("tx_rx_isolation_db", 80.0)),
+            loss_db=_get_finite_number(raw, "loss_db", 0.35, ctx),
+            physical_temp_k=_get_finite_number(raw, "physical_temp_k", 290.0, ctx),
+            polarization_mismatch_deg=_get_finite_number(
+                raw, "polarization_mismatch_deg", 0.0, ctx
+            ),
+            tx_rx_isolation_db=_get_finite_number(raw, "tx_rx_isolation_db", 80.0, ctx),
         )
 
     if block_type == BlockType.LOCAL_OSCILLATOR:
@@ -254,7 +302,7 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            lo_freq_hz=float(raw.get("lo_freq_hz", 10.6e9)),
+            lo_freq_hz=_get_finite_number(raw, "lo_freq_hz", 10.6e9, ctx),
         )
 
     # Active two-port stages share noise_input_mode parsing
@@ -266,20 +314,41 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             f"Invalid noise_input_mode {raw_mode!r} in block '{block_id}'."
         ) from exc
 
-    nf_val = float(raw["noise_figure_db"]) if raw.get("noise_figure_db") is not None else None
-    te_val = float(raw["noise_temp_k"]) if raw.get("noise_temp_k") is not None else None
-    iip3_val = float(raw["iip3_dbm"]) if raw.get("iip3_dbm") is not None else None
-    p1db_val = float(raw["p1db_in_dbm"]) if raw.get("p1db_in_dbm") is not None else None
+    nf_val = (
+        _parse_optional_finite_number(raw["noise_figure_db"], "noise_figure_db", ctx)
+        if "noise_figure_db" in raw
+        else None
+    )
+    te_val = (
+        _parse_optional_finite_number(raw["noise_temp_k"], "noise_temp_k", ctx)
+        if "noise_temp_k" in raw
+        else None
+    )
+    iip3_val = (
+        _parse_optional_finite_number(raw["iip3_dbm"], "iip3_dbm", ctx)
+        if "iip3_dbm" in raw
+        else None
+    )
+    p1db_val = (
+        _parse_optional_finite_number(raw["p1db_in_dbm"], "p1db_in_dbm", ctx)
+        if "p1db_in_dbm" in raw
+        else None
+    )
 
     if block_type == BlockType.LNA:
-        raw_max_pin = raw.get("max_input_power_dbm", -20.0)
-        max_pin = None if ("max_input_power_dbm" in raw and raw_max_pin is None) else float(raw_max_pin)
+        max_pin = (
+            _parse_optional_finite_number(
+                raw["max_input_power_dbm"], "max_input_power_dbm", ctx
+            )
+            if "max_input_power_dbm" in raw
+            else -20.0
+        )
         return LNABlock(
             id=block_id,
             name=name,
             position=position,
             enabled=enabled,
-            gain_db=float(raw.get("gain_db", 25.0)),
+            gain_db=_get_finite_number(raw, "gain_db", 25.0, ctx),
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
@@ -294,18 +363,23 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             sideband = MixerSideband(raw_sb)
         except ValueError as exc:
             raise ValueError(f"Invalid sideband {raw_sb!r} in block '{block_id}'.") from exc
-        raw_max_pin = raw.get("max_input_power_dbm", -25.0)
-        max_pin = None if ("max_input_power_dbm" in raw and raw_max_pin is None) else float(raw_max_pin)
+        max_pin = (
+            _parse_optional_finite_number(
+                raw["max_input_power_dbm"], "max_input_power_dbm", ctx
+            )
+            if "max_input_power_dbm" in raw
+            else -25.0
+        )
         return LNBBlock(
             id=block_id,
             name=name,
             position=position,
             enabled=enabled,
-            gain_db=float(raw.get("gain_db", 55.0)),
+            gain_db=_get_finite_number(raw, "gain_db", 55.0, ctx),
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
-            lo_freq_hz=float(raw.get("lo_freq_hz", 10.6e9)),
+            lo_freq_hz=_get_finite_number(raw, "lo_freq_hz", 10.6e9, ctx),
             sideband=sideband,
             max_input_power_dbm=max_pin,
             iip3_dbm=iip3_val,
@@ -323,7 +397,7 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            gain_db=float(raw.get("gain_db", -7.0)),
+            gain_db=_get_finite_number(raw, "gain_db", -7.0, ctx),
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
@@ -338,7 +412,7 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
             name=name,
             position=position,
             enabled=enabled,
-            gain_db=float(raw.get("gain_db", 30.0)),
+            gain_db=_get_finite_number(raw, "gain_db", 30.0, ctx),
             noise_figure_db=nf_val,
             noise_temp_k=te_val,
             noise_input_mode=noise_mode,
@@ -413,9 +487,10 @@ def topology_from_dict(data: dict[str, Any]) -> ReceiverTopology:
 def save_topology_json(topology: ReceiverTopology, path: str | Path) -> None:
     """Write a ReceiverTopology to a UTF-8 JSON file."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
     payload = topology_to_dict(topology)
-    target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    json_text = json.dumps(payload, indent=2, allow_nan=False)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json_text, encoding="utf-8")
 
 
 def _parse_finite_float(token: str) -> float:

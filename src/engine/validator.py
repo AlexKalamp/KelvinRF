@@ -9,7 +9,11 @@ import math
 from src.i18n import L
 
 from .calculator import StageMetrics, analyze_topology
-from .constants import format_frequency, polarization_mismatch_loss_db
+from .constants import (
+    format_frequency,
+    free_space_path_loss_db,
+    polarization_mismatch_loss_db,
+)
 from .models import (
     ActiveStageBlock,
     BandPassFilterBlock,
@@ -1186,6 +1190,40 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             ),
                         )
                     )
+                elif (
+                    math.isfinite(block.rf_freq_hz)
+                    and block.rf_freq_hz > 0.0
+                    and math.isfinite(block.slant_range_km)
+                    and block.slant_range_km > 0.0
+                ):
+                    fspl_db = free_space_path_loss_db(
+                        block.rf_freq_hz, block.slant_range_km
+                    )
+                    if not math.isfinite(fspl_db) or fspl_db < 0.0:
+                        issues.append(
+                            DiagnosticIssue(
+                                code="INVALID_LINK_BUDGET_PARAMS",
+                                severity=Severity.ERROR,
+                                title=L(
+                                    "Non-Physical Negative Free-Space Path Loss",
+                                    "Μη Φυσική Αρνητική Απώλεια Ελεύθερου Χώρου (FSPL)",
+                                ),
+                                message=L(
+                                    f"Antenna '{block.name}' produces negative FSPL ({fspl_db:.2f} dB) because 4πdf/c < 1 (near-field regime).",
+                                    f"Η κεραία '{block.name}' παράγει αρνητική FSPL ({fspl_db:.2f} dB) επειδή 4πdf/c < 1 (περιοχή εγγύς πεδίου).",
+                                ),
+                                block_ids=(block.id,),
+                                blocks_simulation=True,
+                                location=L(
+                                    f"Block '{block.name}' — Downlink Link Budget",
+                                    f"Μπλοκ '{block.name}' — Ισολογισμός Ζεύξης",
+                                ),
+                                suggestion=L(
+                                    f"Select '{block.name}' and increase RF Carrier Frequency or Slant Range so FSPL >= 0 dB (4πdf/c >= 1).",
+                                    f"Επιλέξτε '{block.name}' και αυξήστε τη Συχνότητα Φέροντος RF ή την Απόσταση ώστε FSPL >= 0 dB (4πdf/c >= 1).",
+                                ),
+                            )
+                        )
 
             if not math.isfinite(block.gain_dbi) or not math.isfinite(block.signal_power_dbw):
                 issues.append(
@@ -1905,7 +1943,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             lna_nf_bad = False
             try:
                 lna_nf_bad = block.get_noise_figure_db() > 6.0
-            except ValueError:
+            except (ValueError, OverflowError):
                 pass
             if (math.isfinite(block.gain_db) and block.gain_db <= 0.0) or lna_nf_bad:
                 issues.append(
@@ -2034,7 +2072,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             lnb_nf_bad = False
             try:
                 lnb_nf_bad = block.get_noise_figure_db() > 6.0
-            except ValueError:
+            except (ValueError, OverflowError):
                 pass
             if (math.isfinite(block.gain_db) and block.gain_db <= 0.0) or lnb_nf_bad:
                 issues.append(
@@ -2162,8 +2200,28 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
     if not any(i.blocks_simulation for i in issues):
         try:
             result = analyze_topology(topology, compute_lna_comparison=False)
-        except ValueError:
+        except (ValueError, OverflowError, ZeroDivisionError) as exc:
             result = None
+            issues.append(
+                DiagnosticIssue(
+                    code="SIMULATION_NUMERIC_ERROR",
+                    severity=Severity.ERROR,
+                    title=L(
+                        "Simulation Numerical Overflow / Invalid Parameters",
+                        "Αριθμητική Υπερχείλιση / Μη Έγκυρες Παράμετροι Προσομοίωσης",
+                    ),
+                    message=L(
+                        f"Receiver chain analysis could not complete: {exc}",
+                        f"Η ανάλυση της αλυσίδας δέκτη δεν μπόρεσε να ολοκληρωθεί: {exc}",
+                    ),
+                    blocks_simulation=True,
+                    location=L("Receiver Chain Simulation", "Προσομοίωση Αλυσίδας Δέκτη"),
+                    suggestion=L(
+                        "Check for extreme gain/loss/noise values or out-of-range link budget parameters in the Inspector.",
+                        "Ελέγξτε για ακραίες τιμές κέρδους/απωλειών/θορύβου ή παραμέτρων ισολογισμού ζεύξης στον Επιθεωρητή.",
+                    ),
+                )
+            )
 
         if result is not None:
             bpfs_in_current_band: list[BandPassFilterBlock] = []
