@@ -535,7 +535,7 @@ class TestEducationalUIAndPackaging:
 
     def test_packaging_license_assets_and_screenshots(self) -> None:
         root = Path(__file__).resolve().parent.parent
-        assert APP_VERSION == "1.1.4"
+        assert APP_VERSION == "1.1.5"
 
         license_path = root / "LICENSE"
         assert license_path.is_file()
