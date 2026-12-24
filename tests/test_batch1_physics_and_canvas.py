@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QFocusEvent, QKeyEvent
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 import pytest
 
@@ -270,11 +272,12 @@ class TestBatch1ChartsAndGlossary:
 
 class TestBatch1CanvasAndTopology:
     def test_tight_pill_wire_keeps_ports_clickable_and_safe_cleanup(
-        self, qapp: QApplication
+        self, qapp: QApplication, tmp_path: Path
     ) -> None:
         win = MainWindow()
         win.confirm_unsaved_changes = False
         try:
+            win.show()
             win.load_preset("single_conv_with_lna")
             sc = win.scene
             ant_item = sc.block_items["ant"]
@@ -290,9 +293,7 @@ class TestBatch1CanvasAndTopology:
             )
             assert wire._tight_pill is True
             assert wire.zValue() == 0.0
-            assert wire._pill_overlay is not None
-            assert wire._pill_overlay.zValue() == 2.0
-            assert wire._pill_overlay.shape().isEmpty()
+            assert not hasattr(wire, "_pill_overlay")
 
             # Port must be top-most hit-testable item at both ends
             src_top = sc.items(wire.source_port.scenePos())[0]
@@ -300,7 +301,40 @@ class TestBatch1CanvasAndTopology:
             assert isinstance(src_top, PortItem)
             assert isinstance(dst_top, PortItem)
 
-            # Rebuilding/clearing scene with tight overlay active must not raise
+            # Foreground tight pill renders cleanly in PNG and SVG exports
+            img = sc.render_schematic_image()
+            assert not img.isNull()
+            svg_path = win.export_schematic(tmp_path / "tight_pill.svg")
+            assert svg_path.is_file()
+            assert QSvgRenderer(str(svg_path)).isValid()
+
+            # Reproduce the Windows offscreen crash sequence with all chain wires tight
+            win.load_preset("single_conv_with_lna")
+            qapp.processEvents()
+            chain_ids = ["ant", "lna", "cable", "mix1", "if_amp"]
+            cur_x = sc.block_items["ant"].pos().x()
+            base_y = sc.block_items["ant"].pos().y()
+            for bid in chain_ids[1:]:
+                prev_id = chain_ids[chain_ids.index(bid) - 1]
+                cur_x += sc.block_items[prev_id].width + 20.0
+                sc.block_items[bid].setPos(QPointF(cur_x, base_y))
+            qapp.processEvents()
+
+            signal_wires = [
+                w for w in sc.wire_items.values() if w.kind == ConnectionKind.SIGNAL
+            ]
+            assert signal_wires and all(w._tight_pill for w in signal_wires)
+
+            sc.focus_block("cable")
+            sc.delete_selected()
+            sc.focus_block("lna")
+            qapp.processEvents()
+            assert win.undo()
+            qapp.processEvents()
+            assert win.redo()
+            qapp.processEvents()
+
+            # Rebuilding/clearing scene with tight pills active must not raise
             win.load_preset("ku_vsat_odu_lnb")
             qapp.processEvents()
         finally:

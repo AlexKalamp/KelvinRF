@@ -20,6 +20,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsPathItem,
+    QGraphicsScene,
     QStyleOptionGraphicsItem,
     QWidget,
 )
@@ -69,36 +70,6 @@ def _make_arrowhead(tip: QPointF, tangent_from: QPointF, size: float = 9.0) -> Q
     return QPolygonF([tip, left, right])
 
 
-class _WirePillOverlayItem(QGraphicsItem):
-    """Click-through overlay that keeps tight-clearance wire labels above cards."""
-
-    def __init__(self, wire: "WireGraphicsItem") -> None:
-        super().__init__()
-        self._wire = wire
-        # Z=2.0 panw apo ta BlockGraphicsItem (Z=1.0) kai xwris hit area (NoButton / empty
-        # shape) wste ta click/drag na pernoyn kateytheian sta blocks apo katw.
-        self.setZValue(2.0)
-        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-        self.setAcceptHoverEvents(False)
-
-    def boundingRect(self) -> QRectF:
-        if self._wire._tight_pill and self._wire._label:
-            return self._wire._label_rect().adjusted(-4.0, -4.0, 4.0, 4.0)
-        return QRectF()
-
-    def shape(self) -> QPainterPath:
-        return QPainterPath()
-
-    def paint(
-        self,
-        painter: QPainter,
-        option: QStyleOptionGraphicsItem,
-        widget: Optional[QWidget] = None,
-    ) -> None:
-        if self._wire._tight_pill and self._wire._label:
-            self._wire._paint_pill(painter)
-
-
 class WireGraphicsItem(QGraphicsPathItem):
     """Visual connection curve between two compatible PortItems."""
 
@@ -122,7 +93,7 @@ class WireGraphicsItem(QGraphicsPathItem):
         self._arrow_poly = QPolygonF()
         self._label_pos = QPointF()
         self._tight_pill: bool = False
-        self._pill_overlay: Optional[_WirePillOverlayItem] = None
+        self._last_fg_pill_rect: QRectF = QRectF()
         self._label_font = QFont(get_mono_font_family(), 8)
         self._label_font.setWeight(QFont.Weight.DemiBold)
 
@@ -131,47 +102,22 @@ class WireGraphicsItem(QGraphicsPathItem):
         self.setAcceptHoverEvents(True)
         self.update_path()
 
-    def _safe_update_overlay(self) -> None:
-        overlay = self._pill_overlay
-        if overlay is None:
-            return
-        # Guard se RuntimeError: sto scene.clear() h Qt mporei na katastrepsei prwta to
-        # C++ antikeimeno tou overlay prin katharisei h Python anafora tou wire.
-        try:
-            overlay.prepareGeometryChange()
-            overlay.update()
-        except RuntimeError:
-            self._pill_overlay = None
-
-    def _sync_pill_overlay(self) -> None:
+    def _invalidate_foreground(self) -> None:
         sc = self.scene()
-        want = bool(sc is not None and self._tight_pill and self._label)
-        if want:
-            if self._pill_overlay is None:
-                self._pill_overlay = _WirePillOverlayItem(self)
-                sc.addItem(self._pill_overlay)
-            else:
-                try:
-                    if self._pill_overlay.scene() is not sc:
-                        sc.addItem(self._pill_overlay)
-                except RuntimeError:
-                    self._pill_overlay = _WirePillOverlayItem(self)
-                    sc.addItem(self._pill_overlay)
-            self._safe_update_overlay()
-        elif self._pill_overlay is not None:
-            overlay = self._pill_overlay
-            self._pill_overlay = None
-            try:
-                osc = overlay.scene()
-                if osc is not None:
-                    osc.removeItem(overlay)
-            except RuntimeError:
-                pass
+        cur = (
+            self._label_rect().adjusted(-4.0, -4.0, 4.0, 4.0)
+            if (self._tight_pill and self._label)
+            else QRectF()
+        )
+        dirty = self._last_fg_pill_rect.united(cur)
+        self._last_fg_pill_rect = cur
+        if sc is not None and not dirty.isNull():
+            sc.invalidate(dirty, QGraphicsScene.SceneLayer.ForegroundLayer)
 
     def refresh_theme(self) -> None:
-        """Repaint wire and any floating tight-pill overlay for the active theme."""
+        """Repaint wire and any floating tight-pill label for the active theme."""
         self.update()
-        self._safe_update_overlay()
+        self._invalidate_foreground()
 
     def set_label(self, text: str) -> None:
         """Set or clear the midpoint frequency telemetry pill."""
@@ -192,7 +138,7 @@ class WireGraphicsItem(QGraphicsPathItem):
             self._diag_tooltip = tooltip
             self.setToolTip(tooltip)
             self.update()
-            self._safe_update_overlay()
+            self._invalidate_foreground()
 
     def update_path(self) -> None:
         """Recompute Bezier path, arrowhead, and midpoint label location."""
@@ -212,7 +158,7 @@ class WireGraphicsItem(QGraphicsPathItem):
 
     def _update_pill_clearance(self, p1: QPointF, p2: QPointF) -> None:
         # Otan dyo blocks einai poly konta kai to horizontal gap den xwraei to pill,
-        # energopoioyme _tight_pill gia na anevei panw apo th grammh mesa sto overlay item.
+        # energopoioyme _tight_pill gia na sxediastei sto foreground layer panw apo tis kartes.
         if self._label and self.kind == ConnectionKind.SIGNAL:
             fm = QFontMetricsF(self._label_font)
             w = max(46.0, fm.horizontalAdvance(self._label) + 14.0)
@@ -220,24 +166,11 @@ class WireGraphicsItem(QGraphicsPathItem):
         else:
             self._tight_pill = False
         self.setZValue(0.0)
-        self._sync_pill_overlay()
+        self._invalidate_foreground()
 
     def itemChange(self, change, value):  # type: ignore[override]
-        if change == QGraphicsItem.GraphicsItemChange.ItemSceneHasChanged:
-            if value is None:
-                overlay = self._pill_overlay
-                self._pill_overlay = None
-                if overlay is not None:
-                    try:
-                        osc = overlay.scene()
-                        if osc is not None:
-                            osc.removeItem(overlay)
-                    except RuntimeError:
-                        pass
-            else:
-                self._sync_pill_overlay()
-        elif change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
-            self._safe_update_overlay()
+        if change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
+            self._invalidate_foreground()
         return super().itemChange(change, value)
 
     def distance_to_point(self, scene_pos: QPointF) -> float:
@@ -274,10 +207,9 @@ class WireGraphicsItem(QGraphicsPathItem):
 
     def boundingRect(self) -> QRectF:
         rect = super().boundingRect().adjusted(-14.0, -14.0, 14.0, 14.0)
-        if not self._tight_pill:
-            label_r = self._label_rect()
-            if not label_r.isNull():
-                rect = rect.united(label_r.adjusted(-4.0, -4.0, 4.0, 4.0))
+        label_r = self._label_rect()
+        if not label_r.isNull():
+            rect = rect.united(label_r.adjusted(-4.0, -4.0, 4.0, 4.0))
         return rect
 
     def shape(self) -> QPainterPath:
@@ -289,13 +221,13 @@ class WireGraphicsItem(QGraphicsPathItem):
     def hoverEnterEvent(self, event) -> None:  # type: ignore[override]
         self._hovered = True
         self.update()
-        self._safe_update_overlay()
+        self._invalidate_foreground()
         super().hoverEnterEvent(event)
 
     def hoverLeaveEvent(self, event) -> None:  # type: ignore[override]
         self._hovered = False
         self.update()
-        self._safe_update_overlay()
+        self._invalidate_foreground()
         super().hoverLeaveEvent(event)
 
     def _active_color(self) -> QColor:
@@ -389,7 +321,7 @@ class WireGraphicsItem(QGraphicsPathItem):
             painter.setBrush(QBrush(active_color))
             painter.drawPolygon(self._arrow_poly)
 
-        # Midpoint frequency pill (tight pills render in _WirePillOverlayItem)
+        # Midpoint frequency pill (tight pills render in ReceiverCanvasScene.drawForeground)
         if self._label and not self._tight_pill:
             self._paint_pill(painter)
 

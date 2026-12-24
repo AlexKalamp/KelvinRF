@@ -87,6 +87,21 @@ class ReceiverCanvasScene(QGraphicsScene):
         if points:
             painter.drawPoints(points)
 
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
+        """Paint tight-clearance wire frequency pills above block cards (click-through)."""
+        super().drawForeground(painter, rect)
+        # Sxediazoyme ta tight-clearance pills sto foreground layer anti gia ksexwrista
+        # QGraphicsItems wste na menoyn click-through panw apo tis kartes xwris C++ BSP crashes.
+        for wire in self.wire_items.values():
+            if wire._tight_pill and wire._label:
+                pill_rect = wire._label_rect().adjusted(-4.0, -4.0, 4.0, 4.0)
+                if pill_rect.intersects(rect):
+                    painter.save()
+                    try:
+                        wire._paint_pill(painter)
+                    finally:
+                        painter.restore()
+
     def _on_selection_changed(self) -> None:
         if self._is_rebuilding:
             return
@@ -155,7 +170,10 @@ class ReceiverCanvasScene(QGraphicsScene):
     def _remove_wire_item(self, connection_id: str) -> None:
         wire = self.wire_items.pop(connection_id, None)
         if wire is not None and wire.scene() is self:
+            dirty = wire._last_fg_pill_rect
             self.removeItem(wire)
+            if not dirty.isNull():
+                self.invalidate(dirty, QGraphicsScene.SceneLayer.ForegroundLayer)
 
     def update_wires_for_block(self, block_id: str) -> None:
         """Recalculate paths for all wires attached to block_id."""
@@ -935,7 +953,11 @@ class ReceiverCanvasScene(QGraphicsScene):
             item.refresh_theme()
         for wire in self.wire_items.values():
             wire.refresh_theme()
-        self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
+        self.invalidate(
+            self.sceneRect(),
+            QGraphicsScene.SceneLayer.BackgroundLayer
+            | QGraphicsScene.SceneLayer.ForegroundLayer,
+        )
         self.update()
 
     def retranslate_ui(self) -> None:
