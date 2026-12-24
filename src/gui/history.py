@@ -10,6 +10,8 @@ from typing import Any, Optional
 from src.engine.models import ReceiverTopology
 from src.engine.serialization import topology_from_dict, topology_to_dict
 
+# Sentinel gia na xexwrizoyme "den dothike file_path" (klhronomise to trexon)
+# apo rhto `file_path=None` (px nea unsaved topologia h preset).
 _UNSET: Any = object()
 
 
@@ -29,6 +31,7 @@ class TopologyHistory:
     """Bounded Undo/Redo stack with clean-state tracking and edit coalescing."""
 
     def __init__(self, max_depth: int = 100) -> None:
+        # Elaxisto vathos 2 gia na xwraei panta to baseline kai toulaxiston mia allagh.
         self._max_depth = max(2, int(max_depth))
         self._entries: list[HistoryEntry] = []
         self._index: int = -1
@@ -108,7 +111,10 @@ class TopologyHistory:
         file_path: Any = _UNSET,
     ) -> bool:
         """Push a new snapshot onto the stack, returning True if state actually changed."""
+        # Apothikevoyme deep serialized dict (oxi live reference) gia na mhn alloiwnontai
+        # ta palia Undo entries otan epeksergazomaste to energo ReceiverTopology.
         snap = topology_to_dict(topology)
+        # Monotonic clock gia na mhn epireazetai to coalesce window apo allagh wra/NTP.
         now = time.monotonic()
         resolved_fp: Optional[Path] = (
             self.current_file_path if file_path is _UNSET else file_path
@@ -134,6 +140,8 @@ class TopologyHistory:
             return False
 
         # Coalesce rapid consecutive tweaks (e.g. spinbox stepping) unless at clean point
+        # Otan to neo snapshot epanerxetai akrivws sto prev (px +1/-1 se spinbox),
+        # kanoyme pop gia na epistrepsei swsta to stack kai to dirty flag.
         if (
             merge_key is not None
             and self._index != self._clean_index
@@ -158,6 +166,8 @@ class TopologyHistory:
                 return True
 
         # Truncate redo tail after a new edit diverges from history
+        # An to saved checkpoint vriskotan sto redo tail poy kovoyme, to markaroyme -1
+        # wste to is_dirty na meinei True (den yparxei pia saved entry sto stack).
         if self._index < len(self._entries) - 1:
             self._entries = self._entries[: self._index + 1]
         if self._clean_index > self._index:
@@ -175,6 +185,7 @@ class TopologyHistory:
         )
 
         # Enforce bounded depth while keeping _clean_index accurate
+        # Metatopizoyme to _clean_index kata overflow· an epese eksw apo to bound -> -1.
         if len(self._entries) > self._max_depth:
             overflow = len(self._entries) - self._max_depth
             del self._entries[:overflow]
@@ -193,6 +204,7 @@ class TopologyHistory:
         undone_label = self._entries[self._index].label
         self._index -= 1
         target = self._entries[self._index]
+        # Neo deserialized object kathe fora gia na meinei immutable to stored snapshot.
         return (topology_from_dict(target.snapshot), target.selected_id, undone_label)
 
     def redo(self) -> Optional[tuple[ReceiverTopology, Optional[str], str]]:

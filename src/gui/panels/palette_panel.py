@@ -161,20 +161,27 @@ class DraggableBlockCard(QFrame):
         if (
             event.position().toPoint() - self._drag_start_pos
         ).manhattanLength() < QApplication.startDragDistance():
+            # Katofli apostasis Manhattan: diaxorizei tin pragmatiki kinesi drag
+            # apo tyxaio mikro-trema tou pontikiou kata to klik i diplo klik.
             return
 
         drag = QDrag(self)
         mime = QMimeData()
+        # Metaferoume mono to string BlockType.value meso MIME payload (aplos & asfalos
+        # tropos xoris pickling antikeimenon; to scene ftiaxnei neo block sto drop).
         mime.setData(BLOCK_MIME_TYPE, QByteArray(self.block_type.value.encode("utf-8")))
         drag.setMimeData(mime)
 
         pixmap = self.grab()
         drag.setPixmap(pixmap)
+        # Kentrarei to thumbnail kato apo ton kersora gia fysiki topothetisi pano ston kamva.
         drag.setHotSpot(QPoint(pixmap.width() // 2, pixmap.height() // 2))
         drag.exec(Qt.DropAction.CopyAction)
         self._drag_start_pos = None
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        # Grigoros tropos prosthikis xoris drag-and-drop: ekpempei to BlockType
+        # gia na mpei automata sto telos tis trechousas alysidas.
         if event.button() == Qt.MouseButton.LeftButton:
             self.quickAddRequested.emit(self.block_type)
             event.accept()
@@ -255,6 +262,8 @@ class PalettePanel(QFrame):
             child = self._presets_layout.takeAt(0)
             w = child.widget()
             if w is not None:
+                # hide() + setParent(None) prin to deleteLater() gia na mi menoun
+                # ghost preset buttons kata to live retranslation (EN <-> EL).
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
@@ -269,6 +278,7 @@ class PalettePanel(QFrame):
             self._presets_layout.addWidget(cat_lbl)
 
             for info in items:
+                # Diplasiasei to '&' -> '&&' giati to QPushButton ermhneuei mono '&' os shortcut mnemonic.
                 btn = QPushButton(info.name.replace("&", "&&"))
                 btn.setMinimumWidth(0)
                 btn.setSizePolicy(
@@ -277,6 +287,7 @@ class PalettePanel(QFrame):
                 btn.setToolTip(f"{info.name}\n{info.description}")
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 self._preset_buttons.append(btn)
+                # Default arg pid=info.id gia na "kleidosei" to sosto preset ID se kathe koumpi.
                 btn.clicked.connect(
                     lambda checked=False, pid=info.id: self.presetRequested.emit(pid)
                 )

@@ -151,6 +151,7 @@ class FormulaReferenceDialog(QDialog):
         root.addWidget(header)
 
         self.tabs = QTabWidget(self)
+        # Diplo `&&` epeidh h Qt metatrepei mono `&` se keyboard mnemonic underscore.
         self.tabs.addTab(
             self._make_browser(self._constants_tab_html()),
             L("Constants && Noise Conversions", "Σταθερές && Μετατροπές Θορύβου"),
@@ -481,6 +482,8 @@ _PROSE_SUB_RE = re.compile(
 
 
 def _format_prose_html(text: str) -> str:
+    # KRITIKH seira: prwta html.escape() gia prostasia apo `<`, `>`, `&` kai meta
+    # metatropei subscripts (`NF_comp` -> `NF<sub>comp</sub>`), alliws tha xalouse to markup.
     escaped = html.escape(text)
     escaped = escaped.replace("ψ_p", "ψ<sub>p</sub>")
     return _PROSE_SUB_RE.sub(r"\1<sub>\2</sub>", escaped)
@@ -508,6 +511,8 @@ class CircuitMathDialog(QDialog):
 
         self.derivation: Optional[CircuitDerivation] = None
         self.last_copied_latex: str = ""
+        # Single-shot timer gia async epanafora tou label "Copied LaTeX!" xwris threads
+        # kai me parent=self wste na akyrwnetai automatika an kleisei to dialog prin ta 2s.
         self._copy_reset_timer = QTimer(self)
         self._copy_reset_timer.setSingleShot(True)
         self._copy_reset_timer.timeout.connect(self._restore_copy_btn_label)

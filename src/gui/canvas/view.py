@@ -40,8 +40,11 @@ class ReceiverCanvasView(QGraphicsView):
             | QPainter.RenderHint.SmoothPixmapTransform
         )
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        # AnchorUnderMouse krataei stathero to shmeio katw apo ton kersora sto wheel zoom.
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        # FullViewportUpdate apofeygei ghost artifacts apo halos, arrowheads kai
+        # floating wire pill overlays kathws kinoyntai panw sto dotted grid.
         self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
         self.setAcceptDrops(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -109,6 +112,8 @@ class ReceiverCanvasView(QGraphicsView):
         self._position_overlay()
 
     def _position_overlay(self) -> None:
+        # Xrhsimopoioyme viewport().width()/height() (oxi self.width()) wste to floating
+        # zoom card na mh kalyptetai apo scrollbars kai na menei stathero sto screen space.
         margin = 14
         x = max(margin, self.viewport().width() - self._overlay.width() - margin)
         y = max(margin, self.viewport().height() - self._overlay.height() - margin)
@@ -129,6 +134,8 @@ class ReceiverCanvasView(QGraphicsView):
         self._update_zoom_label()
 
     def _apply_zoom(self, factor: float) -> None:
+        # Ypologizoyme clamped sxetiko factor wste self.scale() na "kollisei" akrivws
+        # sta MIN_ZOOM/MAX_ZOOM anti na xeperna ta oria se grhgora wheel ticks.
         target = self._zoom_factor * factor
         if target < self.MIN_ZOOM:
             factor = self.MIN_ZOOM / self._zoom_factor
@@ -154,6 +161,8 @@ class ReceiverCanvasView(QGraphicsView):
         padded = bounds.adjusted(-60.0, -50.0, 60.0, 50.0)
         self.fitInView(padded, Qt.AspectRatioMode.KeepAspectRatio)
         current_scale = self.transform().m11()
+        # Orizoyme orio 1.2x gia na mh megalynthei ypervolika ena mikro kyklwma (px 2 blocks)·
+        # tote epanaferoyme 1.0x kai kentraroyme panw sto bounding rect.
         if current_scale > 1.2:
             self.reset_zoom()
             self.centerOn(padded.center())
@@ -186,6 +195,7 @@ class ReceiverCanvasView(QGraphicsView):
                 sc.delete_selected()
                 event.accept()
                 return
+        # Agnooyme OS auto-repeat wste na mhn epanenergopoieitai synexeia to pan state.
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
             self._space_held = True
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
@@ -218,6 +228,7 @@ class ReceiverCanvasView(QGraphicsView):
             pos = event.position().toPoint()
             delta = pos - self._last_pan_pos
             self._last_pan_pos = pos
+            # Afairoyme to delta apo ta scrollbars gia fysiki aisthisi "travaw ton kamva".
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
             event.accept()
@@ -236,6 +247,8 @@ class ReceiverCanvasView(QGraphicsView):
         super().mouseReleaseEvent(event)
 
     def focusOutEvent(self, event) -> None:  # type: ignore[override]
+        # Katharizoyme Space/pan/temp-wire an o xristis kanei Alt-Tab gia na mh
+        # kolisei o kersoras se ClosedHand h meinei anoixto drag wire.
         self._space_held = False
         self._panning = False
         self.viewport().unsetCursor()

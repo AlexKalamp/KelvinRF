@@ -84,6 +84,10 @@ class ValidationReport:
     @property
     def can_simulate(self) -> bool:
         """True if no issue prevents the numerical engine from evaluating the chain."""
+        # Diaxwrismos blocking vs non-blocking errors: lathh topologias/topothethshs
+        # (p.x. LNA meta IF, missing LO) exoun blocks_simulation=False wste o xrhsths na
+        # blepei live thn epideinwsh NF/T_sys. Mono mh-fysikes times, loops h elleiphs keraia
+        # exoun blocks_simulation=True gia na mhn skasei h mhxanh me NaN/ZeroDivisionError.
         return not any(i.blocks_simulation for i in self.issues)
 
 
@@ -138,6 +142,8 @@ def _suggest_downconv_lo_hz(in_freq_hz: float, bw_hz: float) -> tuple[float, flo
     if not math.isfinite(in_freq_hz) or in_freq_hz <= 0.0:
         return 70.0e6, 1.0e9
     safe_bw = bw_hz if (math.isfinite(bw_hz) and bw_hz > 0.0) else 1.0e6
+    # Zhtame target IF >= 0.6 * B_eff (> B_eff/2) wste h proteinomenh LO rythmish
+    # na mh rixnei to fasma katw apo to DC (aliasing / foldover).
     min_safe_if = max(safe_bw * 0.6, 1.0)
     if in_freq_hz > 2.5e9 and 1.4e9 > min_safe_if:
         target_if = 1.4e9
@@ -162,6 +168,8 @@ def _walk_reachable_signal(
     Returns (reachable_block_ids, cycle_edges) where each cycle edge is
     (connection_id, source_block_id, target_block_id).
     """
+    # BFS apo thn energo keraia: xrhsimopoieitai gia na broume ola ta prosbasima blocks
+    # kai na entopisoume disconnected blocks / split subchains.
     outgoing: dict[str, list[tuple[str, str]]] = {}
     for conn in topology.connections:
         if conn.kind == ConnectionKind.SIGNAL and (
@@ -189,6 +197,10 @@ def _find_all_signal_cycles(
     topology: ReceiverTopology, start_id: str | None = None
 ) -> list[tuple[str, str, str]]:
     """Detect directed SIGNAL cycles across the full topology graph via 3-color DFS."""
+    # Iterative 3-color DFS (0=unvisited, 1=sto active stack, 2=completed) se olo to graph
+    # wste na entopizontai akoma kai apokommenoi kykloi makria apo thn keraia.
+    # Back-edge yparxei mono se kombo xrwmatos 1 (oxi se cross-edge 2). Xrhsimopoioume
+    # explicit stack anti gia recursion gia na mh xtyphsei RecursionError se megales alysides.
     outgoing: dict[str, list[tuple[str, str]]] = {}
     for conn in topology.connections:
         if conn.kind == ConnectionKind.SIGNAL and (
@@ -237,6 +249,9 @@ def _collect_disconnected_subchains(
     extra_antenna_ids: set[str],
 ) -> list[list[ReceiverBlock]]:
     """Partition unreached non-LO enabled blocks into SIGNAL-connected components."""
+    # Xwrizoume ta mh-prosbasima blocks me undirected BFS se connected components
+    # wste na ksexwrisoume ena monaxo orphan block apo mia oloklhrh spasmenh subchain.
+    # Apokleioume ta extra antennas kai tous LOs (elegxontai xwrista).
     unreached_by_id: dict[str, ReceiverBlock] = {
         block.id: block
         for block in topology.blocks.values()
@@ -284,6 +299,8 @@ def _collect_disconnected_subchains(
             components.append([unreached_by_id[ordered_comp_ids[0]]])
             continue
 
+        # Taksinomoume thn ypo-alysida ksekinwntas apo kombo xwris eiserxomenh akmh (head)
+        # wste to diagnwstiko SPLIT_SIGNAL_CHAIN na deixnei thn akribh seira A -> B -> C.
         heads = [bid for bid in ordered_comp_ids if not sub_in.get(bid)]
         head_id = heads[0] if heads else ordered_comp_ids[0]
         ordered_blocks: list[ReceiverBlock] = []
@@ -398,6 +415,8 @@ def _append_frequency_conversion_issues(
                 suggestion=sugg,
             )
         )
+    # Aliasing / DC foldover elegxos: an 0 < f_IF < B_eff/2, to katw meros tou
+    # fasmatos (platos B_eff/2 gurw apo f_IF) anadiplwnetai panw sta 0 Hz.
     elif 0.0 < stage_metric.output_freq_hz < (bandwidth_hz / 2.0):
         half_bw = bandwidth_hz / 2.0
         if target_if > half_bw and stage_metric.input_freq_hz > half_bw:
@@ -443,6 +462,9 @@ def _append_frequency_conversion_issues(
     in_hz = stage_metric.input_freq_hz
     lo_hz = stage_metric.lo_freq_hz
     out_hz = stage_metric.output_freq_hz
+    # Sideband mismatch: h mathhmatikh diafora |f_in - f_LO| dinei thn idia f_IF,
+    # omws otan f_LO > f_in (high-side) symvainei fasmatikh antistrofh, opote
+    # proeidopoioume gia na sygklisei h rythmish me thn pragmatikothta.
     if in_hz > 0.0 and lo_hz != in_hz:
         if block.sideband == MixerSideband.HIGH_SIDE and lo_hz < in_hz:
             high_lo = in_hz + out_hz
@@ -541,6 +563,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
         return ValidationReport(issues=issues)
 
     # 1. Structural & Connectivity Checks
+    # Ksexwrizoume ANTENNA_BYPASSED apo NO_ANTENNA gia na dwsoume akribh odhgia
+    # (Ctrl/Cmd+B epanenergopoihsh anti gia prosthkh neas keraias).
     all_antennas = topology.get_antennas()
     enabled_antennas = [b for b in all_antennas if b.enabled]
     if not enabled_antennas:
@@ -627,6 +651,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
         if src is None or dst is None:
             continue
 
+        # LO in signal path -> blocking error giati o LO den einai 2-port RF bathmida
+        # kai den exei gain/noise figure gia ton Friis ypologismo.
         if conn.kind == ConnectionKind.SIGNAL:
             if isinstance(src, LocalOscillatorBlock) or isinstance(dst, LocalOscillatorBlock):
                 lo_ids = tuple(
@@ -661,6 +687,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             out_sig_count[src.id] = out_sig_count.get(src.id, 0) + 1
             in_sig_count[dst.id] = in_sig_count.get(dst.id, 0) + 1
         elif conn.kind == ConnectionKind.LO:
+            # Ta LO cables syndenoun mono LocalOscillatorBlock -> MixerBlock (oxi LNB,
+            # dioti to LNB exei eswteriko LO). Non-blocking gia na fainontai kai ta ypoloipa errors.
             if not isinstance(src, LocalOscillatorBlock) or not isinstance(dst, MixerBlock):
                 if isinstance(src, LNBBlock) or isinstance(dst, LNBBlock):
                     lnb_sugg = L(
@@ -700,6 +728,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     lo_to_mixer_sources.setdefault(dst.id, []).append(src)
                     lo_to_mixer_conn_ids.setdefault(dst.id, []).append(conn.id)
 
+    # H Friis alysida ypothetei seiriako cascode grafhma (in-degree <= 1, out-degree <= 1).
+    # Ta branches deixnontai ws ERROR wste na mhn yparksei ambiguity sto active signal path.
     branch_ids = sorted(
         {
             bid
@@ -1209,6 +1239,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                             ),
                         )
                     )
+                # Elegxoume an h FSPL einai arnhtikh: otan 4*pi*d*f/c < 1 eimaste sto
+                # eggys pedio (near-field) opou den isxyei o typos metadoshs Friis.
                 elif (
                     math.isfinite(block.rf_freq_hz)
                     and block.rf_freq_hz > 0.0
@@ -1606,6 +1638,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         ),
                     )
                 )
+            # Sta pragmatika RF stoixeia (3rd-order weakly nonlinear model) isxyei
+            # IIP3 ~ P1dB,in + 9.6 dB. Otan P1dB,in > IIP3 proeidopoioume gia lathos datasheet.
             elif (
                 block.iip3_dbm is not None
                 and block.p1db_in_dbm is not None
@@ -1702,6 +1736,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
     for idx, block in enumerate(stages):
         loc = _stage_loc(block, active_chain)
         if isinstance(block, DiplexerOMTBlock):
+            # To Diplexer/OMT xwrizei Tx/Rx sthn trofodosia keraias: meta apo energo
+            # LNA/Mixer den prostateyei pleon to front-end kai prosthetei adika apwleia.
             if seen_lna or seen_lnb or seen_mixer or seen_if:
                 issues.append(
                     DiagnosticIssue(
@@ -1813,6 +1849,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
         elif isinstance(block, BandPassFilterBlock):
             if math.isfinite(block.loss_db) and block.loss_db > 0.0:
                 seen_lossy_bpf = True
+            # Klasmatiko euros zwnhs B/fc < 1% sta >=1 GHz apaitei polu ypshlo Q
+            # (dyskola/akriba RF filtra). Praktika to steno channel filtering ginetai sthn IF.
             if (
                 math.isfinite(block.center_freq_hz)
                 and math.isfinite(block.bandwidth_hz)
@@ -1853,6 +1891,9 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
         elif isinstance(block, LNABlock):
             seen_lna = True
             lna_ids.append(block.id)
+            # Kata Friis, opoia apwleia/thorybos prohgeitai tou LNA den diaireitai me to G_LNA,
+            # opote to LNA_AFTER_IF / LNA_AFTER_MIXER ektokeyei to NF_comp (non-blocking ERROR
+            # wste o xrhsths na dei live thn katastroph).
             if seen_if:
                 issues.append(
                     DiagnosticIssue(
@@ -2129,6 +2170,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             seen_if = True
             # Flag only when an IF Amplifier sits in the RF path before the first Mixer/LNB
             # while a downstream downconverter exists (allows IF1 Amp -> Mixer 2 in dual conversion).
+            # Elegxoume kai `not seen_mixer` wste sto dual-conversion o IF1 amp metaksy
+            # Mixer 1 kai Mixer 2 na mhn xtypaei lathos warning.
             if not seen_mixer and any(
                 isinstance(later, (MixerBlock, LNBBlock)) for later in stages[idx + 1:]
             ):
@@ -2216,6 +2259,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
         )
 
     # 5. Overdrive, Passband, Image-Rejection & Frequency Conversion Checks
+    # Trexoume thn arithmhtikh analysh mono otan den yparxei blocking error (blocks_simulation=True)
+    # wste na elegksoume Pin,max overdrive, image rejection, P1dB compression kai link margin.
     if not any(i.blocks_simulation for i in issues):
         try:
             result = analyze_topology(topology, compute_lna_comparison=False)
@@ -2243,6 +2288,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             )
 
         if result is not None:
+            # Kratame ta BPFs ths trexousas zwnhs syxnothtas: meta apo kathe Mixer/LNB
+            # h lista katharizei (reset) giati h epomenh zwnh einai pleon IF/IF2.
             bpfs_in_current_band: list[BandPassFilterBlock] = []
             for k in range(1, len(result.stages)):
                 stage_metric = result.stages[k]
@@ -2424,6 +2471,9 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                                         ),
                                     )
                                 )
+                        # An estw kai ena BPF prin ton mikth aporriptei th f_img (>0 dB rejection),
+                        # den xtypaei warning. Xtypaei mono otan OLA ta energa BPFs afinoun th f_img na perasei
+                        # (~3 dB epideinwsh apo image-band noise foldover).
                         elif all(
                             bpf.contains_frequency(stage_metric.image_freq_hz)
                             for bpf in effective_bpfs
@@ -2516,6 +2566,8 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         )
                     )
 
+            # Arnhtiko link margin shmainei oti to Eb/N0 peftei katw apo to MODCOD threshold
+            # kai h zevxh den kleinei akoma ki an oloi oi ypoloipoi elegxoi einai katharoi.
             if result.link_budget is not None and not result.link_budget.is_link_closed:
                 lb = result.link_budget
                 deficit = -lb.link_margin_db

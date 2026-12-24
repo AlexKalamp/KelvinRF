@@ -22,6 +22,7 @@ from src.i18n import L
 
 
 _SEVERITY_ORDER: dict[Severity, int] = {
+    # Taxinomisi oste ta blocking errors na emfanizontai panta prota, meta warnings, meta info.
     Severity.ERROR: 0,
     Severity.WARNING: 1,
     Severity.INFO: 2,
@@ -118,6 +119,9 @@ class DiagnosticsPanel(QWidget):
             item = self._cards_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                # Aparaitito hide() + setParent(None) PRIN to deleteLater():
+                # to deleteLater() kanei kathysterimeni diagrafi sto epomeno event-loop tick,
+                # opote allios tha emenan prosorines "ghost cards" kata ta live Qt repaints.
                 widget.hide()
                 widget.setParent(None)
                 widget.deleteLater()
@@ -166,6 +170,7 @@ class DiagnosticsPanel(QWidget):
         self._style_count_pill(self.infos_count_lbl, n_info, COLORS["info"], COLORS["info_bg"])
 
         if not report.can_simulate:
+            # Skliros apokleismos (px leipei keraia, kyklos/loop i asyndetos mikti).
             self.overall_status_lbl.setText(
                 L("Simulation Blocked (Fix Errors)", "Αποκλεισμός Προσομοίωσης (Διορθώστε τα Σφάλματα)")
             )
@@ -237,6 +242,8 @@ class DiagnosticsPanel(QWidget):
             self.issue_cards.append(card)
 
     def _emit_locate(self, issue: DiagnosticIssue) -> None:
+        # Stelnoume olo to DiagnosticIssue gia multi-item highlight/frame (blocks + wires)
+        # ston kamva, kai parallila to proto block_id gia sygxronismo tou inspector.
         self.issueLocateRequested.emit(issue)
         if issue.block_ids:
             self.issueClicked.emit(issue.block_ids[0])
@@ -319,6 +326,8 @@ class DiagnosticsPanel(QWidget):
             sugg_lbl = QLabel(
                 f"<span style='color:{COLORS['accent']}; font-weight:700;'>"
                 f"{L('Suggested fix:', 'Προτεινόμενη λύση:')}</span> "
+                # Kanoume html.escape() sto suggestion oste symbola opos '<' / '>'
+                # (px "NF < 0 dB") na mi xalasoun to RichText/HTML parsing tis QLabel.
                 f"{html.escape(issue.suggestion)}"
             )
             sugg_lbl.setTextFormat(Qt.TextFormat.RichText)
@@ -354,6 +363,7 @@ class DiagnosticsPanel(QWidget):
                     "Επιλογή και εστίαση όλων των επηρεαζόμενων βαθμίδων και συνδέσεων στον καμβά",
                 )
             )
+            # Default argument iss=issue gia na min ginei late-binding tou lambda sto teleutaio card.
             locate_btn.clicked.connect(
                 lambda _checked=False, iss=issue: self._emit_locate(iss)
             )

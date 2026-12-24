@@ -103,6 +103,8 @@ class ReceiverCanvasScene(QGraphicsScene):
         selected_id: Optional[str] = None,
     ) -> None:
         """Replace scene contents with blocks and wires from a ReceiverTopology."""
+        # To _is_rebuilding katastellei endiamesa selectionChanged kata to clear/add
+        # wste o Inspector kai to History na enhmerwthoyn mia fora sto telos.
         self._is_rebuilding = True
         effective_selected_id: Optional[str] = None
         try:
@@ -222,6 +224,8 @@ class ReceiverCanvasScene(QGraphicsScene):
         self.block_items[block.id] = item
 
         # Smart inline insertion when a two-port block is dropped onto an existing SIGNAL wire
+        # Elegxoyme kai to drop point kai to snapped kentro kartas (oria 28px) gia na
+        # kovei to palio kalwdio kai na paremvallei aytomata src -> neo block -> dst.
         if auto_insert_on_wire and block_type in (
             BlockType.DIPLEXER_OMT,
             BlockType.BANDPASS_FILTER,
@@ -251,6 +255,7 @@ class ReceiverCanvasScene(QGraphicsScene):
                 self._connect_ports_internal(item.ports[PortRole.SIGNAL_OUT], dst_port)
 
         # Auto-connect LO when dropped close to a Mixer lacking an LO
+        # Aktina 140px gia grigori syndesh LO->Mixer xwris xeirokinito dragging se mikres apostaseis.
         if auto_insert_on_wire and block_type == BlockType.LOCAL_OSCILLATOR:
             lo_center = QPointF(snapped.x() + item.width / 2.0, snapped.y() + item.height / 2.0)
             best_mixer_item: Optional[BlockGraphicsItem] = None
@@ -316,6 +321,8 @@ class ReceiverCanvasScene(QGraphicsScene):
 
     def _would_create_signal_cycle(self, src_id: str, dst_id: str) -> bool:
         """Return True if adding a SIGNAL edge src_id -> dst_id creates a directed cycle."""
+        # Epanaliptiko DFS apo dst_id pros src_id. Agnooyme ta yparxonta edges poy
+        # feygoyn apo src_id h mpainoyn sto dst_id epeidh tha antikatastathoyn apo ti nea syndesh.
         if src_id == dst_id:
             return True
         outgoing: dict[str, list[str]] = {}
@@ -392,6 +399,7 @@ class ReceiverCanvasScene(QGraphicsScene):
             return None
 
         # Enforce serial single-input / single-output wiring per port role
+        # Se seiriakh alysida RF kathe port exei ena mono kalwdio: vgazoyme tyxon palia prin to connect.
         to_remove = [
             c.id
             for c in self.topology.connections
@@ -419,6 +427,7 @@ class ReceiverCanvasScene(QGraphicsScene):
         self._temp_wire = TempWireItem(source_port.connection_kind)
         self.addItem(self._temp_wire)
         self._temp_wire.update_endpoints(source_port.scenePos(), scene_pos)
+        # Kathe thyra ginetai prasinh mono an einai symvath KAI den dhmiourgei RF cycle.
         for block_item in self.block_items.values():
             for port in block_item.ports.values():
                 if port is source_port:
@@ -452,6 +461,7 @@ class ReceiverCanvasScene(QGraphicsScene):
 
         nearby_port = self._find_any_port_near(source_port, scene_pos, radius=18.0)
         self.cancel_wire_drag()
+        # An o xristis afise to kalwdio konta se mh-symvath thyra, emfanizoyme ekpaideytiko logo aporripsis.
         if nearby_port is not None and not source_port.can_connect_to(nearby_port):
             title, suggestion = self._explain_incompatible_ports(source_port, nearby_port)
             self.wiringRejected.emit(title, suggestion)
@@ -578,6 +588,7 @@ class ReceiverCanvasScene(QGraphicsScene):
         self.cancel_wire_drag()
 
         # Always remove incident WireGraphicsItems before removing BlockGraphicsItem
+        # wste kanena wire na mhn kratisei dangling reference se diagrafmeno PortItem.
         incident_ids = [
             c.id
             for c in self.topology.connections
@@ -613,6 +624,7 @@ class ReceiverCanvasScene(QGraphicsScene):
             self._remove_wire_item(wid)
             self.topology.disconnect(wid)
 
+        # Idia asfaleia gia multi-delete: prwta svinoyme ta incident wires kai meta ta blocks.
         for bid in block_ids:
             incident_ids = [
                 c.id
@@ -676,6 +688,7 @@ class ReceiverCanvasScene(QGraphicsScene):
 
     def _schematic_source_rect(self, padding: float = 40.0) -> QRectF:
         """Compute tight padded bounding rectangle enclosing all schematic items."""
+        # Fallback 640x280 gia adio kamva wste ta PNG/SVG exports na mhn emfanisoyn 0x0 image.
         bounds = self.itemsBoundingRect()
         if bounds.isNull() or bounds.width() < 1.0 or bounds.height() < 1.0:
             return QRectF(0.0, 0.0, 640.0, 280.0)
@@ -684,6 +697,7 @@ class ReceiverCanvasScene(QGraphicsScene):
     @contextmanager
     def _suspended_selection(self) -> Iterator[None]:
         """Temporarily clear selection halos without firing selectionChanged signals."""
+        # Eksagoyme katharo PNG/SVG xwris selection rings, kratwntas anepafi tin epilogi xristi.
         selected_items = list(self.selectedItems())
         prev_rebuilding = self._is_rebuilding
         self._is_rebuilding = True
@@ -856,6 +870,8 @@ class ReceiverCanvasScene(QGraphicsScene):
             lo_item_b.set_pos_silently(QPointF(lo_b.position[0] + dx_b, lo_b.position[1]))
 
         # Swap order in chain and rewire SIGNAL edges cleanly
+        # Afou kaname swap tis theseis (kai metastasame synexomena tous LO twn Mixers),
+        # kanoyme rebuild ola ta SIGNAL links gia na synadoun montelo kai sxediastiko.
         chain[idx], chain[new_idx] = chain[new_idx], chain[idx]
         chain_id_set = set(chain_ids)
         old_signal_ids = [
@@ -884,6 +900,7 @@ class ReceiverCanvasScene(QGraphicsScene):
         chain = self.topology.ordered_signal_chain(include_disabled=True)
         placed_ids: set[str] = set()
 
+        # Kentraroume kathe LO katw apo ton Mixer (y=360) kai mazevoyme asyndeta blocks sto y=500.
         for i, blk in enumerate(chain):
             item = self.block_items.get(blk.id)
             if item is None:
@@ -960,6 +977,8 @@ class ReceiverCanvasScene(QGraphicsScene):
         for it in target_items[1:]:
             union_rect = union_rect.united(it.sceneBoundingRect())
 
+        # Evresh union bounding rect kai select olwn twn epireazomenwn items xwris
+        # pollapla intermediate blockSelected signals.
         prev_rebuilding = self._is_rebuilding
         self._is_rebuilding = True
         try:

@@ -82,6 +82,7 @@ def convert_mixer_frequency(
         raise ValueError(f"LO frequency must be > 0 Hz, got {lo_freq_hz}.")
 
     if sideband == MixerSideband.SUM:
+        # Se upconversion (f_RF + f_LO) den yparxei kladiki eikona (image) pros katwmetatropi.
         return (input_freq_hz + lo_freq_hz, None)
 
     if sideband == MixerSideband.HIGH_SIDE:
@@ -91,6 +92,7 @@ def convert_mixer_frequency(
         f_out = abs(input_freq_hz - lo_freq_hz)
 
     # For difference mixing, image response sits at |2 * f_LO - f_in|
+    # I syxnotita eikonas vrisketai symmetrika apenanti apo ti f_LO se apostasi isi me ti f_IF.
     image_freq = abs(2.0 * lo_freq_hz - input_freq_hz)
     return (f_out, image_freq)
 
@@ -128,6 +130,7 @@ class ActiveStageBlock(ReceiverBlock):
     def __post_init__(self) -> None:
         # Synchronize NF (dB) and Te (K) according to the active input mode,
         # without raising if a user temporarily entered a non-physical negative value.
+        # To active noise_input_mode orizei poia timi einai "kyria" wste na min xanoume akribeia apo round-trip metatropes.
         if self.noise_input_mode == NoiseInputMode.TEMP_K:
             if self.noise_temp_k is not None:
                 if _is_valid_non_negative(self.noise_temp_k):
@@ -153,6 +156,8 @@ class ActiveStageBlock(ReceiverBlock):
 
     def set_noise_figure_db(self, nf_db: float) -> None:
         """Update stage noise using Noise Figure (dB) and sync Te."""
+        # An o xristis grapsei proswrina arnitiko NF, midenizoume to Te se None (anti gia exception)
+        # wste o calculator na epishmainei to lathos xwris na "spaei" to GUI.
         self.noise_input_mode = NoiseInputMode.NF_DB
         self.noise_figure_db = float(nf_db)
         if _is_valid_non_negative(self.noise_figure_db):
@@ -235,6 +240,8 @@ class RxAntennaBlock(ReceiverBlock):
     @property
     def effective_signal_power_dbw(self) -> float:
         """Return signal power Si (dBW) directly or computed from the downlink budget."""
+        # Otan to link_budget_enabled einai False, o xristis dinei apeytheias Si/TA· otan einai True,
+        # ta dyo parageontai synepes apo EIRP, FSPL kai vroxi gia na mi yparxoun antikrouomenes eisodoi.
         if not self.link_budget_enabled:
             if not math.isfinite(self.signal_power_dbw):
                 raise ValueError(
@@ -290,12 +297,14 @@ class RxAntennaBlock(ReceiverBlock):
     @property
     def effective_gain_dbi(self) -> float:
         """Net antenna gain after optional internal antenna loss L_A (dBi)."""
+        # I eswteriki wmiki apwleia L_A xtypaei dipla to G/T: meiwnei to katharo G_rx kai auxanei ti T'_A.
         return float(self.gain_dbi) - float(self.antenna_loss_db)
 
 
 @dataclass
 class PassiveStageBlock(ReceiverBlock):
     """Base class for passive two-port RF/IF elements with insertion loss and T_phys."""
+    # Enopoiei Cable, BPF kai Diplexer/OMT me G = 1/L <= 1 kai ksexwristi T_phys (krisimo gia kryogenika feeds).
 
     loss_db: float = 1.0  # Positive attenuation in dB (L >= 1 linear)
     physical_temp_k: float = T0_KELVIN  # Thermodynamic temperature T_att (K)
@@ -382,6 +391,7 @@ class BandPassFilterBlock(PassiveStageBlock):
         if not math.isfinite(freq_hz) or freq_hz < 0.0:
             return False
         f_low, f_high = self.passband_edges_hz()
+        # Sxetiki anoxi gia na min apotypwnontai sfalmata floating-point akrivws sta oria tou passband.
         tol = max(1.0, float(self.center_freq_hz)) * 1e-9
         return (f_low - tol) <= freq_hz <= (f_high + tol)
 
@@ -421,6 +431,8 @@ class DiplexerOMTBlock(PassiveStageBlock):
 
     def get_total_signal_loss_db(self) -> float:
         """Return combined ohmic insertion loss + polarization mismatch loss (dB)."""
+        # Diaxwrizoume tis dyo apwleies: to loss_db paragei thermiko thoryvo (L-1)*T_phys,
+        # enw to mismatch polwsis exasthenei mono to epithymito sima xwris na ekpempei extra thoryvo.
         return float(self.loss_db) + self.get_polarization_loss_db()
 
 
@@ -440,6 +452,7 @@ class LNABlock(ActiveStageBlock):
 @dataclass
 class LNBBlock(ActiveStageBlock):
     """Integrated Low-Noise Block downconverter (LNA + Mixer + internal LO + IF)."""
+    # Se antithesi me ton diakrito MixerBlock (opou thelei exwteriko LO edge), to LNB exei enswmatwmeno LO.
 
     gain_db: float = 55.0
     noise_figure_db: Optional[float] = 0.7
@@ -584,6 +597,7 @@ class ReceiverTopology:
         self, mixer_id: str, include_disabled: bool = False
     ) -> Optional[LocalOscillatorBlock]:
         """Return the LocalOscillatorBlock feeding a mixer via a ConnectionKind.LO edge."""
+        # Ta LO sindeontai me kexwristo typo akmis (LO) gia na dinoun f_LO xwris na mpainoun sti seira tou Friis.
         for conn in self.connections:
             if conn.target_id == mixer_id and conn.kind == ConnectionKind.LO:
                 source = self.blocks.get(conn.source_id)
@@ -620,6 +634,8 @@ class ReceiverTopology:
             if conn.kind == ConnectionKind.SIGNAL:
                 outgoing_signal.setdefault(conn.source_id, []).append(conn.target_id)
 
+        # Monodromi diadromi me `visited` set gia prostasia apo tyxaious kyklous sto grafo tou xristi.
+        # Ta disabled endiamesa blocks den mpainoun sto `chain`, alla synexizoume ti diadromi apo ayta (bypass).
         chain: list[ReceiverBlock] = []
         visited: set[str] = set()
         current: Optional[ReceiverBlock] = start_antenna

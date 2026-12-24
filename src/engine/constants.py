@@ -10,10 +10,14 @@ import math
 from typing import Optional, Sequence
 
 # Fundamental physical constants
+# To -228.599 dBW/(Hz·K) einai i thesi anaforas gia olo to link budget se dB (N0 = k_B * T se dBW/Hz).
 K_BOLTZMANN: float = 1.380649e-23  # J/K (CODATA 2018)
 K_BOLTZMANN_DBW_HZ_K: float = 10.0 * math.log10(K_BOLTZMANN)  # ≈ -228.599 dBW/(Hz·K)
 SPEED_OF_LIGHT_M_S: float = 299_792_458.0  # Exact SI speed of light in vacuum (m/s)
+# T0 = 290 K einai i symvatiki thermokrasia anaforas IEEE/ITU-R P.372 gia NF/F,
+# kai den prepei na sygxeeitai me tin pragmatiki T_phys mias vathmidas i ti T_A tis keraias.
 T0_KELVIN: float = 290.0  # ITU-R P.372 standard reference temperature (K)
+# I vroxi ekpempei sto ypsometro tis troposfairas, opou einai pio krya (~275 K) apo ta 290 K tou edafous.
 DEFAULT_RAIN_TEMP_K: float = 275.0  # Typical thermodynamic rain medium temperature (K)
 
 # Common digital satellite modulation & coding presets:
@@ -28,6 +32,7 @@ MODCOD_PRESETS: dict[str, tuple[str, float, float]] = {
 }
 
 
+# Elegxos gia NaN/inf noris, wste na mi diadothoun lathos times mesw Friis i log10().
 def _require_finite(name: str, value: float) -> float:
     if not math.isfinite(value):
         raise ValueError(f"{name} must be a finite number, got {value!r}.")
@@ -51,6 +56,7 @@ def _require_non_negative(name: str, value: float) -> float:
 def db_to_linear(db: float) -> float:
     """Convert a power ratio in dB to linear scale (10^(dB / 10))."""
     val = _require_finite("db", db)
+    # Se poly megales/mikres times dB to float64 eite kanei OverflowError eite underflow se 0.0.
     try:
         result = 10.0 ** (val / 10.0)
     except OverflowError as exc:
@@ -120,6 +126,7 @@ def dbm_to_dbw(dbm: float) -> float:
 
 def nf_db_to_factor(nf_db: float) -> float:
     """Convert Noise Figure in dB (NF >= 0) to linear Noise Factor F >= 1."""
+    # Fysika F >= 1 (NF >= 0 dB): mia vathmida den mporei na afairesei ton yparxonta thermiko thoryvo eisodou.
     val = _require_non_negative("nf_db", nf_db)
     try:
         result = 10.0 ** (val / 10.0)
@@ -140,6 +147,7 @@ def factor_to_nf_db(factor: float) -> float:
 
 def nf_db_to_temp(nf_db: float, t0: float = T0_KELVIN) -> float:
     """Convert Noise Figure (dB) to equivalent noise temperature Te = T0 * (10^(NF/10) - 1)."""
+    # Se doryforikous dektes (opou T_A << 290 K) protimame ti Te (K), giati prostithetai apeytheias sti T_A.
     _require_positive("t0", t0)
     factor = nf_db_to_factor(nf_db)
     result = t0 * (factor - 1.0)
@@ -175,6 +183,8 @@ def attenuator_input_noise_temp(loss_db: float, t_phys_k: float = T0_KELVIN) -> 
 
     Formula: Te_att = (L - 1) * T_phys, where L = 10^(loss_db / 10) >= 1.
     """
+    # Anagwgi stin eisodo: o idios o exasthenitis paragei T_out = T_phys*(1 - 1/L) stin exodo,
+    # kai diairontas me to kerdos G = 1/L pairnoume Te = (L - 1)*T_phys gia ton typo tou Friis.
     _require_non_negative("loss_db", loss_db)
     _require_non_negative("t_phys_k", t_phys_k)
     loss_linear = db_to_linear(loss_db)
@@ -206,6 +216,7 @@ def attenuator_noise_factor(
 
     Formula: F = 1 + (L - 1) * (T_phys / T0). Reduces to F = L when T_phys == T0.
     """
+    # I gnwsti sxesi F = L (NF = Loss_dB) isxyei MONO otan T_phys == T0 = 290 K.
     _require_non_negative("loss_db", loss_db)
     _require_non_negative("t_phys_k", t_phys_k)
     _require_positive("t0", t0)
@@ -228,6 +239,9 @@ def antenna_temp_with_rain(
 
     Formula: TA = T_sky / L_rain + T_rain * (1 - 1 / L_rain) + T_ground.
     """
+    # Aktinovoliki metafora: i vroxi exasthenei to kryo ouranio vathos (T_sky/L_rain)
+    # KAI ekpempei diko tis thermiko thoryvo T_rain*(1 - 1/L_rain).
+    # O T_ground den diaireitai me L_rain giati mpainei apo tous pleurikous lovous topika.
     _require_non_negative("t_sky_k", t_sky_k)
     _require_non_negative("t_ground_k", t_ground_k)
     _require_non_negative("rain_loss_db", rain_loss_db)
@@ -245,6 +259,8 @@ def antenna_temp_with_internal_loss(
 
     Formula: T'_A = T_A / L_A + T_phys * (1 - 1 / L_A).
     """
+    # Oi wmikoi/feed apoleies tis keraias drun meta tin T_A (kai gia T_sky kai gia T_ground),
+    # opote exasthenoun olokliri ti T_A kai prosthetoun thoryvo T_phys*(1 - 1/L_A) stin exodo tis.
     _require_non_negative("t_a_k", t_a_k)
     _require_non_negative("antenna_loss_db", antenna_loss_db)
     _require_non_negative("t_phys_k", t_phys_k)
@@ -256,6 +272,8 @@ def antenna_temp_with_internal_loss(
 
 def polarization_mismatch_loss_db(angle_deg: float) -> float:
     """Compute polarization mismatch loss L_pol = -20 * log10(cos(angle)) in dB (>= 0)."""
+    # To ilektriko pedio provallitai me cos(angle), ara i isxys me cos^2(angle) -> -20*log10(cos).
+    # Stis 90 moires exoume pliri akyrwsi (cos = 0) kai apeiri apwleia.
     _require_non_negative("angle_deg", angle_deg)
     if angle_deg >= 90.0:
         raise ValueError(
@@ -271,6 +289,9 @@ def xpd_from_axial_ratio_db(axial_ratio_db: float) -> float:
     _require_non_negative("axial_ratio_db", axial_ratio_db)
     if axial_ratio_db == 0.0:
         return math.inf
+    # Xrisimopoioume expm1(x) = r - 1 (opou r = 10^(AR/20)) anti gia 10**(AR/20) - 1,
+    # gia na apofygoume catastrophic cancellation otan AR -> 0 dB.
+    # O klassikos typos (r + 1)/(r - 1) ginetai isodynama (2 + diff)/diff.
     x = float(axial_ratio_db) * math.log(10.0) / 20.0
     try:
         diff = math.expm1(x)
@@ -298,6 +319,7 @@ def format_frequency(freq_hz: float) -> str:
 
 def free_space_path_loss_db(freq_hz: float, distance_km: float) -> float:
     """Compute Free-Space Path Loss FSPL = 20 * log10(4 * pi * d * f / c) in dB."""
+    # Prokyptei apo ti sfairiki eksaplosi isxyos (4*pi*d)^2 me isotropiko anoigma keraias lambda^2/(4*pi), opou lambda = c/f.
     f = _require_positive("freq_hz", freq_hz)
     d_km = _require_positive("distance_km", distance_km)
     distance_m = d_km * 1000.0
@@ -324,6 +346,8 @@ def compute_downlink_received_power_dbw(
 
 def compute_eb_n0_db(c_n0_db_hz: float, bit_rate_bps: float) -> float:
     """Compute energy-per-bit to noise PSD ratio Eb/N0 = C/N0 - 10*log10(Rb) in dB."""
+    # Eb = C * Tb = C / Rb, opote se dB afairoume 10*log10(Rb).
+    # Otan T_sys = 0 K to C/N0 einai +inf, ara to Eb/N0 parameinei +inf xwris ValueError.
     rb = _require_positive("bit_rate_bps", bit_rate_bps)
     if math.isinf(c_n0_db_hz) and c_n0_db_hz > 0.0:
         return math.inf
@@ -337,6 +361,9 @@ def _calculate_cascaded_threshold_dbm(
     name: str,
 ) -> Optional[float]:
     """Compute input-referred cascaded threshold (IIP3 or P1dB) in dBm via reciprocal sum."""
+    # Antistrofo athroisma se mW (worst-case symfasiki prosarmogi): 1/P_casc = sum(G_cum_before_k / P_k).
+    # To proigoumeno kerdos enisxyei to sima prin mpei sti vathmida k, opote oi epomenes vathmides
+    # koresontai/paraparamorfonontai pio grigora kai kyriarxoun sti mi-grammikotita.
     if len(gains_linear) != len(stage_thresholds_dbm):
         raise ValueError(
             f"gains_linear and {name} must have equal lengths "
@@ -360,6 +387,7 @@ def _calculate_cascaded_threshold_dbm(
                 raise ValueError(
                     f"Cascaded {name} reciprocal power sum overflowed float64 range."
                 )
+        # To cum_gain pollaplasiazetai META to stadio k giati to orio einai anagmeno stin EISODO tis vathmidas k.
         cum_gain *= g
     if not has_any or inv_sum_mw <= 0.0:
         return None
@@ -390,6 +418,7 @@ def calculate_mds_dbm(
     t_sys_k: float, bandwidth_hz: float, snr_min_db: float = 0.0
 ) -> float:
     """Compute Minimum Detectable Signal MDS = 10*log10(k_B * T_sys * B) + 30 + SNR_min (dBm)."""
+    # Idanikos athorivos dektis (T_sys = 0 K) exei katwfli -inf dBm, apofeygontas log10(0).
     tsys = _require_non_negative("t_sys_k", t_sys_k)
     bw = _require_positive("bandwidth_hz", bandwidth_hz)
     snr_min = _require_finite("snr_min_db", snr_min_db)
@@ -401,6 +430,8 @@ def calculate_mds_dbm(
 
 def calculate_sfdr_db(iip3_dbm: float, noise_floor_dbm: float) -> float:
     """Compute Spurious-Free Dynamic Range SFDR = (2/3) * (IIP3 - N_floor) in dB."""
+    # O syntelestis 2/3 prokyptei epeidi ta IM3 anevainoun me klisi 3:1 (dB) enw to themeliwdes 1:1:
+    # eksiswnontas IM3 = N_floor (3*P_in - 2*IIP3 = N_floor) pairnoume SFDR = (2/3)*(IIP3 - N_floor).
     iip3 = _require_finite("iip3_dbm", iip3_dbm)
     if math.isinf(noise_floor_dbm) and noise_floor_dbm < 0.0:
         return math.inf

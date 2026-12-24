@@ -83,6 +83,8 @@ def calculate_friis_chain(
             raise ValueError(
                 "Cumulative chain gain overflowed or underflowed float64 range."
             )
+        # To cumulative_gain ksekinaei sto 1.0 kai enimerwnetai META tin prosthesi tou orou:
+        # etsi i 1i vathmida den exastheneitai apo to diko tis G1 (einai idi anagmeni stin eisodo).
         t_comp += te / cumulative_gain
         if not math.isfinite(t_comp):
             raise ValueError(
@@ -314,6 +316,7 @@ def _noise_power_metrics(
     """Compute (N0_W_Hz, N0_dBW_Hz, N_W, N_dBW, N_dBm, SNR_dB, C_N0_dBHz, signal_dbm)."""
     signal_dbm = watts_to_dbm(signal_w)
     if noise_temp_k <= 0.0:
+        # Eidikis periptwsis 0 K (idanikos athorivos dektis): epistrefoume apeira SNR/C/N0 anti gia log10(0).
         return (
             0.0,
             -math.inf,
@@ -336,6 +339,7 @@ def _noise_power_metrics(
 
 
 def _safe_delta_db(after_db: float, before_db: float) -> float:
+    # Apofeygoume NaN otan kai ta dyo SNR einai +inf (px 0 K vs 0 K).
     if math.isinf(after_db) and math.isinf(before_db) and after_db == before_db:
         return 0.0
     return after_db - before_db
@@ -404,6 +408,7 @@ def _analyze_chain(
                     f"Filter '{block.name}' bandwidth_hz must be > 0 Hz, got {block.bandwidth_hz}."
                 )
             if block.constrain_noise_bandwidth:
+                # To pio steno energo BPF kyriarxei sto energo eyros thoryvou B_eff olokliris tis alysidas.
                 bandwidth_hz = min(bandwidth_hz, float(block.bandwidth_hz))
         elif isinstance(block, DiplexerOMTBlock):
             pol_db = block.get_polarization_loss_db()
@@ -421,6 +426,7 @@ def _analyze_chain(
             raise ValueError(
                 f"Stage '{block.name}' linear gain must be finite and > 0, got {gain_lin}."
             )
+        # I apwleia polwsis meiwnei mono to kerdos simatos (sig_gain_lin), oxi to wmiko kerdos gia ton thoryvo.
         sig_gain_lin = gain_lin / stage_pol_lin
         if not math.isfinite(sig_gain_lin) or sig_gain_lin <= 0.0:
             raise ValueError(
@@ -473,6 +479,8 @@ def _analyze_chain(
     signal_out_dbm = dbw_to_dbm(signal_out_dbw)
 
     # True output noise power integrates T_sys amplified by ohmic chain gain
+    # Diaxwrismos: to sima exastheneitai kai apo mismatch polwsis, enw o thermikos thoryvos (T_sys)
+    # enisxyetai mono apo ta wmika kerdh/apwleies tis alysidas (total_noise_gain_linear).
     t_sys_at_output_k = t_sys_k * total_noise_gain_linear
     if not math.isfinite(t_sys_at_output_k):
         raise ValueError(
@@ -554,6 +562,8 @@ def _analyze_chain(
     current_freq_hz = float(antenna.rf_freq_hz)
 
     # Pre-scan cascaded IIP3/P1dB contributions across active stages
+    # Xrisimopoioume signal_gains_linear (oxi wmiko kerdos) epeidi i apwleia polwsis meiwnei
+    # pragmatika tin isxy pou ftanei stis epomenes mi-grammikes vathmides.
     stage_iip3s: list[Optional[float]] = [
         b.iip3_dbm if isinstance(b, ActiveStageBlock) else None
         for b, *_ in extracted
@@ -613,6 +623,8 @@ def _analyze_chain(
         pct_share = (100.0 * delta_t_k / t_sys_k) if t_sys_k > 0.0 else 0.0
 
         # Progressive noise temperature at this stage's output: T^(k) = (T^(k-1) + Te_k) * G_k
+        # H out_temp_k deixnei ton pragmatiko thoryvo pou xtizetai stadiaka, enw i referred_tsys_out_k
+        # anagei to teliko T_sys stin exodo autis tis vathmidas gia sygkrisi.
         out_temp_k = (prev_out_temp_k + te_k) * gain_lin
         referred_tsys_out_k = t_sys_k * cum_gain_after_lin
         if not math.isfinite(out_temp_k) or not math.isfinite(referred_tsys_out_k):
@@ -635,6 +647,7 @@ def _analyze_chain(
         delta_snr_stage = _safe_delta_db(st_snr_db, prev_snr_db)
 
         # Track RF -> IF frequency conversion across Mixers and LNBs
+        # Etsi ta filtra prin ton mikti vlepoun RF kai ta filtra meta ton mikti vlepoun IF.
         in_freq = current_freq_hz
         out_freq = in_freq
         lo_freq: Optional[float] = None
@@ -716,6 +729,7 @@ def _analyze_chain(
         current_freq_hz = out_freq
 
     # Optional automatic comparison with all LNA / LNB front-end blocks bypassed
+    # compute_lna_comparison=False stin anadromiki klisi gia na min yparxei apeiri anadromi.
     lna_comparison: Optional[LNAComparisonResult] = None
     has_lna = any(isinstance(b, (LNABlock, LNBBlock)) for b in stage_blocks)
     if compute_lna_comparison and has_lna:
@@ -753,12 +767,15 @@ def _analyze_chain(
     casc_iip3 = calculate_cascaded_iip3_dbm(signal_gains_linear, stage_iip3s)
     casc_p1db = calculate_cascaded_p1db_dbm(signal_gains_linear, stage_p1dbs)
     if casc_iip3 is not None or casc_p1db is not None:
+        # Prosthetoume +total_pol_loss_db gia na anagoume to MDS prin tin apwleia polwsis stin eisodo.
         mds_dbm = calculate_mds_dbm(t_sys_k, bandwidth_hz, snr_min_db=0.0) + total_pol_loss_db
         oip3_dbm = (casc_iip3 + total_gain_db) if casc_iip3 is not None else None
+        # Ex orismou sto P1dB to pragmatiko kerdos exei pesei kata 1 dB apo to grammiko kerdos.
         p1db_out_dbm = (casc_p1db + total_gain_db - 1.0) if casc_p1db is not None else None
         sfdr_db = calculate_sfdr_db(casc_iip3, mds_dbm) if casc_iip3 is not None else None
         comp_margin_db = (casc_p1db - signal_in_dbm) if casc_p1db is not None else None
 
+        # H perioristiki vathmida (bottleneck) einai ekeini me to megalytero antistrofo oro G_cum / P_k.
         terms_for_limit = iip3_terms_mw if casc_iip3 is not None else p1db_terms_mw
         limit_id: Optional[str] = None
         limit_name: Optional[str] = None
@@ -812,6 +829,7 @@ def _analyze_chain(
             - float(antenna.rain_fade_db)
             - float(antenna.misc_loss_db)
         )
+        # Xrisimopoioume to teliko c_n0_out_db_hz (symperilamvanontai T_comp kai apwleies polwsis).
         eb_n0_db = compute_eb_n0_db(c_n0_out_db_hz, antenna.bit_rate_bps)
         link_margin_db = eb_n0_db - float(antenna.required_eb_n0_db)
         link_budget_res = LinkBudgetResult(
@@ -902,6 +920,7 @@ def analyze_topology(
 
     antenna = chain[0]
     stage_blocks = chain[1:]
+    # Apomonwnoume ta energa LOs: an ena LO ginei disable, o miktis menei gia thoryvo/kerdos xwris allagi syxnotitas.
     lo_map: dict[str, Optional[LocalOscillatorBlock]] = {
         block.id: topology.get_connected_lo(block.id, include_disabled=False)
         for block in stage_blocks

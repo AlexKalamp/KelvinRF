@@ -1040,6 +1040,8 @@ def glossary_tooltip_html(
 @lru_cache(maxsize=512)
 def _glossary_tooltip_html_cached(key: str, theme_mode: str, lang: str) -> str:
     """Cached glossary tooltip HTML keyed by glossary ``key``, ``theme_mode``, and ``lang``."""
+    # To cache key perilamvanei kai theme_mode + lang gia na mhn epistrefontai pote
+    # stale xrwmata h metafraseis meta apo live allagh thematos/glossas.
     entry = GLOSSARY.get(key)
     if entry is None:
         return ""
@@ -1080,6 +1082,8 @@ def _glossary_tooltip_html_cached(key: str, theme_mode: str, lang: str) -> str:
             )
         )
 
+    # Prosarmozoyme to platos tou table cell apo to pio platys rendered LaTeX equation
+    # (clamp 330..520px) oste oi megaloi typoi Friis na mhn sympiezontai se tooltip cards.
     max_eq_w = max(eq_widths, default=260)
     col_w = max(330, min(520, max_eq_w + 24))
     eq_html = "".join(eq_blocks)
@@ -1111,6 +1115,8 @@ def _glossary_tooltip_html_cached(key: str, theme_mode: str, lang: str) -> str:
 
 def bind_glossary(widget: QWidget, key: str) -> None:
     """Attach the educational LaTeX hover tooltip for ``key`` to any QWidget."""
+    # Kratame to _glossary_key ws dynamic Qt property gia na mporei h
+    # refresh_glossary_widgets() na ksanaxtisei ta tooltips se live theme/lang switch.
     widget.setProperty("_glossary_key", key)
     tip = glossary_tooltip_html(key)
     if tip:
@@ -1145,11 +1151,14 @@ def _apply_formula_banner_style(
         f"border-left: 3px solid {COLORS['accent']}; "
         "border-radius: 6px; padding: 6px 8px;"
     )
+    # Ignored horizontal policy: empodizei fardyes eksiswseis na fouskwnoun to splitter panel.
     lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
     try:
         pm = render_latex_pixmap(
             latex, fontsize=fontsize, color=COLORS["math_ink"], dpi=192
         )
+        # Diatirisi DPR meta to scaledToWidth(): klimakwnoume se physical pixels
+        # (max_width * dpr) kai ksanaorizoyme DPR wste to HiDPI banner na meinei crisp.
         dpr = pm.devicePixelRatio() or 1.0
         logical_w = pm.width() / dpr
         if max_width > 0 and logical_w > max_width:
@@ -1186,6 +1195,8 @@ def make_formula_banner(
 
 def refresh_glossary_widgets(root: QWidget) -> None:
     """Refresh glossary tooltips and formula banners inside ``root`` for the active theme."""
+    # Sarwnoyme olo to widget tree gia stored dynamic properties (_glossary_key kai
+    # _formula_banner_spec) wste ola ta tooltips/banners na anakataskeyazontai live.
     widgets: list[QWidget] = [root, *root.findChildren(QWidget)]
     for widget in widgets:
         key = widget.property("_glossary_key")

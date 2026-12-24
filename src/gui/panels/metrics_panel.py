@@ -33,6 +33,8 @@ from src.i18n import L, translate_architecture
 
 def _fmt(val: Optional[float], decimals: int = 2, signed: bool = False) -> str:
     """Format a scalar KPI cleanly, rendering None as em-dash and infinities as symbols."""
+    # Aparaitito gia athoryva systimata 0 K (SNR=+inf, N=-inf dBW), gia na emfanizontai
+    # kathara symbola apeirous anti gia Python strings "inf"/"-inf".
     if val is None:
         return "—"
     if math.isnan(val):
@@ -59,6 +61,8 @@ class _KpiCard(QFrame):
         glossary_key: Optional[str] = None,
     ) -> None:
         super().__init__(parent)
+        # Kratame theme keys anti mono gia hex strings oste i enallagi Dark/Light theme
+        # na enimeronei oles tis 8 KPI kartes live xoris rebuild.
         self._accent_key = accent_key
         self._accent_fallback = accent
         self._value_color_key: Optional[str] = None
@@ -328,6 +332,7 @@ class MetricsPanel(QWidget):
             self.card_snr,
             self.card_gain,
         ]
+        # Diataxi 4x2: 4 stiles kai 2 grammes (idx // 4, idx % 4) gia olous tous vasikous KPIs.
         for idx, card in enumerate(self._kpi_cards):
             kpi_grid.addWidget(card, idx // 4, idx % 4)
         layout.addLayout(kpi_grid)
@@ -442,6 +447,8 @@ class MetricsPanel(QWidget):
         self.stage_table.verticalHeader().setVisible(False)
         self.stage_table.setMinimumHeight(180)
 
+        # Pinakas 15 stilon: oi arithmitikes stiles exoun ResizeToContents gia synekti anagnosi,
+        # eno i stili 1 (Stage Name) menei Interactive oste na tin megalonei o xristis.
         header = self.stage_table.horizontalHeader()
         header.setStretchLastSection(True)
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -620,6 +627,8 @@ class MetricsPanel(QWidget):
             f"{rf_txt} → {out_txt} | B = {bw_txt} | {len(result.stages)} {stage_word}"
         )
         if errors:
+            # Emfanizoume to kokkino banner mono otan yparxoun mi-blocking ERRORs:
+            # i prosomoiosi trexei akoma, alla ta KPIs einai prokatarktika/ypovathmismena.
             n_err = len(errors)
             first_title = errors[0].title
             extra = (
@@ -720,6 +729,7 @@ class MetricsPanel(QWidget):
         )
 
         # LNA Comparison Banner
+        # Ypo-sygkritiko banner: emfanizetai mono otan yparxei energos LNA stin alysida.
         comp = result.lna_comparison
         if comp is None:
             self.lna_comparison_card.setVisible(False)
@@ -747,6 +757,7 @@ class MetricsPanel(QWidget):
             )
 
         # Cascaded Linearity Card
+        # Kryvetai an kamia vathmida den exei orismeno IIP3/P1dB gia katharo dashboard.
         lin = result.linearity
         if lin is None:
             self.linearity_card.setVisible(False)
@@ -783,6 +794,7 @@ class MetricsPanel(QWidget):
             )
 
         # Downlink Link Budget Card
+        # Emfanizetai mono otan einai energo to Link Budget stin keraia (FSPL, C/N0, Eb/N0, Margin).
         lb = result.link_budget
         if lb is None:
             self.link_budget_card.setVisible(False)
@@ -819,6 +831,7 @@ class MetricsPanel(QWidget):
             type_name = BLOCK_LABELS.get(st.block_type, st.block_type.value)
 
             gain_txt = _fmt(st.stage_gain_db, signed=True)
+            # I apoleia polosis (L_pol) meionei to sima & G/T xoris na mpainei ston Friis thoryvo/gain.
             if st.stage_pol_loss_db > 1e-6:
                 gain_txt = f"{gain_txt} (−{_fmt(st.stage_pol_loss_db)} pol)"
 
@@ -842,6 +855,8 @@ class MetricsPanel(QWidget):
 
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
+                # Apothikeuoume to monadiko block_id sto UserRole (oxi to onoma, pou mporei na allaxei)
+                # oste to klik se opoiadipote grammi na epilegei ti sosti vathmida ston kamva.
                 item.setData(Qt.ItemDataRole.UserRole, st.block_id)
 
                 if col == 0 or col >= 3:

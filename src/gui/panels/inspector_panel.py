@@ -135,6 +135,9 @@ class _ScientificPowerSpinBox(QDoubleSpinBox):
         return self.value()
 
     def validate(self, text: str, pos: int) -> tuple[QValidator.State, str, int]:
+        # Sti leitourgia W (scientific notation), epitrepoume Intermediate katastaseis
+        # opos "e", "+", "-" i "0" gia na mporei o xristis na pliktrologisei px "1.5e-12"
+        # xaraktera-xaraktera, eno aporriptoume arnhtika simia kai '_' (Python literal separator).
         if not self._scientific:
             return super().validate(text, pos)
         s = text.strip()
@@ -171,6 +174,8 @@ class _ScientificPowerSpinBox(QDoubleSpinBox):
         return (QValidator.State.Acceptable, text, pos)
 
     def fixup(self, text: str) -> str:
+        # An o xristis afisei timi <= 0 W, ekkempoume non_positive_rejected oste
+        # na emfanistei proeidopoiisi kai na kratithei i proigoumeni egkuri isxys.
         if not self._scientific:
             return super().fixup(text)
         s = text.strip()
@@ -195,6 +200,8 @@ class _ScientificPowerSpinBox(QDoubleSpinBox):
         super().setValue(val)
 
     def stepBy(self, steps: int) -> None:
+        # Se Watt i isxys kalyptei 40 taxeis megethous: to +/-1 dB logarithmiko vima
+        # (10**(steps * 0.1)) einai poly pio fysiko apo ena grammiko singleStep.
         if not self._scientific:
             super().stepBy(steps)
             return
@@ -221,7 +228,11 @@ class InspectorPanel(QFrame):
         self._block: Optional[ReceiverBlock] = None
         self._topology: Optional[ReceiverTopology] = None
         self._stage_metrics: Optional[StageMetrics] = None
+        # Guard kata tis anadromis (recursion): oso kanoume sync model->UI i NF<->Te
+        # den prepei na pyrodotountai pseudeis signal edits kai eggrafes Undo.
         self._syncing: bool = False
+        # Meta apo fixup() gia <= 0 W, i Qt mporei na steilei ena kathysterimeno
+        # valueChanged gia tin idia epanaferomeni timi; auta ta flags to agnooun.
         self._ignore_post_fixup_power_change: bool = False
         self._post_fixup_expected_watts: Optional[float] = None
         self._current_power_unit: str = "dBW"
@@ -237,6 +248,8 @@ class InspectorPanel(QFrame):
         self.set_block(None)
 
     def _reg_tr(self, widget: object, prop: str, en: str, el: str) -> None:
+        # Mhtroo metafrasis (live retranslation registry): apothikeuoume (widget, setter, en, el)
+        # oste i allagi glossas na enimeronei ta panta xoris rebuild tou UI.
         getattr(widget, prop)(L(en, el))
         self._tr_entries.append((widget, prop, en, el))
 
@@ -260,6 +273,8 @@ class InspectorPanel(QFrame):
     def _reg_combo_items(
         self, combo: QComboBox, items: list[tuple[str, str, object]]
     ) -> None:
+        # Antistoixo mhtroo gia QComboBox items oste na allazei mono to keimeno
+        # kai na diatireitai to userData kai to currentIndex stin enallagi glossas.
         for idx, (en, el, data) in enumerate(items):
             combo.addItem(L(en, el), data)
             self._tr_combo_items.append((combo, idx, en, el))
@@ -291,6 +306,9 @@ class InspectorPanel(QFrame):
         self._main_stack.addWidget(self._build_editor_page())
 
         # Enforce consistent C-locale decimal dots and shrink-friendly width policies
+        # QLocale.c() epivallei teleia (.) sta dekadika anexartita apo to locale tou OS (px el_GR).
+        # Ignored sizePolicy + minimumWidth(0) sto esoteriko QLineEdit tou QDoubleSpinBox
+        # apotrepei ta makria noumera apo to na fouskonoun to steno sidebar, xoris na kovontai ta velakia.
         for spin in self.findChildren(QDoubleSpinBox):
             spin.setLocale(QLocale.c())
             spin.setMinimumWidth(75)
@@ -304,6 +322,8 @@ class InspectorPanel(QFrame):
                 0 if isinstance(line_edit.parentWidget(), QDoubleSpinBox) else 85
             )
             line_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        # WrapLongRows + AllNonFixedFieldsGrow: otan mikronei o xoros, ta labels
+        # peftoun pano apo ta pedia anti na kovetai i forma i na emfanizetai orizontio scroll.
         for form in self.findChildren(QFormLayout):
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             form.setFieldGrowthPolicy(
@@ -663,6 +683,8 @@ class InspectorPanel(QFrame):
         layout.addWidget(rf_group)
 
         # Sky / Ground / Rain TA helper
+        # Voithitikos ypologismos T_A me exasthenisi vroxis A (grammiko):
+        # i vroxi ektos apo apoleia T_sky/A, prosthetei kai diko tis thermiko thoryvo T_m*(1 - 1/A).
         self.rain_group = QGroupBox()
         self._reg_tr(self.rain_group, "setTitle", "Sky, Ground && Rain Noise Helper", "Θόρυβος Ουρανού, Εδάφους && Βροχής")
         rain_form = QFormLayout(self.rain_group)
@@ -724,6 +746,8 @@ class InspectorPanel(QFrame):
         layout.addWidget(self.rain_group)
 
         # Optional Downlink Link Budget (FSPL + Rain Fade + Eb/N0)
+        # Otan energopoiithei, to Link Budget analamvanei ton elegxo ton S_i kai T_A
+        # tis keraias (FSPL + orbit presets GEO/MEO/LEO + MODCOD <-> req. Eb/N0).
         self.link_budget_group = QGroupBox()
         self.link_budget_group.setCheckable(True)
         self.link_budget_group.setChecked(False)
@@ -1347,6 +1371,8 @@ class InspectorPanel(QFrame):
         layout.addWidget(group)
 
         # Quick Axial Ratio <-> XPD helper
+        # Metatropi Axonikou Logou AR (dB -> grammikos) se XPD: oso AR -> 1 (0 dB),
+        # to XPD teinei sto apeiro (idaniki kykliki polosi).
         xpd_group = QGroupBox()
         self._reg_tr(
             xpd_group,
@@ -1508,6 +1534,8 @@ class InspectorPanel(QFrame):
             return
 
         self._main_stack.setCurrentIndex(1)
+        # To try/finally exasfalizei oti to _syncing tha epanelthei se False akoma ki an
+        # prokypsei exception, oste na min "pagosei" monima o inspector.
         self._syncing = True
         self._clear_ant_power_warning()
         try:
@@ -1686,6 +1714,8 @@ class InspectorPanel(QFrame):
         stage_metrics: Optional[StageMetrics] = None,
     ) -> None:
         """Update topology-dependent readouts without clobbering active widget focus."""
+        # Enimeronei mono ta paragomena labels (IF/Image/LO/BPF pass) xoris na xana-grafei
+        # ta spinboxes, gia na mi xanete o kersoras i ta pshfia tin ora pou pliktrologei o xristis.
         self._topology = topology
         self._stage_metrics = stage_metrics
         if isinstance(self._block, MixerBlock):
@@ -1702,6 +1732,7 @@ class InspectorPanel(QFrame):
     # ------------------------------------------------------------------
 
     def _on_quick_nf_changed(self, nf_db: float) -> None:
+        # Amfidromos sygxronismos NF <-> Te: to _syncing kovei to infinite signal loop.
         if self._syncing:
             return
         self._syncing = True
@@ -1734,6 +1765,8 @@ class InspectorPanel(QFrame):
     # ------------------------------------------------------------------
 
     def _emit_modified(self) -> None:
+        # To MainWindow lamvanei auto to signal gia live re-analysis kai
+        # xrisimopoiei coalescing oste synechomena clicks/drags se spinbox na ginontai 1 Undo entry.
         if self._block is not None:
             self.blockModified.emit(self._block.id)
 
@@ -1789,6 +1822,8 @@ class InspectorPanel(QFrame):
             self.ant_power_spin.setSingleStep(1.0)
             self.ant_power_spin.setValue(dbw_to_dbm(si_dbw))
         else:  # W
+            # Megisto decimals=323 (IEEE-754 float range) gia na mi stroggylopoiountai
+            # mikres doryforikes isxyes (px 1e-13 W) se 0.00 otan eimaste se Watt mode.
             self.ant_power_spin.set_scientific_mode(True)
             self.ant_power_spin.setDecimals(323)
             self.ant_power_spin.setRange(
@@ -1929,6 +1964,8 @@ class InspectorPanel(QFrame):
                 return
             new_dbw = watts_to_dbw(value)
         if self._ignore_post_fixup_power_change:
+            # Agnooume to akousio valueChanged pou stelnei i Qt meta to fixup() tis
+            # akyris eisodou (<= 0 W), oste na min graftei pseudes edit/Undo snapshot.
             expected_w = self._post_fixup_expected_watts
             if (
                 unit == "W"
@@ -1969,6 +2006,8 @@ class InspectorPanel(QFrame):
         self._emit_modified()
 
     def _on_ant_rf_unit_changed(self) -> None:
+        # I allagi monadas (GHz/MHz/kHz/Hz) kanei mono rescaling stin othoni apo to
+        # kanoniko rf_freq_hz (se Hz) kato apo _syncing, xoris na epeireazei to model.
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         self._syncing = True
@@ -2026,6 +2065,8 @@ class InspectorPanel(QFrame):
         )
 
     def _sync_rain_helper_state(self, link_budget_enabled: bool) -> None:
+        # Otan to Link Budget einai energo, auto orizei monadika tis S_i kai T_A tis keraias
+        # oste na min yparxei sygkrousi metaxy ton dyo voithitikon ergaleion.
         self.rain_group.setEnabled(not link_budget_enabled)
         if link_budget_enabled:
             self.rain_group.setToolTip(
@@ -2096,6 +2137,8 @@ class InspectorPanel(QFrame):
         self._emit_modified()
 
     def _on_link_budget_param_changed(self) -> None:
+        # Me self.sender() enimeronoume mono to pedio pou allaxe, apofeugontas micro-drift
+        # sta ypoloipa floats apo ta stroggylopoiimena decimals ton allon spinboxes.
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         b = self._block
@@ -2136,6 +2179,8 @@ class InspectorPanel(QFrame):
         self._emit_modified()
 
     def _on_lb_modcod_changed(self) -> None:
+        # Epilogi etoimou MODCOD gemizei automata to req. Eb/N0 kato apo _syncing,
+        # eno i xeirokiniti allagi tou Eb/N0 (parakato) girnaei to combo se "Custom".
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         req_val = self.lb_modcod_combo.currentData()
@@ -2231,6 +2276,8 @@ class InspectorPanel(QFrame):
         self._emit_modified()
 
     def _on_noise_mode_toggled(self, nf_checked: bool) -> None:
+        # Diatiroume to noise_input_mode (NF_DB vs TEMP_K) os tin kyria pigi aletheias
+        # otan kai oi dyo times einai egkyres, gia na mi xanete akriveia sti metatrophi.
         if self._syncing or not isinstance(self._block, ActiveStageBlock):
             return
         b = self._block
@@ -2271,6 +2318,8 @@ class InspectorPanel(QFrame):
         self._syncing = True
         try:
             if nf_db < 0.0:
+                # Afhnoume tin akyri fysika timi NF < 0 dB na perasei sto model
+                # oste o live Validator/Diagnostics panel na tin entopisei kai na proeidopoiisei.
                 self._block.noise_input_mode = NoiseInputMode.NF_DB
                 self._block.noise_figure_db = nf_db
                 self.mode_nf_radio.setChecked(True)
@@ -2377,6 +2426,8 @@ class InspectorPanel(QFrame):
             and sm.input_freq_hz is not None
             and block.sideband != MixerSideband.SUM
         ):
+            # Elegxos synergeias LO/RF me ti dialegmeni plevra (Low-Side vs High-Side):
+            # se High-Side injection (f_LO > f_in) ginetai fasmatiki antistrofi tou simatos.
             if block.sideband == MixerSideband.HIGH_SIDE and sm.lo_freq_hz < sm.input_freq_hz:
                 color = COLORS["warning"]
                 text += "<br>" + L(

@@ -141,6 +141,8 @@ class MainWindow(QMainWindow):
     @contextmanager
     def _history_batch(self, label: str = "Edit") -> Iterator[None]:
         """Group multi-step scene changes into a single Undo/Redo history entry."""
+        # Reference-counted batching: px to double-click add enos Mixer mporei na prosthesei
+        # kai na syndesei LO — olo mazi ginetai ena atomiko Undo bhma.
         self._history_batch_depth += 1
         if self._history_batch_depth == 1:
             self._history_batch_label = label
@@ -880,6 +882,8 @@ class MainWindow(QMainWindow):
         prev_selected_id = self._selected_block_id
         prev_block_ids = set(self.scene.topology.blocks.keys())
         restored_ids = set(topology.blocks.keys()) - prev_block_ids
+        # Kratame tin epilogi xristi an yparxei akoma sto snapshot· alliws an epestrepse
+        # akrivos ena diagrafmeno block, to epilegoyme gia ameso optiko feedback.
         if prev_selected_id and prev_selected_id in topology.blocks:
             target_selected_id: Optional[str] = prev_selected_id
         elif selected_id and selected_id in topology.blocks:
@@ -889,6 +893,7 @@ class MainWindow(QMainWindow):
         else:
             target_selected_id = None
 
+        # _restoring_history empodizei to load_topology na ksana-katagrapsei to snapshot sto stack.
         self._restoring_history = True
         try:
             self.scene.load_topology(topology, selected_id=target_selected_id)
@@ -921,6 +926,7 @@ class MainWindow(QMainWindow):
 
     def _confirm_discard_changes(self, action_description: str) -> bool:
         """Prompt to save/discard/cancel when visible with unsaved changes."""
+        # Otan to parathyro den einai orato (px startup / headless tests), proxwrame xwris modal dialog.
         if not (self.confirm_unsaved_changes and self.is_dirty and self.isVisible()):
             return True
         reply = QMessageBox.question(
@@ -1026,6 +1032,8 @@ class MainWindow(QMainWindow):
         return target
 
     def _report_chart_indices(self) -> tuple[int, ...]:
+        # Symperilamvanoume ta proairetika charts (3=LNA, 4=Linearity, 5=Link, 6=Freq Map)
+        # mono otan h energa topologia exei ta antistoixa dedomena.
         indices = [0, 1, 2]
         if self.last_analysis is None:
             return tuple(indices)
@@ -1090,6 +1098,8 @@ class MainWindow(QMainWindow):
             view_indices=self._report_chart_indices(), dpi=140
         )
         eq_imgs = render_report_equations_pngs()
+        # qt_pdf_mode=True prosarmozei to HTML/CSS sto ypo-synolo poy ypostirizei to QTextDocument,
+        # wste oi pinakes kai oi eikones na apothikevontai kathara sto A4 PDF tou QPdfWriter.
         html_text = build_lab_report_html(
             self.scene.topology,
             self.last_analysis,
@@ -1355,6 +1365,7 @@ class MainWindow(QMainWindow):
         if persist:
             save_theme_mode(normalized)
 
+        # blockSignals(True) gia na mh xanapyrodoteitai to _on_light_mode_toggled se programmatic sync.
         was_blocked = self.act_light_mode.blockSignals(True)
         try:
             self.act_light_mode.setChecked(normalized == "light")
@@ -1425,6 +1436,7 @@ class MainWindow(QMainWindow):
         self.charts_panel.retranslate_ui()
         self.scenarios_panel.retranslate_ui()
         refresh_glossary_widgets(self)
+        # rebind_inspector=False: ananewnei metafraseis/diagnostics xwris na xathei to focus tou Inspector.
         self._recompute_and_refresh(rebind_inspector=False)
 
     # ------------------------------------------------------------------
@@ -1517,12 +1529,15 @@ class MainWindow(QMainWindow):
             self.load_preset(preset_id)
 
     def _on_preset_combo_activated(self, index: int) -> None:
+        # H Qt den ekpempei currentIndexChanged an ksanaepilekseis to idio preset index·
+        # xreiazomaste to activated() gia na epanaferoume ena dirty preset me confirmation.
         if self._syncing_preset_combo or index < 0:
             return
         if index == self._last_preset_index and self.is_dirty:
             self._on_preset_combo_changed(index)
 
     def _on_preset_combo_changed(self, index: int) -> None:
+        # _syncing_preset_combo apotrepei alerts kata programmatically clear/rebuild tou combo.
         if self._syncing_preset_combo or index < 0:
             return
         preset_id = self.preset_combo.itemData(index)
@@ -1674,6 +1689,8 @@ class MainWindow(QMainWindow):
                     loose_chain = self._unrooted_signal_chain()
                     if loose_chain:
                         head = loose_chain[0]
+                        # An h arxh tis alysidas einai konta sto x=0, metatopizoume olo to chain
+                        # (mazi me tous LO twn Mixers) pros ta deksia gia na xwresei h keraia sta aristera.
                         if head.position[0] < 340.0:
                             dx = round((340.0 - head.position[0]) / GRID_SIZE) * GRID_SIZE
                             shift_ids: set[str] = {blk.id for blk in loose_chain}
@@ -1889,6 +1906,7 @@ class MainWindow(QMainWindow):
     def _step_guidance_issue(self, delta: int) -> None:
         if not self._guidance_issues:
             return
+        # Modulo gia wrap-around stepping (apo teleytaio sfalma epistrefei sto prwto).
         self._guidance_index = (self._guidance_index + delta) % len(self._guidance_issues)
         self._refresh_guidance_bar()
 
@@ -1917,6 +1935,8 @@ class MainWindow(QMainWindow):
             self._focus_canvas_issue(self._guidance_issues[idx])
 
     def _refresh_guidance_bar(self) -> None:
+        # Dipli leitourgia: prosorino _wiring_tip (eksafanizetai me timer 7s) exei proteraiotita
+        # enanti twn monimwn validation diagnostics (poy exoyn prev/next kai Locate).
         if self._wiring_tip is not None:
             title, suggestion = self._wiring_tip
             accent = COLORS["accent"]
@@ -2013,6 +2033,8 @@ class MainWindow(QMainWindow):
         self.scene.update_wires_for_block(block_id)
         self._recompute_and_refresh(rebind_inspector=False)
         if not self._restoring_history and self._history_batch_depth == 0:
+            # merge_key ana (block, focused widget): synexomena steps sto idio spinbox
+            # synenwnontai se ena Undo entry, enw allagh pediou xekina neo bhma.
             focus_w = QApplication.focusWidget()
             merge_key = f"inspect:{block_id}:{id(focus_w)}" if focus_w is not None else None
             if self._history.record(
@@ -2085,6 +2107,8 @@ class MainWindow(QMainWindow):
         self.inspector_panel.set_block(blk, self.scene.topology, stage_m)
 
     def _recompute_and_refresh(self, rebind_inspector: bool = True) -> None:
+        # Kentriko reactive pipeline: validate -> analyze -> enhmerwsh scene, badge,
+        # inspector, bottom tabs, guidance bar kai toolbar actions.
         report = validate_topology(self.scene.topology)
         analysis: Optional[ChainAnalysisResult] = None
         if report.can_simulate:
@@ -2120,6 +2144,8 @@ class MainWindow(QMainWindow):
         new_sig = self._issue_signature(actionable)
         self._guidance_issues = actionable
 
+        # Sig check: to dismiss krivei mono ta yparxonta themata· opoiodipote neo/allagmeno
+        # diagnostic ksanamfanizei automatika to guidance bar.
         if new_sig != self._dismissed_issue_sig:
             self._dismissed_issue_sig = None
         if new_sig != prev_sig:
@@ -2201,6 +2227,8 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        # One-time singleShot(0) meta to prwto showEvent: perimenoyme na oloklirwthei to
+        # layout pass ths Qt wste to viewport na exei pragmatikes diastaseis gia to auto-fit.
         if not getattr(self, "_initial_fit_done", False):
             self._initial_fit_done = True
             QTimer.singleShot(0, self.view.fit_to_contents)

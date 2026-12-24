@@ -61,6 +61,8 @@ def _truncate_label(text: str, max_len: int = 16) -> str:
 @contextmanager
 def _quiet_constrained_layout() -> Iterator[None]:
     """Suppress transient constrained_layout warnings while the canvas is collapsed/hidden."""
+    # Otan i kartela Charts einai krymmeni i to parathyro mikrenei poli, ta axes mporei
+    # na katareusoun se 0 px kai i Matplotlib vgazei akindyna UserWarnings gia to layoutgrid.
     with warnings.catch_warnings():
         warnings.filterwarnings(
             "ignore",
@@ -78,6 +80,8 @@ def _quiet_constrained_layout() -> Iterator[None]:
 class _QuietFigureCanvas(FigureCanvasQTAgg):
     """FigureCanvasQTAgg that suppresses collapsed-axes constrained_layout warnings."""
 
+    # Tyligei to draw() tis Matplotlib oste kai ta exoterika repaints tis Qt
+    # (px kata tin enallagi tabs/themes) na min gemizoun to terminal me warnings.
     def draw(self) -> None:
         with _quiet_constrained_layout():
             super().draw()
@@ -158,6 +162,8 @@ class ChartsPanel(QWidget):
         )
         layout_engine = self.figure.get_layout_engine()
         if layout_engine is not None:
+            # Mikra w_pad/h_pad (fractions) dinoun eparki anasa gia dual-axis labels
+            # kai mathimatiko keimeno STIX mesa sto mikro ypsos tou bottom panel.
             layout_engine.set(w_pad=0.05, h_pad=0.05)
         self.canvas = _QuietFigureCanvas(self.figure)
         self.canvas.setMinimumSize(320, 180)
@@ -256,6 +262,8 @@ class ChartsPanel(QWidget):
         dpi: int = 150,
     ) -> list[tuple[str, bytes]]:
         """Render selected chart views to in-memory PNG bytes without altering UI state."""
+        # Eksagogi se PDF/HTML report: kratame to orig_idx kai mplokaroume signals
+        # gia na min emfanistei orato "pidima" sto chart_combo tou xristi.
         orig_idx = self.chart_combo.currentIndex()
         captured: list[tuple[str, bytes]] = []
         was_blocked = self.chart_combo.blockSignals(True)
@@ -396,6 +404,7 @@ class ChartsPanel(QWidget):
 
         stages = analysis.stages
         labels = [f"{st.stage_index}. {_truncate_label(st.block_name, 14)}" for st in stages]
+        # Non-finite (inf/NaN) contributions map to 0.0 gia na min krasarei to barh se akyra/0 K montela.
         contribs = [
             st.input_referred_temp_contribution_k
             if math.isfinite(st.input_referred_temp_contribution_k)
@@ -434,6 +443,7 @@ class ChartsPanel(QWidget):
             )
 
         # Cumulative T_comp and T_sys trajectory (stages[0] is already RxAntenna)
+        # To stages[0] einai idi i RxAntenna, opote T_sys = T_A,eff + T_comp euthygrammizetai ana vathmida.
         x_labels = [_truncate_label(st.block_name, 10) for st in stages]
         x_idx = np.arange(len(x_labels))
         t_comp_vals = [
@@ -486,6 +496,8 @@ class ChartsPanel(QWidget):
         x_labels = [_truncate_label(st.block_name, 11) for st in stages]
         x_idx = np.arange(len(stages))
 
+        # Filtraroume mono tis finite times: se idaniko systima 0 K to SNR = +inf dB
+        # kai o thoryvos N = -inf dBW, opote den sxediazontai se grammi y-axis.
         snr_vals = [st.snr_db for st in stages]
         finite_snr = [(xi, yi) for xi, yi in zip(x_idx, snr_vals) if math.isfinite(yi)]
         if finite_snr:
@@ -636,6 +648,7 @@ class ChartsPanel(QWidget):
         if topology is None:
             return None
 
+        # Doulevoume se deepcopy tis topologias gia na min peiraxoume pote to live montelo tou xristi.
         clone = copy.deepcopy(topology)
         chain = clone.ordered_signal_chain(include_disabled=False)
         if not chain or not isinstance(chain[0], RxAntennaBlock):
@@ -674,6 +687,8 @@ class ChartsPanel(QWidget):
                     baseline_snr_out = analysis.snr_out_db
             sweep_lna = active_lna
         else:
+            # An den yparxei energos LNA/LNB stin alysida, eisagoume prosorina enan ypothetiko LNA
+            # amesos meta tin keraia (me to NF apo to spinbox) gia what-if sarosi apolavis.
             orig_gain_db = None
             hyp_nf = self.hyp_lna_nf_spin.value()
             lna_label = f"{L('Hypothetical LNA', 'Υποθετικός LNA')} ({hyp_nf:.2f} dB NF)"
@@ -736,6 +751,8 @@ class ChartsPanel(QWidget):
             else None
         )
         if lna_stage_metric is not None and lna_stage_metric.stage_index > 1:
+            # An yparxoun apoleies/vathmides PRIN ton LNA, oute apeiri apolavi LNA den svinei
+            # ton proigoumeno thoryvo tous (cumulative_t_comp_k), opote to orio T_sys,min einai pio psilo.
             has_pre_stages = True
             t_sys_min = ant_eff_ta + lna_stage_metric.cumulative_t_comp_k
         else:
@@ -953,6 +970,8 @@ class ChartsPanel(QWidget):
         self._style_legend(ax1, loc="upper left", ncol=2)
 
         # Right: dB Metrics (NF_comp, SNR_out, G/T) guarding inf values cleanly
+        # Se 0 K (athoryvo systima) ta NF, SNR, G/T ginontai +/-inf; afairoume tis mi-peperasmenes
+        # metrisis oste na sxediastoun kathares oi ypoloipes xoris sfalma y-axis scaling.
         candidates = [
             (r"$\mathrm{NF}_{\mathrm{comp}}$ (dB)", comp.with_lna_nf_comp_db, comp.without_lna_nf_comp_db),
             (r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)", comp.with_lna_snr_out_db, comp.without_lna_snr_out_db),
@@ -1075,6 +1094,8 @@ class ChartsPanel(QWidget):
         ax1.set_ylabel(r"$T_{\mathrm{sys}}$ (K)", color=COLORS["accent"])
         ax1.tick_params(axis="y", labelcolor=COLORS["accent"])
 
+        # Diplos axonas twinx(): to T_sys peftei oso megalonei to G_LNA, eno to IIP3
+        # xeirotereuei (symvivasmos thoryvou vs grammikotitas).
         ax1_r = ax1.twinx()
         ax1_r.spines["top"].set_visible(False)
         ax1_r.spines["right"].set_color(COLORS["border_strong"])
@@ -1092,6 +1113,8 @@ class ChartsPanel(QWidget):
                 label=L("Operating G", "Τρέχον G"),
             )
 
+        # Enonoume xeirokinita tis grammes kai apo ta dyo axes gia eniaio legend pano sto ax1,
+        # giati to ax1.legend() agnoei ta curves pou exoun sxediastei sto twinx ax1_r.
         lines = l1 + l2 + ([v_line] if v_line is not None else [])
         labels = [ln.get_label() for ln in lines]
         leg = ax1.legend(lines, labels, loc="best", fontsize=8.0, frameon=True)
@@ -1107,6 +1130,8 @@ class ChartsPanel(QWidget):
         ax2.set_ylim(sfdr_min - 0.10 * sfdr_span, sfdr_max + 0.24 * sfdr_span)
         peak_idx = max(range(len(valid_rows)), key=lambda i: sfdr[i])
         ax2.scatter([gains[peak_idx]], [sfdr[peak_idx]], color=COLORS["accent"], s=45, zorder=5)
+        # Topothetisi tou label kato apo to peak (xytext=(0, -16), va="top") gia na mi xtypaei
+        # sto pano perigramma i na kovetai apo to constrained_layout.
         ax2.annotate(
             f"{L('Peak', 'Μέγ.')}: {sfdr[peak_idx]:.1f} dB @ {gains[peak_idx]:.0f} dB",
             xy=(gains[peak_idx], sfdr[peak_idx]),
@@ -1157,6 +1182,8 @@ class ChartsPanel(QWidget):
         ax1.set_ylabel(r"$T_{A,\mathrm{eff}}$ (K)", color=COLORS["warning"])
         ax1.tick_params(axis="y", labelcolor=COLORS["warning"])
 
+        # Idio pattern me twinx() gia T_A,eff (auxanei sti vroxi) kai G/T (peftei),
+        # kratontas mono peperasmenes times G/T (se 0 K to G/T einai +inf).
         l2: list = []
         finite_gt = [(r, g) for r, g in zip(rain_vals, gt_vals) if math.isfinite(g)]
         if finite_gt:
@@ -1322,6 +1349,8 @@ class ChartsPanel(QWidget):
                 "Πλάνο Συχνοτήτων RF / Ειδώλου / LO / IF & Επιλεκτικότητα BPF",
             )
         )
+        # Exoteriko dexi legend (bbox_to_anchor) gia na min kryvontai oi kathetes grammes
+        # RF/IF/LO/Image kai ta shaded passbands mesa sto diagramma.
         self._style_legend(
             ax,
             loc="upper left",

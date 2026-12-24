@@ -70,6 +70,8 @@ def _eq_html(latex: str, alt: str = "") -> str:
 
 
 def _derivation_doc(body_html: str) -> str:
+    # To QTextBrowser tis Qt den kanei native LaTeX rendering, opote xrisimopoioume
+    # HTML step cards me enswmatomenes hi-DPI eikones exisoseon apo Matplotlib (latex_img_html).
     return f"""<!DOCTYPE html>
 <html lang="{L('en', 'el')}">
 <head>
@@ -522,6 +524,8 @@ class ScenariosPanel(QWidget):
         self.s2_compare_table.setAlternatingRowColors(True)
         self.s2_compare_table.verticalHeader().setVisible(False)
         self.s2_compare_table.setMinimumHeight(112)
+        # Stratigiki header: Stretch stis arithmitikes stiles gia omoiomorfi katanomi,
+        # alla ResizeToContents sti stili 0 (Configuration) gia na min kovontai ellinika/agglika labels.
         s2_hdr = self.s2_compare_table.horizontalHeader()
         s2_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         s2_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -738,6 +742,8 @@ class ScenariosPanel(QWidget):
             name = name_item.text().strip() if name_item else f"Stage {r + 1}"
             if not name:
                 name = f"Stage {r + 1}"
+            # Antitheta me ta QDoubleSpinBox (QLocale.c()), sta editable QTableWidgetItem
+            # oi ellines xristes syxna pliktrologoun dekadiko komma (,), opote to metatrepoume se teleia.
             gain_str = (gain_item.text().strip() if gain_item else "").replace(",", ".")
             te_str = (te_item.text().strip() if te_item else "").replace(",", ".")
             try:
@@ -830,6 +836,8 @@ class ScenariosPanel(QWidget):
         return _derivation_doc("".join(cards))
 
     def _solve_scenario_1(self) -> None:
+        # Kaloume ton katharo Python solver tou engine gia na menoun ta mathimatika Friis
+        # aposyndedemena apo to Qt UI (epitrepei unit tests & headless ektelesi).
         try:
             stages = self._parse_s1_stages()
             res = solve_cascaded_stages(
@@ -868,6 +876,8 @@ class ScenariosPanel(QWidget):
         self.s1_steps_text.setHtml(self._render_s1_derivation_html(res))
 
     def _load_s1_on_canvas(self, solved: bool) -> None:
+        # Ksanakanoume solve prin ti fortosi ston kamva oste i topologia na antapokrinetai
+        # panta stis trechouses times tou pinaka akoma ki an den patithike prota to "Solve".
         self._solve_scenario_1()
         if self.s1_last_result is None or not self._s1_last_stages:
             return
@@ -901,6 +911,8 @@ class ScenariosPanel(QWidget):
         self._solve_scenario_2()
 
     def _apply_s2_slides(self) -> None:
+        # Strogylopoiisi sta 4 dekadika oste oi akribeis times T_e=5 K / 50 K ton diafaneion
+        # na antistoixoun sta decimals ton NF spinboxes.
         self.s2_lna_gain_spin.setValue(20.0)
         self.s2_lna_nf_spin.setValue(round(temp_to_nf_db(5.0), 4))
         self.s2_line_loss_spin.setValue(0.5)
@@ -983,6 +995,7 @@ class ScenariosPanel(QWidget):
         return _derivation_doc("".join(cards))
 
     def _solve_scenario_2(self) -> None:
+        # Sygkrisi 3 topologion (LNA prin/xoris/meta ti grammi) meso tou engine solver.
         try:
             res = solve_preamp_lossy_line(**self._s2_kwargs())
         except (ValueError, OverflowError, ZeroDivisionError) as exc:
@@ -1034,6 +1047,7 @@ class ScenariosPanel(QWidget):
         self.s2_steps_text.setHtml(self._render_s2_derivation_html(res))
 
     def _load_s2_on_canvas(self, placement: str) -> None:
+        # Epilyoume prota gia na epivevaiothei i egkyrotita kai meta fortonei i topologia me 1 klik.
         self._solve_scenario_2()
         topo = build_preamp_lossy_line_topology(
             **self._s2_kwargs(),
@@ -1224,6 +1238,8 @@ class ScenariosPanel(QWidget):
             else:
                 target_str = _fmt(res.target_delta_snr_db, 2, signed=True)
                 ceil_str = _fmt(res.max_achievable_delta_snr_db, 2, signed=True)
+                # An i stroggylopoiimeni emfanisi einai idia (px "+5.00 dB" vs "+5.00 dB"),
+                # emfanizoume ">=" anti gia ">" gia na min fainetai mathimatika paradoxo.
                 cmp_op = (
                     "&gt;"
                     if (
@@ -1241,6 +1257,7 @@ class ScenariosPanel(QWidget):
         self.s3_steps_text.setHtml(self._render_s3_derivation_html(res))
 
     def _load_s3_on_canvas(self, solved: bool) -> None:
+        # Ksanaypologizoume prota ton antistrofo LNA solver oste na min fortothei palia lysi.
         self._solve_scenario_3()
         if self.s3_last_result is None:
             return

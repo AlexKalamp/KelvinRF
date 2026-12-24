@@ -18,6 +18,8 @@ LANGUAGE_SETTINGS_KEY = "ui/language"
 DEFAULT_LANGUAGE = "en"
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("en", "el")
 
+# Global active language code; xwris QSettings/Qt deps edw wste to engine
+# na leitourgei headless se CLI, tests kai report generation xwris GUI.
 _CURRENT_LANGUAGE: str = DEFAULT_LANGUAGE
 
 _BLOCK_LABEL_TRANSLATIONS: dict[str, tuple[str, str]] = {
@@ -47,6 +49,8 @@ _MULTI_STAGES_RE = re.compile(r"^Multi-Stage Downconversion \((\d+) stages\)$")
 
 def normalize_language(lang: object) -> str:
     """Normalize an arbitrary language identifier to ``'en'`` or ``'el'``."""
+    # Dexomaste diafores synafeis morfes (el-GR, gr, k.lp.) kai peftoume asfalws
+    # se 'en' gia opoiadhpote agnwsth h katestrammenh rythmish.
     if isinstance(lang, str):
         low = lang.strip().lower()
         if low in ("el", "gr", "greek", "el-gr", "el_gr", "ελληνικά", "ελληνικα"):
@@ -75,11 +79,15 @@ def set_language(lang: str) -> str:
 
 def L(en: str, el: str, lang: str | None = None) -> str:
     """Select between English ``en`` and Greek ``el`` strings for the active language."""
+    # Aplos pure-Python selector anti gia Qt tr()/.qm files: epitrepei live enallagh
+    # glwssas kai epishs bilingual mhnymata mesa sto validation/report engine.
     return el if is_greek(lang) else en
 
 
 def greek_upper(text: str) -> str:
     """Uppercase text while removing monotonic Greek accents (preserving diaereses)."""
+    # Sto Unicode NFD o tonos spaei se xwristo char (\u0301) apo ta dialytika (\u0308),
+    # opote afaireitai mono o tonos sta kefalaia (p.x. "ΕΪ" anti gia "ΕΊ") gia swsth typografia.
     decomposed = unicodedata.normalize("NFD", text.upper())
     stripped = "".join(ch for ch in decomposed if ch != "\u0301")
     return unicodedata.normalize("NFC", stripped)
@@ -107,6 +115,8 @@ def get_block_labels(lang: str | None = None) -> dict["BlockType", str]:
 
 def translate_architecture(arch: str, lang: str | None = None) -> str:
     """Return a localized architecture label while keeping engine values canonical."""
+    # O engine krataei panta ta canonical agglika onomata (gia JSON/CSV/tests),
+    # kai h metafrash (symperilambanomenwn dynamikwn regexes) ginetai mono sto UI/report layer.
     if not is_greek(lang):
         return arch
     direct = _ARCH_TRANSLATIONS_EL.get(arch)

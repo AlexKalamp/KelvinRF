@@ -117,6 +117,7 @@ class PortItem(QGraphicsEllipseItem):
 
     def can_connect_to(self, other: "PortItem") -> bool:
         """Return True if two ports can form a valid directed link."""
+        # Empodizei self-loop sto idio block kai epitrepei mono syzygia OUT<->IN idioy typoy (SIGNAL h LO).
         if other is self or other.parent_block_item is self.parent_block_item:
             return False
         pair = {self.role, other.role}
@@ -196,6 +197,8 @@ class PortItem(QGraphicsEllipseItem):
         super().mouseReleaseEvent(event)
 
     def sceneEvent(self, event) -> bool:  # type: ignore[override]
+        # Otan xathei to mouse grab stin mesi enos wire drag (px Alt-Tab h dialog),
+        # akyrwnoyme to temp wire oste na mh meinei kremenmeno ston kamva.
         if event.type() == QEvent.Type.UngrabMouse:
             scene = self._canvas_scene()
             if scene is not None and scene._drag_source_port is self:
@@ -230,6 +233,7 @@ class BlockGraphicsItem(QGraphicsObject):
         self.setZValue(1.0)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        # Aparaitito flag wste h Qt na kalei itemChange() gia snap-to-grid kai live wire updates.
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
         self.setAcceptHoverEvents(True)
 
@@ -240,6 +244,7 @@ class BlockGraphicsItem(QGraphicsObject):
 
     def _create_ports(self) -> None:
         w, h = self.width, self.height
+        # Keraia = mono SIGNAL_OUT, LO = panw LO_OUT (syndetai apo katw ston Mixer LO_IN).
         if isinstance(self.block, RxAntennaBlock):
             self._add_port(PortRole.SIGNAL_OUT, w, h / 2.0)
         elif isinstance(self.block, LocalOscillatorBlock):
@@ -260,6 +265,7 @@ class BlockGraphicsItem(QGraphicsObject):
 
     def set_pos_silently(self, pos: QPointF) -> None:
         """Move item programmatically without triggering snap/wire loops."""
+        # Guard kata re-entrant snap/update kata to auto_layout kai reorder_block.
         self._suppress_pos_sync = True
         try:
             self.setPos(pos)
@@ -362,6 +368,8 @@ class BlockGraphicsItem(QGraphicsObject):
         return QRectF(-12.0, -12.0, self.width + 24.0, self.height + 24.0)
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value: Any) -> Any:
+        # ItemPositionChange trexei PRIN ti metakinisi (snap-to-grid),
+        # enw ItemPositionHasChanged trexei META (sync sto model & anakalwdiosh wires).
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
             if not self._suppress_pos_sync and self.scene() is not None:
                 pt: QPointF = value
@@ -389,6 +397,8 @@ class BlockGraphicsItem(QGraphicsObject):
         super().hoverLeaveEvent(event)
 
     def mousePressEvent(self, event) -> None:  # type: ignore[override]
+        # Kratame tin arxiki thesi gia na ekpempsoyme ena mono blockMoved sto release
+        # (kai oxi ena Undo snapshot se kathe pixel drag).
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_start_block_pos = self.block.position
         super().mousePressEvent(event)
@@ -415,6 +425,7 @@ class BlockGraphicsItem(QGraphicsObject):
         )
         act_toggle = menu.addAction(toggle_label)
 
+        # H keraia menei panta prwth (source) kai o LO akoloythei ton Mixer tou.
         can_reorder = not isinstance(
             self.block, (RxAntennaBlock, LocalOscillatorBlock)
         )
@@ -451,6 +462,7 @@ class BlockGraphicsItem(QGraphicsObject):
         widget: Optional[QWidget] = None,
     ) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        # Xamhlwnoume to opacity sta bypassed blocks gia amesh optikh diaxwrish.
         if not self.block.enabled:
             painter.setOpacity(0.52)
 
@@ -500,6 +512,7 @@ class BlockGraphicsItem(QGraphicsObject):
         painter.drawRoundedRect(card_rect, 10.0, 10.0)
 
         # Top colored accent bar clipped cleanly inside card corners
+        # Clip path sta rounded corners gia na mh ksefevgei to accent orthogwnio eksw apo tis gwnies.
         painter.save()
         clip = QPainterPath()
         clip.addRoundedRect(card_rect, 10.0, 10.0)
@@ -571,6 +584,7 @@ class BlockGraphicsItem(QGraphicsObject):
                 COLORS["error"] if self._diag_severity == Severity.ERROR else COLORS["warning"]
             )
             badge_rect = QRectF(self.width - 14.0, -8.0, 20.0, 20.0)
+            # Epanafora se opacity=1.0 wste to sfalma/proeidopoiisi na menei entono kai se bypassed karta.
             painter.setOpacity(1.0)
             painter.setPen(QPen(QColor(COLORS["port_border"]), 1.8))
             painter.setBrush(QBrush(badge_color))

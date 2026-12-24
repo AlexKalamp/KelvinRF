@@ -146,6 +146,8 @@ LIGHT_COLORS: dict[str, str] = {
     "shadow_color": "#64748B",
 }
 
+# Krateitai ena koino dict object (enhmerwnetai in-place sto apply_theme) wste osa
+# modules ekanan `from src.gui.theme import COLORS` na vlepoyn panta to energo thema.
 COLORS: dict[str, str] = dict(DARK_COLORS)
 
 DARK_BLOCK_COLORS: dict[BlockType, str] = {
@@ -172,6 +174,7 @@ LIGHT_BLOCK_COLORS: dict[BlockType, str] = {
     BlockType.IF_AMPLIFIER: "#2563EB",
 }
 
+# Antistoixa in-place mutation gia ta xrwmata kathe BlockType meta apo live theme switch.
 BLOCK_COLORS: dict[BlockType, str] = dict(DARK_BLOCK_COLORS)
 
 _CURRENT_THEME_MODE: str = DEFAULT_THEME_MODE
@@ -204,6 +207,7 @@ def save_theme_mode(mode: str) -> str:
     normalized = normalize_theme_mode(mode)
     settings = QSettings(APP_LAB, APP_NAME)
     settings.setValue(THEME_SETTINGS_KEY, normalized)
+    # Rhto sync() gia ameso flush se disk/plist/registry (na mh xathei se grigoro close).
     settings.sync()
     return normalized
 
@@ -223,10 +227,12 @@ def save_language(lang: str) -> str:
     normalized = normalize_language(lang)
     settings = QSettings(APP_LAB, APP_NAME)
     settings.setValue(LANGUAGE_SETTINGS_KEY, normalized)
+    # Rhto sync() oste h glossa na epivevaiwnetai amesa sthn epomenh ekkinhsh.
     settings.sync()
     return normalized
 
 
+# In-place update opws sta COLORS, gia na mh menoyn stale labels se palia imports.
 BLOCK_LABELS: dict[BlockType, str] = get_block_labels(DEFAULT_LANGUAGE)
 
 
@@ -239,6 +245,7 @@ def apply_language(lang: str = DEFAULT_LANGUAGE) -> str:
 
 def get_ui_font_family() -> str:
     """Return a clean cross-platform sans-serif UI font family."""
+    # Cross-platform fallbacks oste to layout/padding na menei synepes se Win/macOS/Linux.
     if sys.platform == "win32":
         return "Segoe UI"
     if sys.platform == "darwin":
@@ -248,6 +255,7 @@ def get_ui_font_family() -> str:
 
 def get_mono_font_family() -> str:
     """Return a clean cross-platform monospace font family for RF telemetry."""
+    # Monospace gia na eythygrammizontai sthles dB/K/Hz kai telemetry pills xwris jitter.
     if sys.platform == "win32":
         return "Consolas"
     if sys.platform == "darwin":
@@ -259,6 +267,10 @@ def build_stylesheet(mode: str | None = None) -> str:
     """Construct the global QSS RF-workbench stylesheet for dark or light mode."""
     ui_font = get_ui_font_family()
     mono_font = get_mono_font_family()
+    # Otan dinetai rito mode epilegoyme paletta xwris na allaxoyme to global COLORS.
+    # Shmeiosi QSS: ta #compactIconButton / #compactButton mhdhenizoyn/mikrainoyn to
+    # default padding wste mikra koumpia (zoom/guidance bar) na mhn kovoyn symbola,
+    # kai to QLabel[glossary="true"] anoigei dotted underline sta educational hover labels.
     if mode is None:
         c = COLORS
     else:
@@ -715,9 +727,12 @@ def apply_theme(app: "QApplication", mode: str = DEFAULT_THEME_MODE) -> str:
         LIGHT_BLOCK_COLORS if normalized == "light" else DARK_BLOCK_COLORS
     )
 
+    # Epivalloyme Fusion wste macOS/Windows native styles na mhn agnooyn to dark/light QSS.
     app.setStyle("Fusion")
     app.setFont(QFont(get_ui_font_family(), 10))
 
+    # Enhmerwnoyme kai to QPalette ektos apo QSS, giati native popups/selections/scroll
+    # widgets diavazoyn roloys tou QPalette prin efarmosoyn stylesheet rules.
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(COLORS["bg_canvas"]))
     palette.setColor(QPalette.ColorRole.WindowText, QColor(COLORS["text_primary"]))

@@ -19,8 +19,11 @@ APP_REPO_URL = "https://github.com/AlexKalamp/KelvinRF"
 
 def get_asset_path(filename: str) -> Path:
     """Resolve an asset file path across source checkouts, wheels, and PyInstaller bundles."""
+    # Sta PyInstaller builds (sys.frozen), ta bundled assets aposympiezontai
+    # ston proswrino fakelo sys._MEIPASS anti gia to directory tou source code.
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS) / "assets" / filename  # type: ignore[attr-defined]
+    # Se kanoniko checkout h pip install, xrhsimopoioume to topiko assets/ dipla sto src/.
     return Path(__file__).resolve().parent / "assets" / filename
 
 

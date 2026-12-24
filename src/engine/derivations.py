@@ -32,6 +32,8 @@ from .models import (
 )
 
 
+# Olo to derivation pipeline einai pure-Python (xwris GUI/Qt imports) kai paragei
+# zeygaria (latex_expr, plain_alt_text) symvata me Matplotlib mathtext, HTML kai raw LaTeX export.
 @dataclass(frozen=True)
 class DerivationStep:
     """Single calculation step with LaTeX equations and brief physics explanation."""
@@ -77,9 +79,12 @@ def _lnum(
             return r"-\infty"
         return r"+\infty" if signed else r"\infty"
 
+    # Eksoudeuterwnei to arnhtiko mhden (-0.0) prin apo formatting se LaTeX.
     if val == 0.0:
         val = 0.0
     abs_v = abs(val)
+    # Gia akraies klimakes (p.x. k_B = 1.38e-23 h W isxys) xrhsimopoioume
+    # \times 10^{n} wste na diathreitai h akriveia kai na diavazetai kathara.
     if abs_v > 0.0 and (abs_v < sci_threshold[0] or abs_v >= sci_threshold[1]):
         sci_dec = max(decimals, 2)
         mantissa_s, exp_s = f"{val:.{sci_dec}e}".split("e")
@@ -105,6 +110,7 @@ def _lfreq(freq_hz: float) -> str:
     else:
         scaled, unit = freq_hz, "Hz"
 
+    # Periorizei ta peritta mhdenika (12.0000 -> 12) kai apofeygei "-0 GHz" sto mathtext.
     if 1e-3 <= abs(scaled) < 1e5:
         s = f"{scaled:.4f}".rstrip("0").rstrip(".")
         if s == "-0":
@@ -268,6 +274,8 @@ def _build_antenna_section(
             f"{bw_exp} Η θερμική ισχύς θορύβου εισόδου N_in = k_B·T_A,eff·B_eff καθορίζει το "
             "αρχικό SNR_in πριν την ενίσχυση.",
         )
+    # Eidikh periptwsh idanikhs keraias 0 K: apofeygoume log(0)/diairesh me 0
+    # kai deixnoume rhta N_in = 0 W, SNR_in = +inf dB.
     else:
         noise_eqs = [
             sig_eq,
@@ -545,6 +553,8 @@ def _build_friis_section(
 
     stage_metrics = analysis.stages[1:]
     # Symbolic Friis expansion
+    # Gia >4 bathmides allazoume se sympagh morfh me \cdots wste na mh kopei
+    # h eksiswsh sto platos tou Matplotlib mathtext canvas.
     if n == 1:
         sym_expr = r"T_{\mathrm{comp}} = T_{e,1}"
     elif n <= 4:
@@ -769,6 +779,9 @@ def _build_system_and_snr_sections(
 
     out_eqs = [gain_eq, sout_eq]
     if analysis.t_sys_k > 0.0:
+        # O thermikos thorybos eksodou pollaplasiazetai mono me to ohmic gain
+        # (xwris L_pol): h asymfwnia polwshs eksasthenei mono to xrhsimo shma,
+        # oxi ton isotropiko thermiko thorybo.
         ohmic_gain_lin = 1.0
         for st in analysis.stages[1:]:
             ohmic_gain_lin *= st.stage_gain_linear
@@ -920,6 +933,7 @@ def _build_linearity_section(
     lin = analysis.linearity
     if lin is None:
         return None
+    # Kanoume escape ta underscores sto onoma bathmidas gia na mh ta parei h LaTeX os subscripts.
     lim_txt = (lin.limiting_stage_name or "—").replace("_", r"\_")
     eqs_step1: list[tuple[str, str]] = []
     if lin.iip3_dbm is not None and lin.oip3_dbm is not None:
@@ -1137,6 +1151,8 @@ def build_circuit_derivation(
     active_chain = topology.ordered_signal_chain(include_disabled=False)
     if not active_chain or not isinstance(active_chain[0], RxAntennaBlock):
         raise ValueError("Active topology must begin with an enabled RxAntennaBlock.")
+    # To length tou active_chain prepei na sympiptei 1-pros-1 me ta analysis.stages
+    # wste to mapping block -> StageMetrics na mh metatopistei an yparxoun bypassed blocks.
     if len(active_chain) != len(analysis.stages):
         raise ValueError(
             "Analysis stages do not match active topology chain length "

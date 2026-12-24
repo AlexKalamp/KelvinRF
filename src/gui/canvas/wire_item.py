@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 def _build_cubic_path(p1: QPointF, p2: QPointF, kind: ConnectionKind) -> tuple[QPainterPath, QPointF, QPointF]:
     """Return a smooth cubic Bezier path and its control points between p1 and p2."""
     path = QPainterPath(p1)
+    # Orizonties Bezier ephreazoyn tis SIGNAL syndeseis (left-to-right RF alysida),
+    # enw katakoryfes (sign_y) tairiazoyn sta LO kalwdia poy erxontai apo katw ston Mixer.
     if kind == ConnectionKind.SIGNAL:
         dx = max(abs(p2.x() - p1.x()) * 0.45, 50.0)
         c1 = QPointF(p1.x() + dx, p1.y())
@@ -53,6 +55,7 @@ def _make_arrowhead(tip: QPointF, tangent_from: QPointF, size: float = 9.0) -> Q
     vx = tip.x() - tangent_from.x()
     vy = tip.y() - tangent_from.y()
     length = math.hypot(vx, vy)
+    # Fallback se orizontia kateythynsi gia na apofygoyme diairesi me to mhden se degenerate curve.
     if length < 1e-4:
         vx, vy = 1.0, 0.0
     else:
@@ -72,6 +75,8 @@ class _WirePillOverlayItem(QGraphicsItem):
     def __init__(self, wire: "WireGraphicsItem") -> None:
         super().__init__()
         self._wire = wire
+        # Z=2.0 panw apo ta BlockGraphicsItem (Z=1.0) kai xwris hit area (NoButton / empty
+        # shape) wste ta click/drag na pernoyn kateytheian sta blocks apo katw.
         self.setZValue(2.0)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setAcceptHoverEvents(False)
@@ -130,6 +135,8 @@ class WireGraphicsItem(QGraphicsPathItem):
         overlay = self._pill_overlay
         if overlay is None:
             return
+        # Guard se RuntimeError: sto scene.clear() h Qt mporei na katastrepsei prwta to
+        # C++ antikeimeno tou overlay prin katharisei h Python anafora tou wire.
         try:
             overlay.prepareGeometryChange()
             overlay.update()
@@ -195,6 +202,8 @@ class WireGraphicsItem(QGraphicsPathItem):
         path, _, c2 = _build_cubic_path(p1, p2, self.kind)
         self.setPath(path)
         self._label_pos = path.pointAtPercent(0.5)
+        # Deigmatolhptoyme thn efaptomenh sto 95% ths Bezier (fallback sto control point c2)
+        # wste to velaki na deixnei akrivws sthn gwnia eisodoy sth thyra.
         tangent_pt = path.pointAtPercent(0.95)
         if math.hypot(p2.x() - tangent_pt.x(), p2.y() - tangent_pt.y()) < 1e-3:
             tangent_pt = c2
@@ -202,6 +211,8 @@ class WireGraphicsItem(QGraphicsPathItem):
         self._update_pill_clearance(p1, p2)
 
     def _update_pill_clearance(self, p1: QPointF, p2: QPointF) -> None:
+        # Otan dyo blocks einai poly konta kai to horizontal gap den xwraei to pill,
+        # energopoioyme _tight_pill gia na anevei panw apo th grammh mesa sto overlay item.
         if self._label and self.kind == ConnectionKind.SIGNAL:
             fm = QFontMetricsF(self._label_font)
             w = max(46.0, fm.horizontalAdvance(self._label) + 14.0)
@@ -231,6 +242,7 @@ class WireGraphicsItem(QGraphicsPathItem):
 
     def distance_to_point(self, scene_pos: QPointF) -> float:
         """Return approximate minimum distance in pixels from scene_pos to the curve."""
+        # 24 omoiomorfa deigmata sthn Bezier arkoyn gia grhgoro kai akrives inline-drop hit test.
         path = self.path()
         best = float("inf")
         steps = 24
@@ -269,6 +281,7 @@ class WireGraphicsItem(QGraphicsPathItem):
         return rect
 
     def shape(self) -> QPainterPath:
+        # Diaplatynoyme to aorato hit-test corridor sta 14px gia na epilegetai eykola ena 2-3px wire.
         stroker = QPainterPathStroker()
         stroker.setWidth(14.0)
         return stroker.createStroke(self.path())

@@ -17,8 +17,12 @@ from .models import ReceiverTopology
 from .validator import Severity, ValidationReport
 
 
+# Pure-Python report builder: den xreiazetai Qt widgets h live Matplotlib windows.
+# Opia grafhmata/exiswseis pairnontai ws pre-rendered PNG bytes kai enswmatwnontai
+# inline ws base64 data URIs gia 100% self-contained single-file HTML/PDF export.
 def _esc(value: object) -> str:
     """Escape text safely for HTML insertion."""
+    # quote=True prostateyei kai ta HTML attributes (p.x. title/alt) apo user-defined onomata blocks.
     return html.escape(str(value), quote=True)
 
 
@@ -38,6 +42,7 @@ def _fmt(val: Optional[float], decimals: int = 2, signed: bool = False) -> str:
 
 def _png_data_uri(png_bytes: bytes) -> str:
     """Encode raw PNG bytes into a standalone data URI."""
+    # Epitrepontai exports xwris exwterikous fakelous eikonwn (single portable file).
     b64 = base64.b64encode(png_bytes).decode("ascii")
     return f"data:image/png;base64,{b64}"
 
@@ -373,6 +378,7 @@ def _build_equations_appendix_html(
 ) -> str:
     if equation_images:
         row_parts: list[str] = []
+        # Steno max_w sto compact_pdf gia na mhn kovei tis eikones eksiswsewn h selida A4 tou QPdfWriter.
         max_w = 430 if compact_pdf else 640
         for eq_title, png_bytes, lw, lh in equation_images:
             if lw > max_w and lw > 0:
@@ -389,6 +395,7 @@ def _build_equations_appendix_html(
             )
         rows = "".join(row_parts)
     else:
+        # Headless fallback: an den dothoun Matplotlib PNGs, deixnoume kathares HTML eksiswseis.
         items = [
             (
                 L("Boltzmann & Reference Constants", "Σταθερά Boltzmann & Θερμοκρασία Αναφοράς"),
@@ -518,6 +525,8 @@ def build_lab_report_html(
 
     if qt_pdf_mode:
         # HTML4 / CSS2 table layout tailored for QTextDocument + QPdfWriter A4 pages
+        # O renderer tou Qt QTextDocument agnoei CSS Grid/Flexbox kai media queries,
+        # opote xrhsimopoioume klassika HTML tables kai fixed widths gia problhpsimo A4 PDF.
         kpi_rows_html: list[str] = []
         for r in range(0, len(kpis), 4):
             cells = []
@@ -598,6 +607,7 @@ def build_lab_report_html(
 """
 
     # Standalone responsive HTML5/CSS3 report for browsers & printing
+    # Gia browsers kratame CSS Grid/Flexbox kai @media print (break-inside: avoid) gia katharo print layout.
     kpi_cards_html = "\n".join(
         f"<div class='kpi-card' style='border-top-color:{accent};'>"
         f"<div class='kpi-label'>{name_html}</div>"

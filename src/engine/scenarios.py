@@ -39,6 +39,7 @@ def _fmt_db(val: float, decimals: int = 2, *, signed: bool = False) -> str:
         return "NaN dB"
     if math.isinf(val):
         return "+∞ dB" if val > 0.0 else "-∞ dB"
+    # Kanonikopoiisi tou -0.0 se +0.0 gia kathari emfanisi sta bimata lysis.
     if val == 0.0:
         val = 0.0
     spec = f"+.{decimals}f" if signed else f".{decimals}f"
@@ -202,6 +203,8 @@ def solve_cascaded_stages(
 
     if len(stages) >= 2:
         # Factor out 1/G1 from all downstream stages: T_downstream = T_rest / G1
+        # Apla travwntas to 1/G1 eksw, oloi oi epomenoi oroi symptyssontai se enan monadiko T_rest,
+        # opote i lysi gia to G1 einai kleisti morfi: G1 = T_rest / (p * T1).
         t_rest, _, _ = calculate_friis_chain(gains_lin[1:], temps[1:])
         p = target_downstream_pct / 100.0
         if t1 > 0.0 and t_rest > 0.0:
@@ -386,6 +389,7 @@ def solve_preamp_lossy_line(
         bandwidth_hz=bandwidth_hz,
     )
 
+    # Trexoume tis 3 topologies me compute_lna_comparison=False gia na min epanalavontai perittes anadromes.
     res_before = analyze_topology(
         build_preamp_lossy_line_topology(lna_placement="before_line", **common),
         compute_lna_comparison=False,
@@ -407,6 +411,7 @@ def solve_preamp_lossy_line(
         else res_before.snr_out_db - res_none.snr_out_db
     )
     delta_tsys_placement = res_before.t_sys_k - res_after.t_sys_k
+    # Arnitiko delta deixnei poso Kelvin kerdizoume bazontas ton LNA PRIN ti grammi apwleiwn (kanonas Friis).
 
     steps = [
         L(
@@ -612,6 +617,7 @@ def solve_lna_gain_sizing(
     lna_temp_k = nf_db_to_temp(lna_nf_db)
     t_comp0 = baseline.t_comp_k
     t_sys0 = baseline.t_sys_k
+    # Fysiko katwfli: kathws G_LNA -> +inf, o oros T_comp0/G_LNA midenizetai alla menei panta to TA + Te_LNA.
     t_sys_min = antenna_temp_k + lna_temp_k
 
     if t_sys0 <= 0.0:
@@ -666,6 +672,7 @@ def solve_lna_gain_sizing(
             )
         )
 
+    # Einai efikto mono an o paranomastis (T_sys_target - T_sys_min) einai aystira thetikos gia peperasmeno G_LNA.
     is_feasible = target_tsys_k > t_sys_min
     infeasibility_reason: Optional[str] = None
     max_allowed_lna_nf_db: Optional[float] = None
@@ -820,6 +827,7 @@ def sweep_lna_gain_vs_snr(
     if antenna_temp_k < 0.0 or signal_power_w <= 0.0 or bandwidth_hz <= 0.0:
         raise ValueError("Antenna temperature >= 0 K, signal_power_w > 0, and bandwidth_hz > 0 required.")
 
+    # Grigoros analytikos sarwtis me calculate_friis_chain xwris kataskeyi neou ReceiverTopology se kathe simeio.
     l_line = db_to_linear(line_loss_db)
     te_line = attenuator_input_noise_temp(line_loss_db, line_phys_temp_k)
     g_line = 1.0 / l_line
@@ -886,6 +894,7 @@ def sweep_rain_fade(
     if not chain or not isinstance(chain[0], RxAntennaBlock):
         return []
 
+    # Kanoume deepcopy gia na mi metallaxthei pote to zontano montelo tou xristi ston kamva.
     clone = copy.deepcopy(topology)
     ant = clone.ordered_signal_chain(include_disabled=False)[0]
     assert isinstance(ant, RxAntennaBlock)
@@ -901,10 +910,12 @@ def sweep_rain_fade(
 
         try:
             if use_link_budget:
+                # Sto mode link budget, allagi tou rain_fade_db energei automata kai sto Si kai sti TA (dipli zimia).
                 ant.rain_fade_db = fade_db
             else:
                 if not math.isfinite(base_ta) or not math.isfinite(base_si_dbw):
                     continue
+                # Diplo kostos vroxis: thermiki ekpompi stin TA KAI exasthenisi -A_rain sto epithymito sima.
                 ant.noise_temp_k = antenna_temp_with_rain(
                     base_ta, 0.0, fade_db, ant.rain_temp_k
                 )
@@ -943,6 +954,7 @@ def sweep_lna_noise_linearity_tradeoff(
     if not chain or not isinstance(chain[0], RxAntennaBlock):
         return []
 
+    # Kanoume deepcopy gia na mi metallaxthei pote to zontano montelo tou xristi ston kamva.
     clone = copy.deepcopy(topology)
     clone_chain = clone.ordered_signal_chain(include_disabled=False)
     ant = clone_chain[0]
@@ -951,6 +963,8 @@ def sweep_lna_noise_linearity_tradeoff(
     )
 
     if target is None:
+        # An leipei LNA/LNB, paremvaloume enan ypothetiko LNA meta tin keraia ston klono
+        # gia na fanei to klasiko RF trade-off: pio psilo G_LNA -> kalytero T_sys alla xeirotero IIP3/SFDR.
         target = LNABlock(
             id="__sweep_tradeoff_lna__",
             name="Hypothetical LNA",

@@ -20,15 +20,20 @@ from src.gui.theme import (
 
 
 def main() -> int:
+    # Prepei na klithei prin dhmiourghthei to QApplication wste h Qt na brei swsta plugins/platforms.
     configure_qt_plugins()
     if sys.platform == "win32":
         try:
+            # Xwris explicit AppUserModelID, ta Windows omadopoioun to parathyro katw
+            # apo to eikonidio ths python.exe anti gia to diko mas KelvinRF taskbar icon.
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
                 "com.kelvinrf.workbench"
             )
         except Exception:
             pass
     # Ensure consistent crisp HiDPI scaling across Windows, Linux, and macOS displays
+    # To PassThrough apofeygei strogkylopoihsh tou scale factor (p.x. 125% -> 100%)
+    # gia na menoun kathara ta grammatosyra kai ta grafhmata se fractional HiDPI othones.
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
@@ -37,6 +42,8 @@ def main() -> int:
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName(APP_LAB)
 
+    # Efarmozoume theme kai glwssa prin xtisoun ta widgets tou MainWindow
+    # wste oles oi arxikes etiketes L(...) kai ta QSS styles na einai sygxronismena.
     apply_theme(app, load_saved_theme_mode())
     apply_language(load_saved_language())
 
@@ -59,6 +66,8 @@ def main() -> int:
         )
 
     window.show()
+    # To fit_to_contents() ginetai meta to show() epeidh mono tote h Qt exei
+    # ypologisei tis telikes pragmatikhes diastaseis tou viewport gia swsto zoom.
     window.view.fit_to_contents()
     return app.exec()
 

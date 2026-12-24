@@ -25,6 +25,8 @@ def render_latex_png(
     dpi: int = 192,
 ) -> tuple[bytes, int, int]:
     """Render a LaTeX expression to PNG, defaulting to active theme math ink."""
+    # Epilyoyme to trexon math_ink PRIN to cached call gia na mh moirazetai to LRU
+    # cache lathos xrwma otan o xristis allazei dark/light theme.
     if color is None:
         from src.gui.theme import COLORS
 
@@ -32,6 +34,7 @@ def render_latex_png(
     return _render_latex_png_cached(latex, fontsize=fontsize, color=color, dpi=dpi)
 
 
+# LRU cache apofeygei epanalamvanomeno Matplotlib mathtext rendering se tooltips/dialogs.
 @lru_cache(maxsize=512)
 def _render_latex_png_cached(
     latex: str,
@@ -52,6 +55,8 @@ def _render_latex_png_cached(
         raise ValueError("LaTeX expression must not be empty.")
 
     prop = FontProperties(size=fontsize, math_fontfamily="stix")
+    # Metrame akrivws (width, height, depth) se points (72 dpi) wste to figure na
+    # xwraei sfrichta kai to y=depth/height na mhn kovei subscripts h descenders.
     parser = MathTextParser("path")
     width, height, depth, _, _ = parser.parse(f"${expr}$", dpi=72, prop=prop)
     width = max(width, 1.0)
@@ -73,6 +78,8 @@ def _render_latex_png_cached(
     if len(png_bytes) < 24 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("Matplotlib mathtext did not emit a valid PNG payload.")
 
+    # Diavazoyme ta pragmatika pixel dimensions apo to PNG IHDR chunk (bytes 16..24,
+    # big-endian uint32) kai diairoyme me dpi/_BASE_DPI gia logical Qt/CSS megethi.
     px_w, px_h = struct.unpack(">II", png_bytes[16:24])
     scale = dpi / _BASE_DPI
     logical_w = max(1, round(px_w / scale))
@@ -95,9 +102,11 @@ def latex_img_html(
             latex, fontsize=fontsize, color=color, dpi=dpi
         )
     except (ValueError, RuntimeError):
+        # Fallback se escaped plain <code> oste mia asyntakth eksiswsh na mhn rixnei to UI.
         fallback = html.escape(alt or latex, quote=True)
         return f"<div class='eq-line'><code>{fallback}</code></div>" if block else f"<code>{fallback}</code>"
 
+    # Inline base64 data URI gia plhrws offline HTML tooltips/dialogs xwris temp arxeia.
     b64 = base64.b64encode(png_bytes).decode("ascii")
     alt_esc = html.escape(alt or latex, quote=True)
     img = (
@@ -123,6 +132,8 @@ def render_latex_pixmap(
     )
     pm = QPixmap()
     pm.loadFromData(png_bytes, "PNG")
+    # Orizoyme DPR (px 192/96 = 2.0) wste to QLabel na emfanizei crisp Retina bitmap
+    # sto swsto logical megethos kai oxi diplasio.
     pm.setDevicePixelRatio(dpi / _BASE_DPI)
     return pm
 
@@ -142,6 +153,7 @@ def latex_num(
             return r"-\infty"
         return r"+\infty" if signed else r"\infty"
 
+    # Exafanizoyme to arnitiko mhden (-0.0) prin to formatting mesa se eksiswseis LaTeX.
     if val == 0.0:
         val = 0.0
     abs_v = abs(val)
@@ -211,6 +223,7 @@ def render_report_equations_pngs() -> list[tuple[str, bytes, int, int]]:
 
     out: list[tuple[str, bytes, int, int]] = []
     for title_en, title_el, latex in _REPORT_EQUATIONS:
+        # Panta skouro melani (#0F172A) gia ta HTML/PDF reports epeidh typwnontai se leyko xarti.
         png_bytes, logical_w, logical_h = render_latex_png(
             latex, fontsize=10.0, color="#0F172A", dpi=192
         )

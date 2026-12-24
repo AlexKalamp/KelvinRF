@@ -51,6 +51,8 @@ def _wire_chain(topology: ReceiverTopology, blocks: list[ReceiverBlock]) -> None
 
 
 def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
+    # Aplos ypovibasmos Ku-band (12 GHz -> 1.4 GHz me LO=10.6 GHz): zeygari Me/Xwris LNA
+    # gia amesh optikh kai arithmhtikh sygkrish ths Friis katastolhs thorybou.
     suffix = "With LNA" if with_lna else "Without LNA"
     topo = ReceiverTopology(
         name=f"Single Downconversion (Ku-Band, {suffix})",
@@ -143,6 +145,8 @@ def _build_single_conversion(with_lna: bool) -> ReceiverTopology:
 
 
 def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
+    # Diplos ypovibasmos (12 GHz -> 1.4 GHz IF1 -> 70 MHz IF2): epitrepei eykolo
+    # kanali-filtering sta 70 MHz xwris akraia apaithsh Q sta 12 GHz.
     suffix = "With LNA" if with_lna else "Without LNA"
     topo = ReceiverTopology(
         name=f"Dual Downconversion (Ku-Band, {suffix})",
@@ -270,6 +274,7 @@ def _build_dual_conversion(with_lna: bool) -> ReceiverTopology:
 
 
 def _build_textbook_problem_8_1() -> ReceiverTopology:
+    # Anafora textbook Problem 8.1 (pp. 300-302): T_sys ~ 110.13 K, C/N0 ~ 88.17 dB-Hz.
     topo = ReceiverTopology(
         name="Textbook Problem 8.1 (Superhet Chain)",
         description=(
@@ -278,6 +283,7 @@ def _build_textbook_problem_8_1() -> ReceiverTopology:
             "IF Amp(30 dB, NF=6.5 dB)."
         ),
     )
+    # Antistrefoume to Te = (L - 1) * T_phys gia na tairiaxei akrivws to Te=45 K ths ekfwnhshs.
     cable_phys_temp = 45.0 / (db_to_linear(1.0) - 1.0)
     ant = RxAntennaBlock(
         id="ant",
@@ -335,6 +341,8 @@ def _build_textbook_problem_8_1() -> ReceiverTopology:
 
 
 def _build_slides_75_76(lna_before_cable: bool) -> ReceiverTopology:
+    # Klasiko paradeigma dialeksewn (Slides 75 vs 76): idia blocks, allagh monaxa sthn
+    # seira LNA/cable. Kalwdio 0.5 dB prin ton LNA anevazei T_sys apo 30.79 K se 54.35 K.
     label = "LNA Before Cable (Tsys=30.79 K)" if lna_before_cable else "LNA After Cable (Tsys=54.35 K)"
     slide_num = "76" if lna_before_cable else "75"
     topo = ReceiverTopology(
@@ -382,6 +390,8 @@ def _build_slides_75_76(lna_before_cable: bool) -> ReceiverTopology:
 
 
 def _build_worked_problem_1() -> ReceiverTopology:
+    # Lymeno problhma 1: katharh 3-bathmia Friis alysida gia epalhtheysh xeiropoihtwn
+    # ypologismwn (T_comp ~ 2082.06 K me TA = T0 = 290 K).
     return build_cascaded_stages_topology(
         stages=[
             CascadedStageSpec(name="Stage 1", gain_db=10.0, noise_temp_k=1800.0),
@@ -394,6 +404,8 @@ def _build_worked_problem_1() -> ReceiverTopology:
 
 
 def _build_worked_problem_2() -> ReceiverTopology:
+    # Lymeno problhma 2: epideixh katastolhs apwleias grammhs (3 dB) kai ypshlou NF
+    # dekth (16 dB) otan prohgeitai proenisxyths 20 dB.
     return build_preamp_lossy_line_topology(
         lna_gain_db=20.0,
         lna_nf_db=6.0,
@@ -409,6 +421,7 @@ def _build_worked_problem_2() -> ReceiverTopology:
 
 def _build_worked_problem_3() -> ReceiverTopology:
     # Exact G_LNA for +5 dB SNR improvement is ~5.1322 dB
+    # Lymeno problhma 3 (reverse sizing): me ayto to G_LNA to SNR_out anevenei akrivws +5 dB (9.00 dB).
     solved_gain_db = 5.1322
     return build_lna_sizing_topology(
         antenna_temp_k=150.0,
@@ -425,6 +438,8 @@ def _build_worked_problem_3() -> ReceiverTopology:
 
 
 def _build_demo_faulty_lna_after_if() -> ReceiverTopology:
+    # Skepimh antitheth topologia (LNA meta ton IF amp + ypshlh eisodos -90 dBW)
+    # wste na energopoieitai live to validator gia LNA_AFTER_IF kai LNA_OVERDRIVE_RISK.
     topo = ReceiverTopology(
         name="Diagnostics Demo: Misplaced LNA After IF",
         description=(
@@ -486,6 +501,8 @@ def _build_demo_faulty_lna_after_if() -> ReceiverTopology:
 
 
 def _build_ku_vsat_odu_lnb() -> ReceiverTopology:
+    # Pragmatikh ODU/IDU arxitektonikh VSAT/DTH: to integrated LNB (55 dB) bazetai
+    # eks'arxhs panw sthn keraia gia na "skepasei" thn apwleia 6 dB tou 50 m IFL kalwdiou.
     topo = ReceiverTopology(
         name="Ku-Band VSAT / DTH (OMT + LNB + IFL)",
         description=(
@@ -562,6 +579,8 @@ def _build_ku_vsat_odu_lnb() -> ReceiverTopology:
 
 
 def _build_superhet_fig_8_18() -> ReceiverTopology:
+    # Anafora Sx. 8.18: plhrhs superhet me OMT kai 2 BPF. To RF image-reject BPF exei
+    # constrain_noise_bandwidth=False wste to teliko B_eff na orizetai apo to steno IF BPF (36 MHz).
     topo = ReceiverTopology(
         name="Textbook Fig. 8.18 Superhet (RF & IF BPFs)",
         description=(
@@ -657,6 +676,8 @@ def _build_superhet_fig_8_18() -> ReceiverTopology:
 
 
 def _build_geo_ku_link_margin() -> ReceiverTopology:
+    # Oloklhrwmenh GEO Ku-band zevxh (37,500 km, rain fade 1.5 dB, DVB-S2 QPSK 3/4):
+    # syndeei FSPL/Eb/N0 link budget me cascaded IIP3/P1dB/SFDR grammikothta.
     topo = ReceiverTopology(
         name="GEO Ku-Band Downlink Link Margin & Linearity",
         description=(

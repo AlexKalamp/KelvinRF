@@ -28,6 +28,8 @@ from .models import (
     RxAntennaBlock,
 )
 
+# Version tou JSON schema gia strict elegxo symbatothtas kata to load:
+# opoiadhpote diaforetikh timh kovetai nwris prin prokalesei silent corruption.
 SCHEMA_VERSION: int = 1
 
 
@@ -162,12 +164,16 @@ def _require_key(obj: dict[str, Any], key: str, context: str) -> Any:
     return obj[key]
 
 
+# Explicit lista non-finite tokens (se case-insensitive sygkrish) gia na
+# mhn perasoun strings opws "NaN" h "Infinity" sta RF math tou calculator.
 _NON_FINITE_TOKENS = frozenset(
     {"nan", "+nan", "-nan", "inf", "+inf", "-inf", "infinity", "+infinity", "-infinity"}
 )
 
 
 def _parse_finite_number(raw: Any, field: str, context: str) -> float:
+    # Elegxoume kai isinstance(raw, bool) epeidh sthn Python to bool einai subclass
+    # tou int, opote xwris ayto to True/False tha ginontan 1.0/0.0 sta parameters!
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         if isinstance(raw, str) and raw.strip().lower() in _NON_FINITE_TOKENS:
             raise ValueError(
@@ -180,6 +186,7 @@ def _parse_finite_number(raw: Any, field: str, context: str) -> float:
     try:
         val = float(raw)
     except OverflowError as exc:
+        # Terastioi akeraioi JSON (p.x. 10**400) kanei overflow sto IEEE-754 float64.
         raise ValueError(
             f"Non-finite number (overflow) for '{field}' in {context}."
         ) from exc
@@ -231,6 +238,8 @@ def _block_from_dict(raw: Any) -> ReceiverBlock:
     position = _parse_position(raw.get("position"), ctx)
     enabled = bool(raw.get("enabled", True))
 
+    # Xrhsimopoioume backward-compatible defaults sta nea pedia (link budget, linearity,
+    # antenna_loss_db) wste palaiotera schema_version=1 JSON arxeia na anoigoun xwris sfalma.
     if block_type == BlockType.RX_ANTENNA:
         return RxAntennaBlock(
             id=block_id,
@@ -448,6 +457,7 @@ def topology_from_dict(data: dict[str, Any]) -> ReceiverTopology:
         raise ValueError("Topology JSON root must be an object.")
 
     version = _require_key(data, "schema_version", "topology root")
+    # O elegxos not isinstance(version, bool) einai kritikos giati sthn Python True == 1.
     if isinstance(version, bool) or not isinstance(version, int) or version != SCHEMA_VERSION:
         raise ValueError(
             f"Unsupported schema_version {version!r}; expected {SCHEMA_VERSION}."
@@ -488,6 +498,7 @@ def save_topology_json(topology: ReceiverTopology, path: str | Path) -> None:
     """Write a ReceiverTopology to a UTF-8 JSON file."""
     target = Path(path)
     payload = topology_to_dict(topology)
+    # allow_nan=False eggyatai strict RFC-8259 JSON xwris NaN/Infinity sto disko.
     json_text = json.dumps(payload, indent=2, allow_nan=False)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json_text, encoding="utf-8")
@@ -495,6 +506,8 @@ def save_topology_json(topology: ReceiverTopology, path: str | Path) -> None:
 
 def _parse_finite_float(token: str) -> float:
     """Reject both non-standard JSON constants and overflowing exponents."""
+    # H Python metatrepei siwphla p.x. to "1e999" se inf (overflow) kai epitrepei
+    # NaN/Infinity os constants. Me math.isfinite kovoume kai tis dyo periptwseis sthn eisodo.
     value = float(token)
     if not math.isfinite(value):
         raise ValueError(f"Non-finite number in topology: {token}")
@@ -506,6 +519,8 @@ def load_topology_json(path: str | Path) -> ReceiverTopology:
     source = Path(path)
     raw_text = source.read_text(encoding="utf-8")
     try:
+        # Pername ton idio validator kai sto parse_float (gia 1e999) kai sto
+        # parse_constant (gia NaN/Infinity) wste na mhn yparxei kamia trypha sto parsing.
         data = json.loads(
             raw_text, parse_float=_parse_finite_float, parse_constant=_parse_finite_float
         )
@@ -523,7 +538,10 @@ def _fmt_csv_float(val: Optional[float]) -> str:
     if math.isinf(val):
         return "-inf" if val < 0.0 else "inf"
     if val == 0.0:
+        # Apofeygei thn emfanish "-0.0000" sta CSV exports.
         return "0"
+    # Gia akraies times (p.x. GHz syxnothtes h pW/W isxys) xrhsimopoioume scientific notation
+    # wste na mh xathei akriveia apo stathera 4 dekadika pshfia.
     if 1.0e-4 <= abs(val) < 1.0e9:
         return f"{val:.4f}"
     return f"{val:.6e}"
@@ -534,6 +552,7 @@ def export_analysis_csv(analysis: ChainAnalysisResult, path: str | Path) -> None
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
 
+    # newline="" einai ypoxrewtiko me to csv.writer wste na mh grafontai diples kenes grammes sta Windows.
     with target.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
 
