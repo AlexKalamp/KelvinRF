@@ -6,7 +6,7 @@ from enum import Enum
 import math
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -195,6 +195,13 @@ class PortItem(QGraphicsEllipseItem):
             return
         super().mouseReleaseEvent(event)
 
+    def sceneEvent(self, event) -> bool:  # type: ignore[override]
+        if event.type() == QEvent.Type.UngrabMouse:
+            scene = self._canvas_scene()
+            if scene is not None and scene._drag_source_port is self:
+                scene.cancel_wire_drag()
+        return super().sceneEvent(event)
+
     def _canvas_scene(self) -> Optional["ReceiverCanvasScene"]:
         sc = self.scene()
         return sc if sc is not None else None  # type: ignore[return-value]
@@ -310,7 +317,15 @@ class BlockGraphicsItem(QGraphicsObject):
     def _param_summary(self) -> str:
         b = self.block
         if isinstance(b, RxAntennaBlock):
-            return f"TA: {b.noise_temp_k:g} K · {format_frequency(b.rf_freq_hz)}"
+            try:
+                ta_val = b.effective_noise_temp_k
+            except (ValueError, OverflowError):
+                ta_val = b.noise_temp_k
+            if math.isfinite(ta_val):
+                ta_str = f"{ta_val:.1f}".rstrip("0").rstrip(".") if ta_val != 0.0 else "0"
+            else:
+                ta_str = str(ta_val)
+            return f"TA: {ta_str} K · {format_frequency(b.rf_freq_hz)}"
         if isinstance(b, BandPassFilterBlock):
             return f"fc: {format_frequency(b.center_freq_hz)} · BW: {format_frequency(b.bandwidth_hz)}"
         if isinstance(b, DiplexerOMTBlock):

@@ -604,14 +604,14 @@ class ReceiverTopology:
             return []
 
         start_antenna: Optional[RxAntennaBlock] = None
-        if include_disabled:
-            start_antenna = antennas[0]
-        else:
-            for ant in antennas:
-                if ant.enabled:
-                    start_antenna = ant
-                    break
-            if start_antenna is None:
+        for ant in antennas:
+            if ant.enabled:
+                start_antenna = ant
+                break
+        if start_antenna is None:
+            if include_disabled:
+                start_antenna = antennas[0]
+            else:
                 return []
 
         # Build adjacency map for SIGNAL edges

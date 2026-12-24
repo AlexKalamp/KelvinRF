@@ -9,7 +9,13 @@ from typing import Optional
 from src.i18n import L, block_label, translate_architecture
 
 from .calculator import ChainAnalysisResult, StageMetrics
-from .constants import K_BOLTZMANN, T0_KELVIN, db_to_linear, format_frequency
+from .constants import (
+    K_BOLTZMANN,
+    T0_KELVIN,
+    antenna_temp_with_rain,
+    db_to_linear,
+    format_frequency,
+)
 from .models import (
     ActiveStageBlock,
     BandPassFilterBlock,
@@ -124,20 +130,55 @@ def _build_antenna_section(
 
     t_a_eff = analysis.antenna_temp_k
     g_rx_eff = analysis.antenna_gain_dbi
+    eqs: list[tuple[str, str]] = []
+    if antenna.link_budget_enabled:
+        base_ta = antenna_temp_with_rain(
+            antenna.sky_temp_k,
+            antenna.ground_temp_k,
+            antenna.rain_fade_db,
+            antenna.rain_temp_k,
+        )
+        if antenna.rain_fade_db > 0.0:
+            l_rain = db_to_linear(antenna.rain_fade_db)
+            eqs.append(
+                (
+                    rf"L_{{\mathrm{{rain}}}} = 10^{{{_lnum(antenna.rain_fade_db)}/10}} = {_lnum(l_rain, 3)}",
+                    f"L_rain = {_lnum(l_rain, 3)}",
+                )
+            )
+            eqs.append(
+                (
+                    rf"T_A = \frac{{T_{{\mathrm{{sky}}}}}}{{L_{{\mathrm{{rain}}}}}} + T_m\left(1 - \frac{{1}}{{L_{{\mathrm{{rain}}}}}}\right) + T_{{\mathrm{{ground}}}} = "
+                    rf"\frac{{{_lnum(antenna.sky_temp_k)}}}{{{_lnum(l_rain, 3)}}} + {_lnum(antenna.rain_temp_k)}\left(1 - \frac{{1}}{{{_lnum(l_rain, 3)}}}\right) + {_lnum(antenna.ground_temp_k)} = {_lnum(base_ta)}\ \mathrm{{K}}",
+                    f"T_A = {_lnum(base_ta)} K",
+                )
+            )
+        else:
+            eqs.append(
+                (
+                    rf"T_A = T_{{\mathrm{{sky}}}} + T_{{\mathrm{{ground}}}} = {_lnum(antenna.sky_temp_k)} + {_lnum(antenna.ground_temp_k)} = {_lnum(base_ta)}\ \mathrm{{K}}",
+                    f"T_A = {_lnum(base_ta)} K",
+                )
+            )
+    else:
+        base_ta = float(antenna.noise_temp_k)
+
     if antenna.antenna_loss_db > 0.0:
         l_a_lin = db_to_linear(antenna.antenna_loss_db)
-        eqs = [
-            (
-                rf"L_A = 10^{{{_lnum(antenna.antenna_loss_db)}/10}} = {_lnum(l_a_lin, 3)},\quad "
-                rf"G_{{\mathrm{{rx,eff}}}} = {_lnum(antenna.gain_dbi)} - {_lnum(antenna.antenna_loss_db)} = {_lnum(g_rx_eff)}\ \mathrm{{dBi}}",
-                f"L_A = {_lnum(l_a_lin, 3)}, G_rx,eff = {_lnum(g_rx_eff)} dBi",
-            ),
-            (
-                rf"T_{{A,\mathrm{{eff}}}} = \frac{{T_A}}{{L_A}} + T_{{\mathrm{{phys}},A}}\left(1 - \frac{{1}}{{L_A}}\right) = "
-                rf"\frac{{{_lnum(antenna.noise_temp_k)}}}{{{_lnum(l_a_lin, 3)}}} + {_lnum(antenna.antenna_phys_temp_k)}\left(1 - \frac{{1}}{{{_lnum(l_a_lin, 3)}}}\right) = {_lnum(t_a_eff)}\ \mathrm{{K}}",
-                f"T_A,eff = {_lnum(t_a_eff)} K",
-            ),
-        ]
+        eqs.extend(
+            [
+                (
+                    rf"L_A = 10^{{{_lnum(antenna.antenna_loss_db)}/10}} = {_lnum(l_a_lin, 3)},\quad "
+                    rf"G_{{\mathrm{{rx,eff}}}} = {_lnum(antenna.gain_dbi)} - {_lnum(antenna.antenna_loss_db)} = {_lnum(g_rx_eff)}\ \mathrm{{dBi}}",
+                    f"L_A = {_lnum(l_a_lin, 3)}, G_rx,eff = {_lnum(g_rx_eff)} dBi",
+                ),
+                (
+                    rf"T_{{A,\mathrm{{eff}}}} = \frac{{T_A}}{{L_A}} + T_{{\mathrm{{phys}},A}}\left(1 - \frac{{1}}{{L_A}}\right) = "
+                    rf"\frac{{{_lnum(base_ta)}}}{{{_lnum(l_a_lin, 3)}}} + {_lnum(antenna.antenna_phys_temp_k)}\left(1 - \frac{{1}}{{{_lnum(l_a_lin, 3)}}}\right) = {_lnum(t_a_eff)}\ \mathrm{{K}}",
+                    f"T_A,eff = {_lnum(t_a_eff)} K",
+                ),
+            ]
+        )
         exp = L(
             f"Internal antenna feed loss ({antenna.antenna_loss_db:g} dB) attenuates antenna gain and "
             "adds self-thermal noise to yield the effective noise temperature T_A,eff.",
@@ -145,13 +186,13 @@ def _build_antenna_section(
             "προσθέτει θερμικό αυτο-θόρυβο δίνοντας την ενεργή θερμοκρασία θορύβου T_A,eff.",
         )
     else:
-        eqs = [
+        eqs.append(
             (
                 rf"T_{{A,\mathrm{{eff}}}} = T_A = {_lnum(t_a_eff)}\ \mathrm{{K}},\quad "
                 rf"G_{{\mathrm{{rx,eff}}}} = {_lnum(g_rx_eff)}\ \mathrm{{dBi}}",
                 f"T_A,eff = {_lnum(t_a_eff)} K, G_rx,eff = {_lnum(g_rx_eff)} dBi",
-            ),
-        ]
+            )
+        )
         exp = L(
             "With zero internal antenna loss (L_A = 0 dB), the effective antenna noise temperature "
             "and gain equal the configured sky/ground values.",
@@ -750,12 +791,21 @@ def _build_system_and_snr_sections(
             )
         )
         if analysis.antenna_temp_k > 0.0 and math.isfinite(analysis.snr_in_db):
-            out_eqs.append(
-                (
-                    rf"\Delta\mathrm{{SNR}}_{{\mathrm{{chain}}}} = \mathrm{{SNR}}_{{\mathrm{{out}}}} - \mathrm{{SNR}}_{{\mathrm{{in}}}} = -10\log_{{10}}\left(1 + \frac{{{_lnum(analysis.t_comp_k)}}}{{{_lnum(analysis.antenna_temp_k)}}}\right) = {_lnum(analysis.delta_snr_chain_db, signed=True)}\ \mathrm{{dB}}",
-                    f"Delta SNR_chain = {_lnum(analysis.delta_snr_chain_db, signed=True)} dB",
+            if analysis.total_pol_loss_db > 1e-6:
+                dsnr_latex = (
+                    rf"\Delta\mathrm{{SNR}}_{{\mathrm{{chain}}}} = \mathrm{{SNR}}_{{\mathrm{{out}}}} - \mathrm{{SNR}}_{{\mathrm{{in}}}} = "
+                    rf"-10\log_{{10}}\left(1 + \frac{{{_lnum(analysis.t_comp_k)}}}{{{_lnum(analysis.antenna_temp_k)}}}\right) "
+                    rf"- {_lnum(analysis.total_pol_loss_db)} = {_lnum(analysis.delta_snr_chain_db, signed=True)}\ \mathrm{{dB}}"
                 )
-            )
+                dsnr_alt = f"Delta SNR_chain (incl. L_pol) = {analysis.delta_snr_chain_db:+.2f} dB"
+            else:
+                dsnr_latex = (
+                    rf"\Delta\mathrm{{SNR}}_{{\mathrm{{chain}}}} = \mathrm{{SNR}}_{{\mathrm{{out}}}} - \mathrm{{SNR}}_{{\mathrm{{in}}}} = "
+                    rf"-10\log_{{10}}\left(1 + \frac{{{_lnum(analysis.t_comp_k)}}}{{{_lnum(analysis.antenna_temp_k)}}}\right) = "
+                    rf"{_lnum(analysis.delta_snr_chain_db, signed=True)}\ \mathrm{{dB}}"
+                )
+                dsnr_alt = f"Delta SNR_chain = {_lnum(analysis.delta_snr_chain_db, signed=True)} dB"
+            out_eqs.append((dsnr_latex, dsnr_alt))
         out_eqs.append(
             (
                 rf"\frac{{C}}{{N_0}} = S_{{\mathrm{{out}}}} - N_{{0,\mathrm{{out}}}} = \mathrm{{SNR}}_{{\mathrm{{out}}}} + 10\log_{{10}}(B_{{\mathrm{{eff}}}}) = {_lnum(analysis.c_n0_out_db_hz)}\ \mathrm{{dB\!-\!Hz}}",
@@ -990,7 +1040,7 @@ def _build_link_budget_section(
                 ),
                 (
                     rf"S_i = \mathrm{{EIRP}} - \mathrm{{FSPL}} - A_{{\mathrm{{atm}}}} - A_{{\mathrm{{rain}}}} - "
-                    rf"A_{{\mathrm{{misc}}}} + G_{{\mathrm{{Rx}}}} = {_lnum(lb.signal_in_dbw, signed=True)}\;\mathrm{{dBW}}",
+                    rf"A_{{\mathrm{{misc}}}} + G_{{\mathrm{{rx,eff}}}} = {_lnum(lb.signal_in_dbw, signed=True)}\;\mathrm{{dBW}}",
                     f"Si = {lb.signal_in_dbw:.2f} dBW",
                 ),
             ),
@@ -1006,9 +1056,17 @@ def _build_link_budget_section(
             ),
             equations=(
                 (
-                    rf"\frac{{C}}{{N_0}} = S_i - 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}}\right) = "
-                    rf"{_lnum(lb.c_n0_db_hz)}\;\mathrm{{dB}}\mathrm{{-}}\mathrm{{Hz}}",
-                    f"C/N0 = {lb.c_n0_db_hz:.2f} dB-Hz",
+                    (
+                        rf"\frac{{C}}{{N_0}} = S_i - L_{{\mathrm{{pol}}}} - 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}}\right) = "
+                        rf"{_lnum(lb.c_n0_db_hz)}\;\mathrm{{dB}}\mathrm{{-}}\mathrm{{Hz}}",
+                        f"C/N0 = Si - L_pol - 10*log10(k*T_sys) = {lb.c_n0_db_hz:.2f} dB-Hz",
+                    )
+                    if analysis.total_pol_loss_db > 1e-6
+                    else (
+                        rf"\frac{{C}}{{N_0}} = S_i - 10\log_{{10}}\left(k T_{{\mathrm{{sys}}}}\right) = "
+                        rf"{_lnum(lb.c_n0_db_hz)}\;\mathrm{{dB}}\mathrm{{-}}\mathrm{{Hz}}",
+                        f"C/N0 = {lb.c_n0_db_hz:.2f} dB-Hz",
+                    )
                 ),
                 (
                     rf"\frac{{E_b}}{{N_0}} = \frac{{C}}{{N_0}} - 10\log_{{10}}\left(R_b\right) = "

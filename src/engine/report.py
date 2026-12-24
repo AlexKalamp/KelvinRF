@@ -226,7 +226,7 @@ def _build_stage_table_html(analysis: ChainAnalysisResult, compact_pdf: bool = F
         {"".join(body_rows)}
       </tbody>
     </table>
-    <p class="caption">{L("★ Highlights the dominant input-referred noise contributor (&gt; 50% of Tcomp).", "★ Επισημαίνει την κυρίαρχη πηγή θορύβου αναγωγής εισόδου (&gt; 50% της Tcomp).")}</p>
+    <p class="caption">{L("★ Highlights the dominant input-referred noise contributor (&gt; 50% of Tsys).", "★ Επισημαίνει την κυρίαρχη πηγή θορύβου αναγωγής εισόδου (&gt; 50% της Tsys).")}</p>
     """
     if compact_pdf:
         return f"<h2>{stage_heading}</h2>\n{table_html}"
@@ -280,7 +280,7 @@ def _build_link_budget_html(analysis: ChainAnalysisResult) -> str:
         (L("Slant Range", "Κεκλιμένη Απόσταση"), f"{_fmt(lb.slant_range_km, 1)} km"),
         ("FSPL", f"{_fmt(lb.fspl_db)} dB"),
         (L("Losses (Atm / Rain / Misc)", "Απώλειες (Ατμ. / Βροχής / Λοιπές)"), f"{_fmt(lb.atm_loss_db)} / {_fmt(lb.rain_fade_db)} / {_fmt(lb.misc_loss_db)} dB"),
-        (L("Signal at LNA Input (S<sub>i</sub>)", "Ισχύς Σήματος Εισόδου (S<sub>i</sub>)"), f"{_fmt(lb.signal_in_dbw, signed=True)} dBW"),
+        (L("Signal at Antenna Output (S<sub>i</sub>)", "Ισχύς Σήματος Εισόδου (S<sub>i</sub>)"), f"{_fmt(lb.signal_in_dbw, signed=True)} dBW"),
         ("C / N<sub>0</sub>", f"{_fmt(lb.c_n0_db_hz)} dB-Hz"),
         (L("Bit Rate (R<sub>b</sub>)", "Ρυθμός Δεδομένων (R<sub>b</sub>)"), f"{_fmt(lb.bit_rate_bps / 1e6)} Mbps"),
         ("E<sub>b</sub> / N<sub>0</sub>", f"{_fmt(lb.eb_n0_db)} dB"),

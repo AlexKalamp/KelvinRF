@@ -668,8 +668,8 @@ class InspectorPanel(QFrame):
         rain_form.setSpacing(7)
 
         rain_banner = make_formula_banner(
-            r"T_A = \frac{T_{\mathrm{sky}} + T_{\mathrm{ground}}}{A} + T_m\!\left(1 - \frac{1}{A}\right)",
-            plain_alt="TA = (T_sky + T_ground)/A + T_m*(1 - 1/A)",
+            r"T_A = \frac{T_{\mathrm{sky}}}{A} + T_m\!\left(1 - \frac{1}{A}\right) + T_{\mathrm{ground}}",
+            plain_alt="TA = T_sky/A + T_m*(1 - 1/A) + T_ground",
             fontsize=9.2,
         )
         rain_form.addRow(rain_banner)

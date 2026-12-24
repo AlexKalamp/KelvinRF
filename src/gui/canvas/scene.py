@@ -575,6 +575,7 @@ class ReceiverCanvasScene(QGraphicsScene):
         """Remove a block and all incident wires safely."""
         if block_id not in self.topology.blocks:
             return
+        self.cancel_wire_drag()
 
         # Always remove incident WireGraphicsItems before removing BlockGraphicsItem
         incident_ids = [
@@ -606,6 +607,7 @@ class ReceiverCanvasScene(QGraphicsScene):
 
         if not wire_ids and not block_ids:
             return
+        self.cancel_wire_drag()
 
         for wid in wire_ids:
             self._remove_wire_item(wid)
@@ -915,7 +917,7 @@ class ReceiverCanvasScene(QGraphicsScene):
         for item in self.block_items.values():
             item.refresh_theme()
         for wire in self.wire_items.values():
-            wire.update()
+            wire.refresh_theme()
         self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
         self.update()
 

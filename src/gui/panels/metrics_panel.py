@@ -670,9 +670,18 @@ class MetricsPanel(QWidget):
             f"T<sub>A,eff</sub> = {_fmt(result.antenna_temp_k)} K + T<sub>comp</sub> = {_fmt(result.t_comp_k)} K",
             value_color_key="ok",
         )
+        if result.total_pol_loss_db > 1e-6:
+            gt_sub = (
+                f"{L('Antenna', 'Κεραία')} G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} "
+                f"− L<sub>pol</sub> {_fmt(result.total_pol_loss_db)} dB"
+            )
+        else:
+            gt_sub = (
+                f"{L('Antenna Gain', 'Απολαβή Κεραίας')} G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} dBi"
+            )
         self.card_gt.set_values(
             f"{_fmt(result.g_over_t_db_k)} dB/K",
-            f"{L('Antenna Gain', 'Απολαβή Κεραίας')} G<sub>rx,eff</sub> = {_fmt(result.antenna_gain_dbi)} dBi",
+            gt_sub,
             value_color_key="kpi_purple_val",
         )
         in_lbl = L("In:", "Είσ.:")

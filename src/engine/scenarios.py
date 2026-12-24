@@ -973,11 +973,6 @@ def sweep_lna_noise_linearity_tradeoff(
             clone.connect(target.id, dst_id, ConnectionKind.SIGNAL)
         else:
             clone.connect(ant.id, target.id, ConnectionKind.SIGNAL)
-    else:
-        if target.iip3_dbm is None:
-            target.iip3_dbm = 0.0
-        if target.p1db_in_dbm is None:
-            target.p1db_in_dbm = -10.0
 
     if gain_db_values is None:
         max_g = 40.0

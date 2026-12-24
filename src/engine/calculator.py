@@ -375,6 +375,7 @@ def _analyze_chain(
     # Extract parameters for each downstream stage and verify physical constraints
     extracted: list[tuple[ReceiverBlock, float, float, float, float, float]] = []
     gains_linear: list[float] = []
+    signal_gains_linear: list[float] = []
     noise_temps: list[float] = []
     mixer_count = 0
     lnb_count = 0
@@ -382,6 +383,7 @@ def _analyze_chain(
     total_pol_loss_linear = 1.0
 
     for block in stage_blocks:
+        stage_pol_lin = 1.0
         if isinstance(block, RxAntennaBlock):
             raise ValueError(
                 f"Additional RxAntennaBlock '{block.name}' cannot appear mid-chain."
@@ -403,8 +405,9 @@ def _analyze_chain(
                 bandwidth_hz = min(bandwidth_hz, float(block.bandwidth_hz))
         elif isinstance(block, DiplexerOMTBlock):
             pol_db = block.get_polarization_loss_db()
+            stage_pol_lin = db_to_linear(pol_db)
             total_pol_loss_db += pol_db
-            total_pol_loss_linear *= db_to_linear(pol_db)
+            total_pol_loss_linear *= stage_pol_lin
             if not math.isfinite(total_pol_loss_linear) or total_pol_loss_linear <= 0.0:
                 raise ValueError(
                     "Cumulative polarization loss overflowed float64 range."
@@ -416,8 +419,14 @@ def _analyze_chain(
             raise ValueError(
                 f"Stage '{block.name}' linear gain must be finite and > 0, got {gain_lin}."
             )
+        sig_gain_lin = gain_lin / stage_pol_lin
+        if not math.isfinite(sig_gain_lin) or sig_gain_lin <= 0.0:
+            raise ValueError(
+                f"Stage '{block.name}' signal gain overflowed or underflowed float64 range."
+            )
         extracted.append((block, gain_db, gain_lin, te_k, f_lin, nf_db))
         gains_linear.append(gain_lin)
+        signal_gains_linear.append(sig_gain_lin)
         noise_temps.append(te_k)
 
     # Composite Friis parameters referred to the antenna output
@@ -554,8 +563,8 @@ def _analyze_chain(
     iip3_terms_mw: list[float] = []
     p1db_terms_mw: list[float] = []
     scan_gain = 1.0
-    for (_, _, g_lin, _, _, _), st_iip3, st_p1db in zip(
-        extracted, stage_iip3s, stage_p1dbs
+    for sig_g_lin, st_iip3, st_p1db in zip(
+        signal_gains_linear, stage_iip3s, stage_p1dbs
     ):
         if not math.isfinite(scan_gain) or scan_gain <= 0.0:
             raise ValueError(
@@ -579,7 +588,7 @@ def _analyze_chain(
             p1db_terms_mw.append(term)
         else:
             p1db_terms_mw.append(0.0)
-        scan_gain *= g_lin
+        scan_gain *= sig_g_lin
     total_iip3_inv_mw = sum(iip3_terms_mw)
 
     for idx, (block, gain_db, gain_lin, te_k, f_lin, nf_db) in enumerate(
@@ -739,10 +748,10 @@ def _analyze_chain(
 
     # Optional cascaded linearity & dynamic range summary
     linearity_res: Optional[LinearityResult] = None
-    casc_iip3 = calculate_cascaded_iip3_dbm(gains_linear, stage_iip3s)
-    casc_p1db = calculate_cascaded_p1db_dbm(gains_linear, stage_p1dbs)
+    casc_iip3 = calculate_cascaded_iip3_dbm(signal_gains_linear, stage_iip3s)
+    casc_p1db = calculate_cascaded_p1db_dbm(signal_gains_linear, stage_p1dbs)
     if casc_iip3 is not None or casc_p1db is not None:
-        mds_dbm = calculate_mds_dbm(t_sys_k, bandwidth_hz, snr_min_db=0.0)
+        mds_dbm = calculate_mds_dbm(t_sys_k, bandwidth_hz, snr_min_db=0.0) + total_pol_loss_db
         oip3_dbm = (casc_iip3 + total_gain_db) if casc_iip3 is not None else None
         p1db_out_dbm = (casc_p1db + total_gain_db - 1.0) if casc_p1db is not None else None
         sfdr_db = calculate_sfdr_db(casc_iip3, mds_dbm) if casc_iip3 is not None else None

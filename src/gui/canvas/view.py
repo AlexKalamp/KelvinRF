@@ -174,6 +174,12 @@ class ReceiverCanvasView(QGraphicsView):
         event.accept()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            sc: Optional[ReceiverCanvasScene] = self.scene()  # type: ignore[assignment]
+            if sc is not None and sc._drag_source_port is not None:
+                sc.cancel_wire_drag()
+                event.accept()
+                return
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             sc: Optional[ReceiverCanvasScene] = self.scene()  # type: ignore[assignment]
             if sc is not None:
@@ -228,6 +234,15 @@ class ReceiverCanvasView(QGraphicsView):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # type: ignore[override]
+        self._space_held = False
+        self._panning = False
+        self.viewport().unsetCursor()
+        sc: Optional[ReceiverCanvasScene] = self.scene()  # type: ignore[assignment]
+        if sc is not None and sc._drag_source_port is not None:
+            sc.cancel_wire_drag()
+        super().focusOutEvent(event)
 
     def event(self, event: QEvent) -> bool:
         return super().event(event)

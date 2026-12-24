@@ -612,13 +612,10 @@ class ChartsPanel(QWidget):
             return None
 
         ant = chain[0]
-        active_lna: Optional[LNABlock | LNBBlock] = next(
-            (blk for blk in chain if isinstance(blk, LNABlock)), None
-        )
-        if active_lna is None:
-            active_lna = next(
-                (blk for blk in chain if isinstance(blk, LNBBlock)), None
-            )
+        lna_stages = [
+            blk for blk in chain[1:] if isinstance(blk, (LNABlock, LNBBlock))
+        ]
+        active_lna: Optional[LNABlock | LNBBlock] = lna_stages[0] if lna_stages else None
         has_existing_lna = active_lna is not None
         is_lnb = isinstance(active_lna, LNBBlock)
 
@@ -630,7 +627,7 @@ class ChartsPanel(QWidget):
             except ValueError:
                 return None
 
-            if analysis.lna_comparison is not None:
+            if len(lna_stages) == 1 and analysis.lna_comparison is not None:
                 baseline_tsys = analysis.lna_comparison.without_lna_t_sys_k
                 baseline_snr_out = analysis.lna_comparison.without_lna_snr_out_db
             else:
@@ -703,7 +700,17 @@ class ChartsPanel(QWidget):
         except ValueError:
             return None
 
-        t_sys_min = ant_eff_ta + te_lna
+        lna_stage_metric = (
+            next((s for s in analysis.stages if s.block_id == active_lna.id), None)
+            if active_lna is not None
+            else None
+        )
+        if lna_stage_metric is not None and lna_stage_metric.stage_index > 1:
+            has_pre_stages = True
+            t_sys_min = ant_eff_ta + lna_stage_metric.cumulative_t_comp_k
+        else:
+            has_pre_stages = False
+            t_sys_min = ant_eff_ta + te_lna
         max_dsnr = (
             10.0 * math.log10(baseline_tsys / t_sys_min)
             if (t_sys_min > 0.0 and math.isfinite(baseline_tsys) and baseline_tsys > 0.0)
@@ -716,6 +723,7 @@ class ChartsPanel(QWidget):
             "dsnr": dsnr_list,
             "t_sys_min": t_sys_min,
             "max_dsnr": max_dsnr,
+            "has_pre_stages": has_pre_stages,
             "has_existing_lna": has_existing_lna,
             "orig_gain_db": orig_gain_db,
             "orig_tsys_k": analysis.t_sys_k,
@@ -760,12 +768,17 @@ class ChartsPanel(QWidget):
         gain_word = L("Gain", "Απολαβή")
 
         ax1.plot(gains, tsys, linewidth=2.2, color=COLORS["accent"], label=r"$T_{\mathrm{sys}}$ (K)")
+        asymp_label = (
+            rf"{asymp_word} $T_{{\mathrm{{sys,min}}}} = {t_sys_min:.1f}$ K"
+            if sweep.get("has_pre_stages")
+            else rf"{asymp_word} $T_A + T_{{e,\mathrm{{{stage_tag}}}}} = {t_sys_min:.1f}$ K"
+        )
         ax1.axhline(
             t_sys_min,
             linestyle="--",
             linewidth=1.4,
             color=COLORS["ok"],
-            label=rf"{asymp_word} $T_A + T_{{e,\mathrm{{{stage_tag}}}}} = {t_sys_min:.1f}$ K",
+            label=asymp_label,
         )
         if sweep["has_existing_lna"] and sweep["orig_gain_db"] is not None:
             og = float(sweep["orig_gain_db"])
@@ -996,7 +1009,11 @@ class ChartsPanel(QWidget):
             r for r in rows
             if math.isfinite(r["t_sys_k"]) and math.isfinite(r["iip3_dbm"]) and math.isfinite(r["sfdr_db"])
         ]
-        if not valid_rows or analysis.linearity is None:
+        if (
+            not valid_rows
+            or analysis.linearity is None
+            or analysis.linearity.iip3_dbm is None
+        ):
             self._draw_centered_message(
                 L(
                     "Requires an active LNA/LNB and nonlinear stage ratings (IIP3 defined).",
@@ -1010,13 +1027,21 @@ class ChartsPanel(QWidget):
         iip3 = [r["iip3_dbm"] for r in valid_rows]
         sfdr = [r["sfdr_db"] for r in valid_rows]
 
+        chain = topology.ordered_signal_chain(include_disabled=False)
+        cur_lna = next((b for b in chain if isinstance(b, (LNABlock, LNBBlock))), None)
+        x_label = (
+            L("LNA / LNB Gain (dB)", "Απολαβή LNA / LNB (dB)")
+            if cur_lna is not None
+            else L("Hypothetical LNA Gain (dB)", "Απολαβή Υποθετικού LNA (dB)")
+        )
+
         ax1 = self.figure.add_subplot(1, 2, 1)
         ax2 = self.figure.add_subplot(1, 2, 2)
         self._style_axes(ax1)
         self._style_axes(ax2)
 
         l1 = ax1.plot(gains, tsys, color=COLORS["accent"], linewidth=2.2, label=r"$T_{\mathrm{sys}}$ (K)")
-        ax1.set_xlabel(L("LNA / LNB Gain (dB)", "Απολαβή LNA / LNB (dB)"))
+        ax1.set_xlabel(x_label)
         ax1.set_ylabel(r"$T_{\mathrm{sys}}$ (K)", color=COLORS["accent"])
         ax1.tick_params(axis="y", labelcolor=COLORS["accent"])
 
@@ -1027,12 +1052,17 @@ class ChartsPanel(QWidget):
         l2 = ax1_r.plot(gains, iip3, color=COLORS["warning"], linestyle="--", linewidth=2.0, label=r"$\mathrm{IIP}_3$ (dBm)")
         ax1_r.set_ylabel(r"$\mathrm{IIP}_3$ (dBm)", color=COLORS["warning"])
 
-        chain = topology.ordered_signal_chain(include_disabled=False)
-        cur_lna = next((b for b in chain if isinstance(b, (LNABlock, LNBBlock))), None)
+        v_line = None
         if cur_lna is not None:
-            ax1.axvline(cur_lna.gain_db, color=COLORS["ok"], linestyle=":", linewidth=1.4, label=L("Operating G", "Τρέχον G"))
+            v_line = ax1.axvline(
+                cur_lna.gain_db,
+                color=COLORS["ok"],
+                linestyle=":",
+                linewidth=1.4,
+                label=L("Operating G", "Τρέχον G"),
+            )
 
-        lines = l1 + l2
+        lines = l1 + l2 + ([v_line] if v_line is not None else [])
         labels = [ln.get_label() for ln in lines]
         leg = ax1.legend(lines, labels, loc="best", fontsize=8.0, frameon=True)
         leg.get_frame().set_facecolor(COLORS["bg_card"])
@@ -1059,7 +1089,7 @@ class ChartsPanel(QWidget):
         )
         if cur_lna is not None:
             ax2.axvline(cur_lna.gain_db, color=COLORS["warning"], linestyle=":", linewidth=1.4, label=L("Current Gain", "Τρέχουσα Απολαβή"))
-        ax2.set_xlabel(L("LNA / LNB Gain (dB)", "Απολαβή LNA / LNB (dB)"))
+        ax2.set_xlabel(x_label)
         ax2.set_ylabel(r"$\mathrm{SFDR}$ (dB)")
         ax2.set_title(L("SFDR vs. LNA Gain", "SFDR συναρτήσει Απολαβής LNA"))
         self._style_legend(ax2, loc="lower left")
