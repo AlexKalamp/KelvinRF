@@ -433,10 +433,10 @@ class ChartsPanel(QWidget):
                 color=COLORS["text_primary"],
             )
 
-        # Cumulative T_comp and T_sys trajectory
-        x_labels = [r"$T_A$"] + [_truncate_label(st.block_name, 10) for st in stages]
+        # Cumulative T_comp and T_sys trajectory (stages[0] is already RxAntenna)
+        x_labels = [_truncate_label(st.block_name, 10) for st in stages]
         x_idx = np.arange(len(x_labels))
-        t_comp_vals = [0.0] + [
+        t_comp_vals = [
             st.cumulative_t_comp_k if math.isfinite(st.cumulative_t_comp_k) else 0.0
             for st in stages
         ]
@@ -487,10 +487,13 @@ class ChartsPanel(QWidget):
         x_idx = np.arange(len(stages))
 
         snr_vals = [st.snr_db for st in stages]
-        if all(math.isfinite(v) for v in snr_vals):
+        finite_snr = [(xi, yi) for xi, yi in zip(x_idx, snr_vals) if math.isfinite(yi)]
+        if finite_snr:
+            fx = [p[0] for p in finite_snr]
+            fy = [p[1] for p in finite_snr]
             ax1.plot(
-                x_idx,
-                snr_vals,
+                fx,
+                fy,
                 marker="o",
                 linewidth=2.1,
                 color=COLORS["accent"],
@@ -504,7 +507,7 @@ class ChartsPanel(QWidget):
                     color=COLORS["text_secondary"],
                     label=rf"$\mathrm{{SNR}}_{{\mathrm{{in}}}} = {analysis.snr_in_db:.2f}$ dB",
                 )
-            for xi, yi in zip(x_idx, snr_vals):
+            for xi, yi in finite_snr:
                 ax1.annotate(
                     f"{yi:.1f}",
                     (xi, yi),
@@ -514,7 +517,23 @@ class ChartsPanel(QWidget):
                     fontsize=7.8,
                     color=COLORS["text_primary"],
                 )
-            y_pts = list(snr_vals) + (
+            if len(finite_snr) < len(stages):
+                inf_indices = [i for i, v in enumerate(snr_vals) if not math.isfinite(v)]
+                inf_txt = ", ".join(str(i) for i in inf_indices)
+                ax1.text(
+                    0.02,
+                    0.95,
+                    L(
+                        f"Stage {inf_txt}: +∞ dB (0 K)",
+                        f"Βαθμίδα {inf_txt}: +∞ dB (0 K)",
+                    ),
+                    ha="left",
+                    va="top",
+                    fontsize=7.8,
+                    color=COLORS["text_secondary"],
+                    transform=ax1.transAxes,
+                )
+            y_pts = list(fy) + (
                 [analysis.snr_in_db] if math.isfinite(analysis.snr_in_db) else []
             )
             y_lo, y_hi = min(y_pts), max(y_pts)
@@ -547,30 +566,41 @@ class ChartsPanel(QWidget):
 
         sig_vals = [st.signal_power_dbw for st in stages]
         noise_vals = [st.noise_power_dbw for st in stages]
-        sig_finite = all(math.isfinite(v) for v in sig_vals)
-        noise_finite = all(math.isfinite(v) for v in noise_vals)
+        finite_sig = [(xi, yi) for xi, yi in zip(x_idx, sig_vals) if math.isfinite(yi)]
+        finite_noise = [(xi, yi) for xi, yi in zip(x_idx, noise_vals) if math.isfinite(yi)]
+        shared_sn = [
+            (xi, ni, si)
+            for xi, ni, si in zip(x_idx, noise_vals, sig_vals)
+            if math.isfinite(ni) and math.isfinite(si)
+        ]
 
-        if sig_finite:
+        if finite_sig:
             ax2.plot(
-                x_idx,
-                sig_vals,
+                [p[0] for p in finite_sig],
+                [p[1] for p in finite_sig],
                 marker="^",
                 linewidth=2.0,
                 color=COLORS["ok"],
                 label=f"{L('Signal', 'Σήμα')} ({analysis.signal_out_dbw:.1f} dBW)",
             )
-        if noise_finite:
+        if finite_noise:
             ax2.plot(
-                x_idx,
-                noise_vals,
+                [p[0] for p in finite_noise],
+                [p[1] for p in finite_noise],
                 marker="v",
                 linewidth=2.0,
                 color=COLORS["warning"],
                 label=f"{L('Noise', 'Θόρυβος')} ({analysis.noise_out_dbw:.1f} dBW)",
             )
-        if sig_finite and noise_finite:
-            ax2.fill_between(x_idx, noise_vals, sig_vals, alpha=0.14, color=COLORS["accent"])
-        elif sig_finite and not noise_finite:
+        if shared_sn:
+            ax2.fill_between(
+                [p[0] for p in shared_sn],
+                [p[1] for p in shared_sn],
+                [p[2] for p in shared_sn],
+                alpha=0.14,
+                color=COLORS["accent"],
+            )
+        elif finite_sig and not finite_noise:
             ax2.text(
                 0.5,
                 0.15,
@@ -591,7 +621,7 @@ class ChartsPanel(QWidget):
         ax2.set_title(
             L("Signal & Noise Power Progression", "Εξέλιξη Ισχύος Σήματος & Θορύβου")
         )
-        if sig_finite or noise_finite:
+        if finite_sig or finite_noise:
             self._style_legend(ax2, loc="best")
 
     # ------------------------------------------------------------------
@@ -1128,12 +1158,22 @@ class ChartsPanel(QWidget):
         ax1.tick_params(axis="y", labelcolor=COLORS["warning"])
 
         l2: list = []
-        if all(math.isfinite(v) for v in gt_vals):
+        finite_gt = [(r, g) for r, g in zip(rain_vals, gt_vals) if math.isfinite(g)]
+        if finite_gt:
             ax1_r = ax1.twinx()
             ax1_r.spines["top"].set_visible(False)
             ax1_r.spines["right"].set_color(COLORS["border_strong"])
             ax1_r.tick_params(colors=COLORS["accent"], labelsize=8.5)
-            l2 = ax1_r.plot(rain_vals, gt_vals, color=COLORS["accent"], linestyle="--", marker="s", markersize=4, linewidth=2.0, label=r"$G/T$ (dB/K)")
+            l2 = ax1_r.plot(
+                [p[0] for p in finite_gt],
+                [p[1] for p in finite_gt],
+                color=COLORS["accent"],
+                linestyle="--",
+                marker="s",
+                markersize=4,
+                linewidth=2.0,
+                label=r"$G/T$ (dB/K)",
+            )
             ax1_r.set_ylabel(r"$G/T$ (dB/K)", color=COLORS["accent"])
         all_lines = l1 + l2
         leg = ax1.legend(all_lines, [ln.get_label() for ln in all_lines], loc="best", fontsize=8.0, frameon=True)
@@ -1143,17 +1183,54 @@ class ChartsPanel(QWidget):
             t.set_color(COLORS["text_primary"])
         ax1.set_title(L("Rain-Fade Noise Temp & G/T Degradation", "Επίδραση Βροχής σε TA,eff & G/T"))
 
-        if all(math.isfinite(v) for v in margin_vals):
-            ax2.plot(rain_vals, margin_vals, color=COLORS["ok"], marker="o", markersize=4, linewidth=2.2, label=L("Link Margin (dB)", "Περιθώριο Ζεύξης (dB)"))
+        finite_margin = [(r, m) for r, m in zip(rain_vals, margin_vals) if math.isfinite(m)]
+        finite_snr = [(r, s) for r, s in zip(rain_vals, snr_vals) if math.isfinite(s)]
+        has_ax2_legend = False
+        if analysis.link_budget is not None and finite_margin:
+            ax2.plot(
+                [p[0] for p in finite_margin],
+                [p[1] for p in finite_margin],
+                color=COLORS["ok"],
+                marker="o",
+                markersize=4,
+                linewidth=2.2,
+                label=L("Link Margin (dB)", "Περιθώριο Ζεύξης (dB)"),
+            )
             ax2.axhline(0.0, color=COLORS["error"], linestyle=":", linewidth=1.3, label=L("0 dB Closure Threshold", "Κατώφλι Κλεισίματος 0 dB"))
             ax2.set_ylabel(L("Link Margin (dB)", "Περιθώριο Ζεύξης (dB)"))
             ax2.set_title(L("Downlink Margin vs. Rain Fade", "Περιθώριο Ζεύξης συναρτήσει Βροχής"))
-        else:
-            ax2.plot(rain_vals, snr_vals, color=COLORS["info"], marker="o", markersize=4, linewidth=2.2, label=r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)")
+            has_ax2_legend = True
+        elif finite_snr:
+            ax2.plot(
+                [p[0] for p in finite_snr],
+                [p[1] for p in finite_snr],
+                color=COLORS["info"],
+                marker="o",
+                markersize=4,
+                linewidth=2.2,
+                label=r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)",
+            )
             ax2.set_ylabel(r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)")
             ax2.set_title(L("Output SNR vs. Rain Fade", "SNR Εξόδου συναρτήσει Βροχής"))
+            has_ax2_legend = True
+        else:
+            ax2.set_ylabel(r"$\mathrm{SNR}_{\mathrm{out}}$ (dB)")
+            ax2.set_title(L("Output SNR vs. Rain Fade", "SNR Εξόδου συναρτήσει Βροχής"))
+            ax2.text(
+                0.5,
+                0.5,
+                r"$\mathrm{SNR} = +\infty\ \mathrm{dB}$"
+                + "\n"
+                + L("(0 K noiseless)", "(Αθόρυβο 0 K)"),
+                ha="center",
+                va="center",
+                fontsize=9.5,
+                color=COLORS["accent"],
+                transform=ax2.transAxes,
+            )
         ax2.set_xlabel(L("Rain Attenuation $A_{\\mathrm{rain}}$ (dB)", "Εξασθένηση Βροχής $A_{\\mathrm{rain}}$ (dB)"))
-        self._style_legend(ax2, loc="best")
+        if has_ax2_legend:
+            self._style_legend(ax2, loc="best")
 
     # ------------------------------------------------------------------
     # View 6: RF / Image / LO / IF Frequency Plan & BPF Passband Mask

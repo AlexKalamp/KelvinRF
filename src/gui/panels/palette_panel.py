@@ -269,7 +269,7 @@ class PalettePanel(QFrame):
             self._presets_layout.addWidget(cat_lbl)
 
             for info in items:
-                btn = QPushButton(info.name)
+                btn = QPushButton(info.name.replace("&", "&&"))
                 btn.setMinimumWidth(0)
                 btn.setSizePolicy(
                     QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed

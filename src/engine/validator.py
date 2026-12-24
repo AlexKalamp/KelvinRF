@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from enum import Enum
 import math
@@ -156,7 +157,7 @@ def _suggest_downconv_lo_hz(in_freq_hz: float, bw_hz: float) -> tuple[float, flo
 def _walk_reachable_signal(
     topology: ReceiverTopology, start_id: str
 ) -> tuple[set[str], list[tuple[str, str, str]]]:
-    """Walk outgoing SIGNAL edges from start_id and detect any directed cycle.
+    """Walk all outgoing SIGNAL edges from start_id (BFS) and record cycle edges.
 
     Returns (reachable_block_ids, cycle_edges) where each cycle edge is
     (connection_id, source_block_id, target_block_id).
@@ -168,19 +169,18 @@ def _walk_reachable_signal(
         ):
             outgoing.setdefault(conn.source_id, []).append((conn.id, conn.target_id))
 
-    visited: set[str] = set()
+    visited: set[str] = {start_id}
     cycle_edges: list[tuple[str, str, str]] = []
-    current_id: str | None = start_id
+    queue: deque[str] = deque([start_id])
 
-    while current_id is not None:
-        visited.add(current_id)
-        next_id: str | None = None
+    while queue:
+        current_id = queue.popleft()
         for conn_id, tgt in outgoing.get(current_id, []):
             if tgt in visited:
                 cycle_edges.append((conn_id, current_id, tgt))
-            elif next_id is None:
-                next_id = tgt
-        current_id = next_id
+            else:
+                visited.add(tgt)
+                queue.append(tgt)
 
     return visited, cycle_edges
 
@@ -1004,7 +1004,9 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
             continue
 
         if isinstance(block, RxAntennaBlock):
-            if not math.isfinite(block.noise_temp_k) or block.noise_temp_k < 0.0:
+            if not block.link_budget_enabled and (
+                not math.isfinite(block.noise_temp_k) or block.noise_temp_k < 0.0
+            ):
                 issues.append(
                     DiagnosticIssue(
                         code="NON_PHYSICAL_ANTENNA_TEMP",
@@ -1029,31 +1031,48 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         ),
                     )
                 )
-            elif block.noise_temp_k == 0.0:
-                issues.append(
-                    DiagnosticIssue(
-                        code="ZERO_ANTENNA_TEMP",
-                        severity=Severity.WARNING,
-                        title=L(
-                            "Ideal Zero-Kelvin Antenna Temperature",
-                            "Ιδανική Θερμοκρασία Κεραίας (0 K)",
-                        ),
-                        message=L(
+            else:
+                try:
+                    eff_ta = block.effective_noise_temp_k
+                except (ValueError, OverflowError):
+                    eff_ta = None
+                if eff_ta == 0.0:
+                    if block.link_budget_enabled:
+                        zero_msg = L(
+                            f"Antenna '{block.name}' has TA,eff = 0 K (sky/ground temperatures are 0 K); input SNR is infinite (ideal noiseless source).",
+                            f"Η κεραία '{block.name}' έχει TA,eff = 0 K (θερμοκρασίες ουρανού/εδάφους 0 K)· το SNR εισόδου είναι άπειρο.",
+                        )
+                        zero_sugg = L(
+                            f"Increase '{block.name}' Clear-Sky Temp (Tsky) or Ground Temp (Tground) above 0 K in Downlink Link Budget for finite input SNR.",
+                            f"Αυξήστε τη Θερμοκρασία Ουρανού (Tsky) ή Εδάφους (Tground) πάνω από 0 K στο '{block.name}' για πεπερασμένο SNR εισόδου.",
+                        )
+                    else:
+                        zero_msg = L(
                             f"Antenna '{block.name}' has TA = 0 K; input SNR is infinite (ideal noiseless source).",
                             f"Η κεραία '{block.name}' έχει TA = 0 K· το SNR εισόδου είναι άπειρο (ιδανική αθόρυβη πηγή).",
-                        ),
-                        block_ids=(block.id,),
-                        blocks_simulation=False,
-                        location=L(
-                            f"Block '{block.name}' — Antenna Temp TA",
-                            f"Μπλοκ '{block.name}' — Θερμοκρασία Κεραίας TA",
-                        ),
-                        suggestion=L(
+                        )
+                        zero_sugg = L(
                             f"Set '{block.name}' noise temperature TA > 0 K (e.g., 30–120 K for sky/ground) for finite input SNR.",
                             f"Ορίστε θερμοκρασία κεραίας TA > 0 K στο '{block.name}' (π.χ. 30–120 K) για πεπερασμένο SNR εισόδου.",
-                        ),
+                        )
+                    issues.append(
+                        DiagnosticIssue(
+                            code="ZERO_ANTENNA_TEMP",
+                            severity=Severity.WARNING,
+                            title=L(
+                                "Ideal Zero-Kelvin Antenna Temperature",
+                                "Ιδανική Θερμοκρασία Κεραίας (0 K)",
+                            ),
+                            message=zero_msg,
+                            block_ids=(block.id,),
+                            blocks_simulation=False,
+                            location=L(
+                                f"Block '{block.name}' — Antenna Temp TA",
+                                f"Μπλοκ '{block.name}' — Θερμοκρασία Κεραίας TA",
+                            ),
+                            suggestion=zero_sugg,
+                        )
                     )
-                )
 
             if not math.isfinite(block.bandwidth_hz) or block.bandwidth_hz <= 0.0:
                 issues.append(
@@ -2331,7 +2350,7 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                         issues, block, stage_metric, active_chain, result.bandwidth_hz
                     )
 
-                    if stage_metric.image_freq_hz is not None:
+                    if stage_metric.image_freq_hz is not None and stage_metric.output_freq_hz > 0.0:
                         effective_bpfs = [
                             bpf
                             for bpf in bpfs_in_current_band
@@ -2461,8 +2480,13 @@ def validate_topology(topology: ReceiverTopology) -> ValidationReport:
                     and lin.compression_margin_db < 0.0
                 ):
                     excess = -lin.compression_margin_db
-                    lim_name = lin.limiting_stage_name or L("downstream stage", "επόμενη βαθμίδα")
-                    lim_id_tuple = (lin.limiting_stage_id,) if lin.limiting_stage_id else ()
+                    lim_id = lin.p1db_limiting_stage_id or lin.limiting_stage_id
+                    lim_name = (
+                        lin.p1db_limiting_stage_name
+                        or lin.limiting_stage_name
+                        or L("downstream stage", "επόμενη βαθμίδα")
+                    )
+                    lim_id_tuple = (lim_id,) if lim_id else ()
                     issues.append(
                         DiagnosticIssue(
                             code="CHAIN_COMPRESSION_OVERDRIVE",

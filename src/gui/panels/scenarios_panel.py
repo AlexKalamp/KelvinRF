@@ -872,6 +872,8 @@ class ScenariosPanel(QWidget):
         if self.s1_last_result is None or not self._s1_last_stages:
             return
         override = self.s1_last_result.required_g1_db if solved else None
+        if solved and override is None:
+            return
         title = (
             L(f"Scenario 1 Solved (G1={override:.2f} dB)", f"Σενάριο 1 Επιλυμένο (G1={override:.2f} dB)")
             if override is not None

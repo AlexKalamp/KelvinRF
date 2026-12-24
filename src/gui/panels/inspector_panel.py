@@ -223,6 +223,7 @@ class InspectorPanel(QFrame):
         self._stage_metrics: Optional[StageMetrics] = None
         self._syncing: bool = False
         self._ignore_post_fixup_power_change: bool = False
+        self._post_fixup_expected_watts: Optional[float] = None
         self._current_power_unit: str = "dBW"
         self._current_rf_scale: float = 1e9
         self._current_bw_scale: float = 1e6
@@ -369,7 +370,7 @@ class InspectorPanel(QFrame):
         bind_glossary(self.quick_nf_spin, "stage_nf")
 
         self.quick_te_spin = QDoubleSpinBox()
-        self.quick_te_spin.setRange(0.0, 1_000_000.0)
+        self.quick_te_spin.setRange(0.0, 3.0e8)
         self.quick_te_spin.setDecimals(2)
         self.quick_te_spin.setSingleStep(5.0)
         self.quick_te_spin.setSuffix(" K")
@@ -946,7 +947,7 @@ class InspectorPanel(QFrame):
         bind_glossary(self.stage_nf_spin, "stage_nf")
 
         self.stage_te_spin = QDoubleSpinBox()
-        self.stage_te_spin.setRange(-300.0, 1_000_000.0)
+        self.stage_te_spin.setRange(-300.0, 3.0e12)
         self.stage_te_spin.setDecimals(2)
         self.stage_te_spin.setSingleStep(5.0)
         self.stage_te_spin.setSuffix(" K")
@@ -1447,10 +1448,10 @@ class InspectorPanel(QFrame):
         self.stage_te_spin.valueChanged.connect(self._on_stage_te_changed)
         self.lna_max_pin_check.toggled.connect(self._on_lna_max_pin_changed)
         self.lna_max_pin_spin.valueChanged.connect(self._on_lna_max_pin_changed)
-        self.stage_iip3_check.toggled.connect(self._on_stage_linearity_changed)
-        self.stage_iip3_spin.valueChanged.connect(self._on_stage_linearity_changed)
-        self.stage_p1db_check.toggled.connect(self._on_stage_linearity_changed)
-        self.stage_p1db_spin.valueChanged.connect(self._on_stage_linearity_changed)
+        self.stage_iip3_check.toggled.connect(self._on_stage_iip3_changed)
+        self.stage_iip3_spin.valueChanged.connect(self._on_stage_iip3_changed)
+        self.stage_p1db_check.toggled.connect(self._on_stage_p1db_changed)
+        self.stage_p1db_spin.valueChanged.connect(self._on_stage_p1db_changed)
         self.mixer_sideband_combo.currentIndexChanged.connect(self._on_mixer_sideband_changed)
         self.lnb_lo_spin.valueChanged.connect(self._on_lnb_lo_freq_changed)
         self.lnb_lo_unit.currentIndexChanged.connect(self._on_lnb_lo_unit_changed)
@@ -1809,9 +1810,11 @@ class InspectorPanel(QFrame):
 
     def _reset_post_fixup_power_flag(self) -> None:
         self._ignore_post_fixup_power_change = False
+        self._post_fixup_expected_watts = None
 
     def _clear_ant_power_warning(self) -> None:
         self._ignore_post_fixup_power_change = False
+        self._post_fixup_expected_watts = None
         self.ant_power_warn_lbl.setVisible(False)
         self._ant_form.setRowVisible(self.ant_power_warn_lbl, False)
         self.ant_power_warn_lbl.setText("")
@@ -1836,7 +1839,17 @@ class InspectorPanel(QFrame):
                 if si_dbw > 0.0
                 else _ScientificPowerSpinBox.MIN_WATTS
             )
+        clamped_w = min(
+            max(watts, _ScientificPowerSpinBox.MIN_WATTS),
+            _ScientificPowerSpinBox.MAX_WATTS,
+        )
         self._ignore_post_fixup_power_change = True
+        try:
+            self._post_fixup_expected_watts = float(
+                self.ant_power_spin.textFromValue(clamped_w)
+            )
+        except ValueError:
+            self._post_fixup_expected_watts = clamped_w
         self.ant_power_warn_lbl.setStyleSheet(f"color: {COLORS['error']}; font-size: 11px;")
         self.ant_power_warn_lbl.setText(
             L(
@@ -1885,12 +1898,25 @@ class InspectorPanel(QFrame):
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         self._block.gain_dbi = value
+        if self._block.link_budget_enabled:
+            self._syncing = True
+            try:
+                self._sync_ant_power_display(self._block)
+            finally:
+                self._syncing = False
         self._refresh_antenna_readout()
         self._refresh_link_budget_preview()
         self._emit_modified()
 
     def _on_ant_power_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
+            return
+        if self._block.link_budget_enabled:
+            self._syncing = True
+            try:
+                self._sync_ant_power_display(self._block)
+            finally:
+                self._syncing = False
             return
         unit = self.ant_power_unit.currentText()
         if unit == "dBW":
@@ -1903,9 +1929,15 @@ class InspectorPanel(QFrame):
                 return
             new_dbw = watts_to_dbw(value)
         if self._ignore_post_fixup_power_change:
-            self._ignore_post_fixup_power_change = False
-            if abs(new_dbw - self._block.signal_power_dbw) < 1e-9:
+            expected_w = self._post_fixup_expected_watts
+            if (
+                unit == "W"
+                and expected_w is not None
+                and math.isclose(value, expected_w, rel_tol=1e-6, abs_tol=0.0)
+            ) or abs(new_dbw - self._block.signal_power_dbw) < 1e-9:
                 return
+            self._ignore_post_fixup_power_change = False
+            self._post_fixup_expected_watts = None
         self._clear_ant_power_warning()
         self._block.signal_power_dbw = new_dbw
         self._refresh_antenna_readout()
@@ -1926,6 +1958,12 @@ class InspectorPanel(QFrame):
             return
         scale = float(self.ant_rf_unit.currentData())
         self._block.rf_freq_hz = value * scale
+        if self._block.link_budget_enabled:
+            self._syncing = True
+            try:
+                self._sync_ant_power_display(self._block)
+            finally:
+                self._syncing = False
         self._refresh_antenna_readout()
         self._refresh_link_budget_preview()
         self._emit_modified()
@@ -1961,6 +1999,12 @@ class InspectorPanel(QFrame):
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         self._block.antenna_loss_db = value
+        if self._block.link_budget_enabled:
+            self._syncing = True
+            try:
+                self._sync_ant_power_display(self._block)
+            finally:
+                self._syncing = False
         self._refresh_antenna_readout()
         self._refresh_link_budget_preview()
         self._emit_modified()
@@ -2055,14 +2099,32 @@ class InspectorPanel(QFrame):
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         b = self._block
-        b.eirp_dbw = self.lb_eirp_spin.value()
-        b.slant_range_km = self.lb_range_spin.value()
-        b.atm_loss_db = self.lb_atm_spin.value()
-        b.rain_fade_db = self.lb_rain_spin.value()
-        b.misc_loss_db = self.lb_misc_spin.value()
-        b.sky_temp_k = self.lb_sky_spin.value()
-        b.ground_temp_k = self.lb_ground_spin.value()
-        b.bit_rate_bps = self.lb_bitrate_spin.value() * 1e6
+        src = self.sender()
+        if src is self.lb_eirp_spin:
+            b.eirp_dbw = self.lb_eirp_spin.value()
+        elif src is self.lb_range_spin:
+            b.slant_range_km = self.lb_range_spin.value()
+        elif src is self.lb_atm_spin:
+            b.atm_loss_db = self.lb_atm_spin.value()
+        elif src is self.lb_rain_spin:
+            b.rain_fade_db = self.lb_rain_spin.value()
+        elif src is self.lb_misc_spin:
+            b.misc_loss_db = self.lb_misc_spin.value()
+        elif src is self.lb_sky_spin:
+            b.sky_temp_k = self.lb_sky_spin.value()
+        elif src is self.lb_ground_spin:
+            b.ground_temp_k = self.lb_ground_spin.value()
+        elif src is self.lb_bitrate_spin:
+            b.bit_rate_bps = self.lb_bitrate_spin.value() * 1e6
+        else:
+            b.eirp_dbw = self.lb_eirp_spin.value()
+            b.slant_range_km = self.lb_range_spin.value()
+            b.atm_loss_db = self.lb_atm_spin.value()
+            b.rain_fade_db = self.lb_rain_spin.value()
+            b.misc_loss_db = self.lb_misc_spin.value()
+            b.sky_temp_k = self.lb_sky_spin.value()
+            b.ground_temp_k = self.lb_ground_spin.value()
+            b.bit_rate_bps = self.lb_bitrate_spin.value() * 1e6
         if b.link_budget_enabled:
             self._syncing = True
             try:
@@ -2077,20 +2139,31 @@ class InspectorPanel(QFrame):
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         req_val = self.lb_modcod_combo.currentData()
-        self._block.modcod_name = self.lb_modcod_combo.currentText()
-        if isinstance(req_val, (int, float)):
-            self._syncing = True
-            try:
-                self.lb_req_ebn0_spin.setValue(float(req_val))
-            finally:
-                self._syncing = False
-            self._block.required_eb_n0_db = float(req_val)
+        if req_val is None:
+            self._block.modcod_name = "Custom"
+        else:
+            self._block.modcod_name = self.lb_modcod_combo.currentText()
+            if isinstance(req_val, (int, float)):
+                self._syncing = True
+                try:
+                    self.lb_req_ebn0_spin.setValue(float(req_val))
+                finally:
+                    self._syncing = False
+                self._block.required_eb_n0_db = float(req_val)
         self._emit_modified()
 
     def _on_lb_req_ebn0_changed(self, value: float) -> None:
         if self._syncing or not isinstance(self._block, RxAntennaBlock):
             return
         self._block.required_eb_n0_db = value
+        self._block.modcod_name = "Custom"
+        custom_idx = self.lb_modcod_combo.count() - 1
+        if custom_idx >= 0 and self.lb_modcod_combo.currentIndex() != custom_idx:
+            self._syncing = True
+            try:
+                self.lb_modcod_combo.setCurrentIndex(custom_idx)
+            finally:
+                self._syncing = False
         self._emit_modified()
 
     # ------------------------------------------------------------------
@@ -2160,19 +2233,34 @@ class InspectorPanel(QFrame):
     def _on_noise_mode_toggled(self, nf_checked: bool) -> None:
         if self._syncing or not isinstance(self._block, ActiveStageBlock):
             return
+        b = self._block
+        both_valid = (
+            b.noise_figure_db is not None
+            and math.isfinite(b.noise_figure_db)
+            and b.noise_figure_db >= 0.0
+            and b.noise_temp_k is not None
+            and math.isfinite(b.noise_temp_k)
+            and b.noise_temp_k >= 0.0
+        )
         if nf_checked:
-            try:
-                self._block.set_noise_figure_db(self.stage_nf_spin.value())
-            except ValueError:
-                self._block.noise_input_mode = NoiseInputMode.NF_DB
+            if both_valid:
+                b.noise_input_mode = NoiseInputMode.NF_DB
+            else:
+                try:
+                    b.set_noise_figure_db(self.stage_nf_spin.value())
+                except ValueError:
+                    b.noise_input_mode = NoiseInputMode.NF_DB
         else:
-            try:
-                self._block.set_noise_temp_k(self.stage_te_spin.value())
-            except ValueError:
-                self._block.noise_input_mode = NoiseInputMode.TEMP_K
+            if both_valid:
+                b.noise_input_mode = NoiseInputMode.TEMP_K
+            else:
+                try:
+                    b.set_noise_temp_k(self.stage_te_spin.value())
+                except ValueError:
+                    b.noise_input_mode = NoiseInputMode.TEMP_K
         self._syncing = True
         try:
-            self._sync_active_noise_widgets(self._block)
+            self._sync_active_noise_widgets(b)
         finally:
             self._syncing = False
         self._emit_modified()
@@ -2225,6 +2313,22 @@ class InspectorPanel(QFrame):
         checked = self.lna_max_pin_check.isChecked()
         self.lna_max_pin_spin.setEnabled(checked)
         self._block.max_input_power_dbm = self.lna_max_pin_spin.value() if checked else None
+        self._emit_modified()
+
+    def _on_stage_iip3_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        has_iip3 = self.stage_iip3_check.isChecked()
+        self.stage_iip3_spin.setEnabled(has_iip3)
+        self._block.iip3_dbm = self.stage_iip3_spin.value() if has_iip3 else None
+        self._emit_modified()
+
+    def _on_stage_p1db_changed(self) -> None:
+        if self._syncing or not isinstance(self._block, ActiveStageBlock):
+            return
+        has_p1db = self.stage_p1db_check.isChecked()
+        self.stage_p1db_spin.setEnabled(has_p1db)
+        self._block.p1db_in_dbm = self.stage_p1db_spin.value() if has_p1db else None
         self._emit_modified()
 
     def _on_stage_linearity_changed(self) -> None:

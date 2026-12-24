@@ -155,6 +155,8 @@ class LinearityResult:
     compression_margin_db: Optional[float]
     limiting_stage_id: Optional[str]
     limiting_stage_name: Optional[str]
+    p1db_limiting_stage_id: Optional[str] = None
+    p1db_limiting_stage_name: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -766,6 +768,14 @@ def _analyze_chain(
             limit_id = lim_blk.id
             limit_name = lim_blk.name
 
+        p1db_limit_id: Optional[str] = None
+        p1db_limit_name: Optional[str] = None
+        if p1db_terms_mw and max(p1db_terms_mw) > 0.0:
+            p1db_pos = max(range(len(p1db_terms_mw)), key=lambda i: p1db_terms_mw[i])
+            p1db_blk = extracted[p1db_pos][0]
+            p1db_limit_id = p1db_blk.id
+            p1db_limit_name = p1db_blk.name
+
         linearity_res = LinearityResult(
             iip3_dbm=casc_iip3,
             oip3_dbm=oip3_dbm,
@@ -776,6 +786,8 @@ def _analyze_chain(
             compression_margin_db=comp_margin_db,
             limiting_stage_id=limit_id,
             limiting_stage_name=limit_name,
+            p1db_limiting_stage_id=p1db_limit_id,
+            p1db_limiting_stage_name=p1db_limit_name,
         )
 
     # Optional downlink link budget summary

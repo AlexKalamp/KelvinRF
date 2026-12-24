@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 import time
 from typing import Any, Optional
 
 from src.engine.models import ReceiverTopology
 from src.engine.serialization import topology_from_dict, topology_to_dict
+
+_UNSET: Any = object()
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,7 @@ class HistoryEntry:
     label: str
     merge_key: Optional[str]
     timestamp: float
+    file_path: Optional[Path] = None
 
 
 class TopologyHistory:
@@ -59,11 +63,19 @@ class TopologyHistory:
             return None
         return self._entries[self._index + 1].label
 
+    @property
+    def current_file_path(self) -> Optional[Path]:
+        """Associated project file path for the active history entry, if any."""
+        if 0 <= self._index < len(self._entries):
+            return self._entries[self._index].file_path
+        return None
+
     def reset(
         self,
         topology: ReceiverTopology,
         selected_id: Optional[str] = None,
         label: str = "Initial State",
+        file_path: Optional[Path] = None,
     ) -> None:
         """Clear history and establish a clean baseline snapshot."""
         entry = HistoryEntry(
@@ -72,14 +84,19 @@ class TopologyHistory:
             label=label,
             merge_key=None,
             timestamp=time.monotonic(),
+            file_path=file_path,
         )
         self._entries = [entry]
         self._index = 0
         self._clean_index = 0
 
-    def mark_clean(self) -> None:
+    def mark_clean(self, file_path: Any = _UNSET) -> None:
         """Mark the current snapshot index as saved/clean."""
         self._clean_index = self._index
+        if file_path is not _UNSET and 0 <= self._index < len(self._entries):
+            self._entries[self._index] = replace(
+                self._entries[self._index], file_path=file_path
+            )
 
     def record(
         self,
@@ -88,10 +105,14 @@ class TopologyHistory:
         label: str = "Edit",
         merge_key: Optional[str] = None,
         coalesce_window_s: float = 0.6,
+        file_path: Any = _UNSET,
     ) -> bool:
         """Push a new snapshot onto the stack, returning True if state actually changed."""
         snap = topology_to_dict(topology)
         now = time.monotonic()
+        resolved_fp: Optional[Path] = (
+            self.current_file_path if file_path is _UNSET else file_path
+        )
 
         if not self._entries or self._index < 0:
             self._entries = [
@@ -101,13 +122,15 @@ class TopologyHistory:
                     label=label,
                     merge_key=merge_key,
                     timestamp=now,
+                    file_path=resolved_fp,
                 )
             ]
             self._index = 0
             return True
 
-        # Ignore no-op updates that leave serialized topology identical
-        if snap == self._entries[self._index].snapshot:
+        # Ignore no-op updates that leave serialized topology and file_path identical
+        cur = self._entries[self._index]
+        if snap == cur.snapshot and resolved_fp == cur.file_path:
             return False
 
         # Coalesce rapid consecutive tweaks (e.g. spinbox stepping) unless at clean point
@@ -118,12 +141,19 @@ class TopologyHistory:
         ):
             last = self._entries[self._index]
             if last.merge_key == merge_key and (now - last.timestamp) <= coalesce_window_s:
+                if self._index > 0:
+                    prev = self._entries[self._index - 1]
+                    if snap == prev.snapshot and resolved_fp == prev.file_path:
+                        self._entries.pop()
+                        self._index -= 1
+                        return True
                 self._entries[self._index] = HistoryEntry(
                     snapshot=snap,
                     selected_id=selected_id,
                     label=label,
                     merge_key=merge_key,
                     timestamp=now,
+                    file_path=resolved_fp,
                 )
                 return True
 
@@ -140,6 +170,7 @@ class TopologyHistory:
                 label=label,
                 merge_key=merge_key,
                 timestamp=now,
+                file_path=resolved_fp,
             )
         )
 

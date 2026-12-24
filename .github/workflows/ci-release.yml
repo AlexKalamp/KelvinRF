@@ -277,6 +277,27 @@ jobs:
 
           cat "${NOTES_FILE}"
 
+      - name: Prune stale versioned Python packages from latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXISTING="$(gh release view latest --json assets -q '.assets[].name' 2>/dev/null || true)"
+          if [[ -n "${EXISTING}" ]]; then
+            while IFS= read -r asset; do
+              case "${asset}" in
+                kelvinrf-*.whl|kelvinrf-*.tar.gz)
+                  if [[ ! -f "artifacts/${asset}" ]]; then
+                    echo "Deleting stale asset from latest: ${asset}"
+                    gh release delete-asset latest "${asset}" --yes
+                  fi
+                  ;;
+              esac
+            done <<< "${EXISTING}"
+          fi
+
       - name: Upload rolling pre-release assets
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

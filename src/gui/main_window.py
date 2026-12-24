@@ -526,11 +526,27 @@ class MainWindow(QMainWindow):
         else:
             self.preset_combo.setToolTip(self.preset_combo.currentText())
 
+    def _clear_preset_combo_selection(self) -> None:
+        self._syncing_preset_combo = True
+        try:
+            self.preset_combo.setPlaceholderText(
+                L("Select Preset…", "Επιλογή Προεπιλογής…")
+            )
+            self.preset_combo.setCurrentIndex(-1)
+            self._last_preset_index = -1
+        finally:
+            self._syncing_preset_combo = False
+        self._sync_preset_combo_tooltip()
+
     def _rebuild_preset_combo(self, *, preserve_current: bool = True) -> None:
         self._syncing_preset_combo = True
         try:
+            had_no_selection = preserve_current and (self.preset_combo.currentIndex() < 0)
             current_pid = self.preset_combo.currentData() if preserve_current else None
             self.preset_combo.clear()
+            self.preset_combo.setPlaceholderText(
+                L("Select Preset…", "Επιλογή Προεπιλογής…")
+            )
             view = self.preset_combo.view()
             if view is not None:
                 view.ensurePolished()
@@ -545,7 +561,10 @@ class MainWindow(QMainWindow):
                 max_w = max(max_w, fm.horizontalAdvance(label))
             if view is not None:
                 view.setMinimumWidth(max(max_w + 48, 280))
-            if isinstance(current_pid, str):
+            if had_no_selection:
+                self.preset_combo.setCurrentIndex(-1)
+                self._last_preset_index = -1
+            elif isinstance(current_pid, str):
                 idx = self.preset_combo.findData(current_pid)
                 if idx >= 0:
                     self.preset_combo.setCurrentIndex(idx)
@@ -782,6 +801,7 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self.preset_combo.currentIndexChanged.connect(self._on_preset_combo_changed)
+        self.preset_combo.activated.connect(self._on_preset_combo_activated)
         self.palette_panel.presetRequested.connect(self._on_preset_requested_interactive)
         self.palette_panel.blockQuickAddRequested.connect(self._on_quick_add_block)
 
@@ -883,6 +903,7 @@ class MainWindow(QMainWindow):
         if res is None:
             return False
         topo, selected_id, undone_label = res
+        self._current_file_path = self._history.current_file_path
         self._apply_history_snapshot(topo, selected_id)
         self.statusBar().showMessage(f"{L('Undid:', 'Αναίρεση:')} {undone_label}", 3000)
         return True
@@ -893,6 +914,7 @@ class MainWindow(QMainWindow):
         if res is None:
             return False
         topo, selected_id, redone_label = res
+        self._current_file_path = self._history.current_file_path
         self._apply_history_snapshot(topo, selected_id)
         self.statusBar().showMessage(f"{L('Redid:', 'Επανάληψη:')} {redone_label}", 3000)
         return True
@@ -936,7 +958,7 @@ class MainWindow(QMainWindow):
         target = Path(path)
         save_topology_json(self.scene.topology, target)
         self._current_file_path = target
-        self._history.mark_clean()
+        self._history.mark_clean(file_path=target)
         self._update_window_title()
         self._update_toolbar_actions()
         self.statusBar().showMessage(
@@ -948,6 +970,7 @@ class MainWindow(QMainWindow):
         """Load a receiver topology from a JSON project file onto the canvas."""
         source = Path(path)
         topo = load_topology_json(source)
+        self._clear_preset_combo_selection()
         self._restoring_history = True
         try:
             self.scene.load_topology(topo)
@@ -955,7 +978,9 @@ class MainWindow(QMainWindow):
             self._current_file_path = source
         finally:
             self._restoring_history = False
-        self._history.reset(self.scene.topology, label=f"Open {source.name}")
+        self._history.reset(
+            self.scene.topology, label=f"Open {source.name}", file_path=source
+        )
         self._update_window_title()
         self._update_toolbar_actions()
         self.statusBar().showMessage(
@@ -1427,7 +1452,9 @@ class MainWindow(QMainWindow):
         finally:
             self._restoring_history = False
 
-        self._history.reset(self.scene.topology, label=f"Preset: {topo.name}")
+        self._history.reset(
+            self.scene.topology, label=f"Preset: {topo.name}", file_path=None
+        )
         self._update_window_title()
         self._update_toolbar_actions()
         self.statusBar().showMessage(
@@ -1437,6 +1464,7 @@ class MainWindow(QMainWindow):
 
     def load_custom_topology(self, topology: ReceiverTopology) -> None:
         """Load a scenario or user-supplied ReceiverTopology onto the canvas."""
+        self._clear_preset_combo_selection()
         self._restoring_history = True
         try:
             self.scene.load_topology(topology)
@@ -1449,6 +1477,7 @@ class MainWindow(QMainWindow):
             self.scene.topology,
             selected_id=self._selected_block_id,
             label=f"Load Scenario: {topology.name}",
+            file_path=None,
         )
         self._update_window_title()
         self._update_toolbar_actions()
@@ -1459,6 +1488,7 @@ class MainWindow(QMainWindow):
 
     def new_empty_topology(self) -> None:
         """Clear the canvas with a fresh empty ReceiverTopology."""
+        self._clear_preset_combo_selection()
         self._restoring_history = True
         try:
             self.scene.load_topology(
@@ -1469,7 +1499,9 @@ class MainWindow(QMainWindow):
         finally:
             self._restoring_history = False
 
-        self._history.reset(self.scene.topology, label="New Empty Topology")
+        self._history.reset(
+            self.scene.topology, label="New Empty Topology", file_path=None
+        )
         self._update_window_title()
         self._update_toolbar_actions()
         self.statusBar().showMessage(
@@ -1483,6 +1515,12 @@ class MainWindow(QMainWindow):
     def _on_preset_requested_interactive(self, preset_id: str) -> None:
         if self._confirm_discard_changes(L("loading a preset", "τη φόρτωση προεπιλογής")):
             self.load_preset(preset_id)
+
+    def _on_preset_combo_activated(self, index: int) -> None:
+        if self._syncing_preset_combo or index < 0:
+            return
+        if index == self._last_preset_index and self.is_dirty:
+            self._on_preset_combo_changed(index)
 
     def _on_preset_combo_changed(self, index: int) -> None:
         if self._syncing_preset_combo or index < 0:
