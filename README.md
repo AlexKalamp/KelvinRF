@@ -159,11 +159,29 @@ python main.py
 
 ### Option C — Building Standalone Bundles Locally (PyInstaller)
 
+Works from either a cloned repository or an extracted GitHub **Download ZIP** source archive (no `git` required; **Python 3.10+** required). Icons (`.ico` / `.icns`) are generated automatically from `src/assets/icon.svg` during the build.
+
+#### macOS / Linux
+
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements-dev.txt
-python packaging/build.py --check-only   # Preflight validation
-python packaging/build.py                # Builds dist/KelvinRF.app (macOS), dist/KelvinRF/KelvinRF.exe (Windows), or dist/KelvinRF/KelvinRF (Linux)
+python3 packaging/build.py --check-only   # Preflight validation
+python3 packaging/build.py                # Builds dist/KelvinRF.app (macOS) or dist/KelvinRF/KelvinRF (Linux)
 ```
+
+#### Windows (PowerShell)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+python packaging/build.py --check-only    # Preflight validation
+python packaging/build.py                 # Builds dist/KelvinRF/KelvinRF.exe
+```
+
+> **Note:** PyInstaller builds **native binaries for the host OS only** (no cross-compilation — build `.exe` on Windows, `.app` on macOS, and the Linux binary on Linux). To also produce a Windows Setup wizard, run Inno Setup 6 on `packaging/installer.iss`.
 
 ### Running the Automated Test Suite
 
