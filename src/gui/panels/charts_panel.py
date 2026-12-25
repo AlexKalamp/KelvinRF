@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import copy
 import io
 import math
@@ -47,7 +47,7 @@ from src.engine.scenarios import (
     sweep_rain_fade,
 )
 from src.gui.glossary import bind_glossary, make_glossary_label, refresh_glossary_widgets
-from src.gui.theme import BLOCK_COLORS, COLORS
+from src.gui.theme import BLOCK_COLORS, COLORS, temporary_light_palette
 from src.i18n import L
 
 
@@ -260,29 +260,41 @@ class ChartsPanel(QWidget):
         self,
         view_indices: Sequence[int] = (0, 1),
         dpi: int = 150,
+        *,
+        light_paper: bool = False,
+        figsize: Optional[tuple[float, float]] = None,
     ) -> list[tuple[str, bytes]]:
         """Render selected chart views to in-memory PNG bytes without altering UI state."""
         # Eksagogi se PDF/HTML report: kratame to orig_idx kai mplokaroume signals
         # gia na min emfanistei orato "pidima" sto chart_combo tou xristi.
         orig_idx = self.chart_combo.currentIndex()
+        orig_size = tuple(float(v) for v in self.figure.get_size_inches())
         captured: list[tuple[str, bytes]] = []
         was_blocked = self.chart_combo.blockSignals(True)
         try:
-            for idx in view_indices:
-                if idx < 0 or idx >= self.chart_combo.count():
-                    continue
-                self.chart_combo.setCurrentIndex(idx)
-                self._sync_hypothetical_lna_visibility()
-                self.redraw()
-                buf = io.BytesIO()
-                self.figure.savefig(
-                    buf,
-                    format="png",
-                    dpi=dpi,
-                    facecolor=self.figure.get_facecolor(),
-                )
-                captured.append((self.chart_combo.itemText(idx), buf.getvalue()))
+            palette_ctx = temporary_light_palette() if light_paper else nullcontext()
+            with palette_ctx:
+                if figsize is not None:
+                    self.figure.set_size_inches(figsize[0], figsize[1], forward=False)
+                for idx in view_indices:
+                    if idx < 0 or idx >= self.chart_combo.count():
+                        continue
+                    self.chart_combo.setCurrentIndex(idx)
+                    self._sync_hypothetical_lna_visibility()
+                    self.redraw()
+                    buf = io.BytesIO()
+                    with _quiet_constrained_layout():
+                        self.figure.savefig(
+                            buf,
+                            format="png",
+                            dpi=dpi,
+                            facecolor=self.figure.get_facecolor(),
+                            bbox_inches="tight",
+                            pad_inches=0.12,
+                        )
+                    captured.append((self.chart_combo.itemText(idx), buf.getvalue()))
         finally:
+            self.figure.set_size_inches(orig_size[0], orig_size[1], forward=False)
             self.chart_combo.setCurrentIndex(orig_idx)
             self.chart_combo.blockSignals(was_blocked)
             self._sync_hypothetical_lna_visibility()

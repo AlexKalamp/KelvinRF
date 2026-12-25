@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterator
 
 from src import APP_LAB, APP_NAME
 from src.engine.models import BlockType
@@ -749,3 +750,21 @@ def apply_theme(app: "QApplication", mode: str = DEFAULT_THEME_MODE) -> str:
 
     app.setStyleSheet(build_stylesheet(normalized))
     return normalized
+
+
+@contextmanager
+def temporary_light_palette() -> Iterator[None]:
+    """Temporarily switch shared COLORS/BLOCK_COLORS to light-paper print values."""
+    saved_colors = dict(COLORS)
+    saved_block_colors = dict(BLOCK_COLORS)
+    COLORS.clear()
+    COLORS.update(LIGHT_COLORS)
+    BLOCK_COLORS.clear()
+    BLOCK_COLORS.update(LIGHT_BLOCK_COLORS)
+    try:
+        yield
+    finally:
+        COLORS.clear()
+        COLORS.update(saved_colors)
+        BLOCK_COLORS.clear()
+        BLOCK_COLORS.update(saved_block_colors)

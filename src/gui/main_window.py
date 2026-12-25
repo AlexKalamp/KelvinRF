@@ -7,17 +7,13 @@ import html
 from pathlib import Path
 from typing import Iterator, Optional
 
-from PySide6.QtCore import QMarginsF, QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
     QKeySequence,
-    QPageLayout,
-    QPageSize,
-    QPdfWriter,
     QShowEvent,
-    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -50,10 +46,8 @@ from src.engine.models import (
     RxAntennaBlock,
 )
 from src.engine.presets import get_preset, list_presets, translate_topology_name
-from src.engine.report import (
-    build_lab_report_html,
-    export_lab_report_html as write_lab_report_html,
-)
+from src.engine.report import export_lab_report_html as write_lab_report_html
+from src.gui.pdf_report import export_lab_report_pdf as write_lab_report_pdf
 from src.engine.serialization import export_analysis_csv, load_topology_json, save_topology_json
 from src.engine.validator import (
     DiagnosticIssue,
@@ -1060,9 +1054,12 @@ class MainWindow(QMainWindow):
                 )
             )
         target = Path(path)
-        schematic_png = self.scene.render_schematic_png_bytes(scale=2.0)
+        schematic_png = self.scene.render_schematic_png_bytes(scale=2.0, light_paper=True)
         chart_imgs = self.charts_panel.render_views_png_bytes(
-            view_indices=self._report_chart_indices(), dpi=140
+            view_indices=self._report_chart_indices(),
+            dpi=160,
+            light_paper=True,
+            figsize=(10.4, 3.85),
         )
         eq_imgs = render_report_equations_pngs()
         write_lab_report_html(
@@ -1092,15 +1089,16 @@ class MainWindow(QMainWindow):
                 )
             )
         target = Path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        schematic_png = self.scene.render_schematic_png_bytes(scale=2.0)
+        schematic_png = self.scene.render_schematic_png_bytes(scale=2.5, light_paper=True)
         chart_imgs = self.charts_panel.render_views_png_bytes(
-            view_indices=self._report_chart_indices(), dpi=140
+            view_indices=self._report_chart_indices(),
+            dpi=180,
+            light_paper=True,
+            figsize=(10.4, 3.85),
         )
         eq_imgs = render_report_equations_pngs()
-        # qt_pdf_mode=True prosarmozei to HTML/CSS sto ypo-synolo poy ypostirizei to QTextDocument,
-        # wste oi pinakes kai oi eikones na apothikevontai kathara sto A4 PDF tou QPdfWriter.
-        html_text = build_lab_report_html(
+        write_lab_report_pdf(
+            target,
             self.scene.topology,
             self.last_analysis,
             self.last_report,
@@ -1109,24 +1107,7 @@ class MainWindow(QMainWindow):
             equation_images=eq_imgs,
             app_name=APP_NAME,
             app_version=APP_VERSION,
-            qt_pdf_mode=True,
         )
-
-        writer = QPdfWriter(str(target))
-        writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
-        writer.setPageMargins(
-            QMarginsF(15.0, 15.0, 15.0, 15.0), QPageLayout.Unit.Millimeter
-        )
-        writer.setResolution(150)
-        writer.setTitle(f"{APP_NAME} Lab Report — {self.last_analysis.topology_name}")
-        writer.setCreator(f"{APP_NAME} v{APP_VERSION}")
-
-        doc = QTextDocument()
-        doc.setHtml(html_text)
-        doc.print_(writer)
-
-        if not target.exists() or target.stat().st_size == 0:
-            raise OSError(f"Failed to write PDF report to '{target}'.")
         self.statusBar().showMessage(
             f"{L('Exported PDF lab report to', 'Εξήχθη εργαστηριακή αναφορά PDF στο')} {target.name}",
             4000,

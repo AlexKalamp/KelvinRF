@@ -32,7 +32,7 @@ from src.engine.models import (
     RxAntennaBlock,
 )
 from src.engine.validator import Severity, ValidationReport
-from src.gui.theme import BLOCK_LABELS, COLORS
+from src.gui.theme import BLOCK_LABELS, COLORS, temporary_light_palette
 from src.i18n import L
 
 from .block_item import BlockGraphicsItem, GRID_SIZE, PortItem, PortRole
@@ -729,7 +729,11 @@ class ReceiverCanvasScene(QGraphicsScene):
             self._is_rebuilding = prev_rebuilding
 
     def render_schematic_image(
-        self, scale: float = 2.0, padding: float = 40.0
+        self,
+        scale: float = 2.0,
+        padding: float = 40.0,
+        *,
+        light_paper: bool = False,
     ) -> QImage:
         """Render the full receiver schematic cleanly to an offscreen QImage."""
         src_rect = self._schematic_source_rect(padding=padding)
@@ -737,6 +741,31 @@ class ReceiverCanvasScene(QGraphicsScene):
         h = max(1, int(math.ceil(src_rect.height() * scale)))
 
         image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+
+        if light_paper:
+            try:
+                with temporary_light_palette():
+                    image.fill(QColor(COLORS["bg_canvas"]))
+                    for item in self.block_items.values():
+                        item.refresh_theme()
+                    with self._suspended_selection():
+                        painter = QPainter(image)
+                        painter.setRenderHints(
+                            QPainter.RenderHint.Antialiasing
+                            | QPainter.RenderHint.TextAntialiasing
+                            | QPainter.RenderHint.SmoothPixmapTransform
+                        )
+                        try:
+                            self.render(
+                                painter, QRectF(0.0, 0.0, float(w), float(h)), src_rect
+                            )
+                        finally:
+                            painter.end()
+            finally:
+                for item in self.block_items.values():
+                    item.refresh_theme()
+            return image
+
         image.fill(QColor(COLORS["bg_canvas"]))
 
         with self._suspended_selection():
@@ -754,10 +783,16 @@ class ReceiverCanvasScene(QGraphicsScene):
         return image
 
     def render_schematic_png_bytes(
-        self, scale: float = 2.0, padding: float = 40.0
+        self,
+        scale: float = 2.0,
+        padding: float = 40.0,
+        *,
+        light_paper: bool = False,
     ) -> bytes:
         """Render the schematic to in-memory PNG bytes for report embedding."""
-        image = self.render_schematic_image(scale=scale, padding=padding)
+        image = self.render_schematic_image(
+            scale=scale, padding=padding, light_paper=light_paper
+        )
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         try:
