@@ -1,6 +1,6 @@
 # KelvinRF Verification Benchmarks
 
-This reference summarizes the analytical closed-form verification checks continuously verified against **`src/engine/`** (`v1.1.5`) by the automated test suite (`tests/`).
+This reference summarizes the analytical closed-form verification checks continuously verified against **`src/engine/`** (`v1.1.6`) by the automated test suite (`tests/`).
 
 ---
 
@@ -19,10 +19,10 @@ This reference summarizes the analytical closed-form verification checks continu
 
 ## 2. Ku-Band GEO Downlink Link Budget & Rain-Fade Sweep (`geo_ku_link_margin`)
 
-Configured Earth station: $`f = 12.0\,\mathrm{GHz}`$, $`B = 36\,\mathrm{MHz}`$, $`G_{\mathrm{rx}} = 41.90\,\mathrm{dBi}`$, $`\mathrm{EIRP} = 52.00\,\mathrm{dBW}`$, $`d = 37\,500\,\mathrm{km}`$, $`A_{\mathrm{atm}} = 0.30\,\mathrm{dB}`$, $`A_{\mathrm{rain}} = 1.50\,\mathrm{dB}`$, $`A_{\mathrm{misc}} = 0.50\,\mathrm{dB}`$, $`T_{\mathrm{sky}} = 25\,\mathrm{K}`$, $`T_{\mathrm{ground}} = 25\,\mathrm{K}`$, $`R_b = 20\,\mathrm{Mbps}`$, QPSK 3/4 DVB-S2 ($`\mathrm{Req.}\ E_b/N_0 = 5.50\,\mathrm{dB}`$).
+Configured Earth station: $`f = 12.0\,\mathrm{GHz}`$, $`B = 25\,\mathrm{MHz}`$, $`G_{\mathrm{rx,eff}} = 41.90\,\mathrm{dBi}`$ (42.0 dBi dish minus 0.1 dB internal feed loss), $`\mathrm{EIRP} = 52.00\,\mathrm{dBW}`$, $`d = 37\,500\,\mathrm{km}`$, $`A_{\mathrm{atm}} = 0.30\,\mathrm{dB}`$, $`A_{\mathrm{rain}} = 1.50\,\mathrm{dB}`$, $`A_{\mathrm{misc}} = 0.50\,\mathrm{dB}`$, $`T_{\mathrm{sky}} = 25\,\mathrm{K}`$, $`T_{\mathrm{ground}} = 25\,\mathrm{K}`$, $`R_b = 20\,\mathrm{Mbps}`$, QPSK 3/4 DVB-S2 ($`\mathrm{Req.}\ E_b/N_0 = 5.50\,\mathrm{dB}`$).
 
 - **Free-Space Path Loss:** $`\mathrm{FSPL} = 20\log_{10}(4\pi d f / c) = 205.5120\,\mathrm{dB}`$
-- **Input Signal at LNA Flange:** $`S_i = -113.9120\,\mathrm{dBW}`$
+- **Input Signal at Antenna Output:** $`S_i = -113.9120\,\mathrm{dBW}`$
 - **System Noise & Figure of Merit:** $`T_{\mathrm{comp}} = 115.1483\,\mathrm{K}`$, $`T_{\mathrm{sys}} = 241.9629\,\mathrm{K}`$, $`G/T = 18.0625\,\mathrm{dB/K}`$
 - **Digital Link Margin:** $`C/N_0 = 90.8496\,\mathrm{dB\text{-}Hz}`$, $`E_b/N_0 = 17.8393\,\mathrm{dB}`$, $`M_{\mathrm{link}} = +12.3393\,\mathrm{dB}`$ (`LINK CLOSED`)
 

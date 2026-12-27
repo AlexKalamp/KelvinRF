@@ -1665,7 +1665,7 @@ def export_lab_report_pdf(
     chart_images: Optional[Sequence[tuple[str, bytes]]] = None,
     equation_images: Optional[Sequence[tuple[str, bytes, int, int]]] = None,
     app_name: str = "KelvinRF",
-    app_version: str = "1.1.5",
+    app_version: str = "1.1.6",
     generated_at: Optional[str] = None,
 ) -> Path:
     """Export a formatted multi-page 300 DPI vector A4 PDF receiver lab report."""

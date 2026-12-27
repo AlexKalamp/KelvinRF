@@ -2,7 +2,7 @@
 
 # KelvinRF — RF Receiver Noise, Linearity & Satellite Link Margin Workbench
 
-[![Version](https://img.shields.io/badge/version-v1.1.5-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.6-0EA5E9)](https://github.com/AlexKalamp/KelvinRF/releases)
 [![CI & Release](https://github.com/AlexKalamp/KelvinRF/actions/workflows/ci-release.yml/badge.svg)](https://github.com/AlexKalamp/KelvinRF/actions/workflows/ci-release.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-10B981)](https://github.com/AlexKalamp/KelvinRF/releases)
@@ -61,7 +61,7 @@ A cross-platform (**macOS**, **Windows**, & **Linux**) desktop RF workbench and 
   3. $`\mathrm{SNR}_{\mathrm{out}}`$ & Inverse LNA Gain Sizing (with physical feasibility ceiling check) and one-click canvas loading.
 - **14 Built-in Presets & Publication-Grade Exports:**
   - Single & Dual Downconversion, Ku-Band VSAT/DTH (OMT + LNB + IFL), Ku-Band GEO Downlink + Linearity (`geo_ku_link_margin`), Textbook Problem 8.1 & Fig. 8.18 Superhet, Lecture Slides 75–76, Worked Problems 1–3, and Faulty LNA Demo.
-  - Export **JSON**, **CSV**, high-DPI **PNG** charts, **PNG & Vector SVG** schematics, and self-contained **HTML / multi-page A4 PDF Lab Reports**.
+  - Export **JSON**, **CSV**, high-DPI **PNG** charts, **PNG & Vector SVG** schematics, and self-contained **HTML / 300 DPI vector A4 PDF Lab Reports (light-paper print layout)**.
 
 ---
 
@@ -88,7 +88,7 @@ KelvinRF/
 ├── .github/workflows/
 │   └── ci-release.yml            # Multi-OS pytest CI, wheels & GitHub Releases
 ├── src/
-│   ├── __init__.py               # App metadata (v1.1.5) & wheel/frozen asset resolver
+│   ├── __init__.py               # App metadata (v1.1.6) & wheel/frozen asset resolver
 │   ├── app.py                    # Cross-platform HiDPI PySide6 entry point (`kelvinrf`)
 │   ├── assets/icon.svg           # Application vector icon
 │   ├── i18n.py                   # Pure-Python EN/EL bilingual localization & block/arch helpers
@@ -109,6 +109,7 @@ KelvinRF/
 │       ├── math_render.py        # Offline Matplotlib STIX LaTeX-to-HiDPI-PNG renderer
 │       ├── glossary.py           # Educational RF glossary & LaTeX hover tooltip cards
 │       ├── dialogs.py            # Active Circuit Math, Formula Reference & About dialogs
+│       ├── pdf_report.py         # 300 DPI vector A4 PDF lab report renderer
 │       ├── canvas/               # QGraphicsScene/View schematic editor, PNG/SVG export
 │       ├── panels/               # Palette, Inspector, Metrics, Diagnostics, Charts, Scenarios
 │       └── main_window.py        # Main workbench, menus, toolbar, shortcuts & exports
@@ -334,7 +335,7 @@ If you use **KelvinRF** in university coursework, laboratory assignments, or pub
 @software{kalampoukas2026kelvinrf,
   author  = {Kalampoukas, Alex and Nikolaou, Ioannis Arsenios},
   title   = {KelvinRF: RF Receiver Noise, Linearity \& Satellite Link Margin Workbench},
-  version = {1.1.5},
+  version = {1.1.6},
   year    = {2026},
   url     = {https://github.com/AlexKalamp/KelvinRF}
 }
